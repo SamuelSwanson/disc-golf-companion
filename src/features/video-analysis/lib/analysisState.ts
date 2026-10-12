@@ -113,6 +113,15 @@ function withDerived(state: AnalysisState, extraErrors: string[] = []): Analysis
   return { ...state, measurements: d.measurements, coaching: d.coaching, derivationErrors: [...extraErrors, ...d.errors] };
 }
 
+/** Re-run detection after the user changed `events` (keeping everything they own), then re-derive. */
+function redetect(state: AnalysisState, events: DetectedEvent[]): AnalysisState {
+  if (state.fps == null || state.frames.length === 0) return withDerived({ ...state, events, dirty: true });
+  const det = safeDetect(state.frames, state.setup, state.fps, state.aspect, events);
+  if (det.error || det.events.length === 0) return withDerived({ ...state, events, dirty: true }, det.error ? [det.error] : []);
+  // Types the user just handed back to automatic are not user-owned, so they take the new result.
+  return withDerived({ ...state, autoEvents: det.events, events: mergeAutoWithUser(det.events, events), dirty: true });
+}
+
 export function initialAnalysisState(setup: ThrowSetup = DEFAULT_SETUP): AnalysisState {
   return {
     setup,
@@ -178,19 +187,26 @@ export function analysisReducer(state: AnalysisState, action: AnalysisAction): A
       return withDerived({ ...state, autoEvents: det.events.length ? det.events : state.autoEvents, events, dirty: true }, det.error ? [det.error] : []);
     }
     case "clearEvent": {
-      const events = state.events.map((e) => (e.type === action.eventType ? clearedEvent(action.eventType) : e));
-      return withDerived({ ...state, events, dirty: true });
+      const cleared = state.events.map((e) => (e.type === action.eventType ? clearedEvent(action.eventType) : e));
+      return redetect(state, cleared);
     }
     case "resetEvent": {
       const auto = completeEvents(state.autoEvents).find((e) => e.type === action.eventType);
       if (!auto) return state;
-      const events = state.events.map((e) => (e.type === action.eventType ? auto : e));
-      return withDerived({ ...state, events, dirty: true });
+      // The cleared/marked flag goes; detection re-runs so estimates anchored on this event
+      // (e.g. arm events and full reach-back after plant) follow the automatic value.
+      const reverted = state.events.map((e) => (e.type === action.eventType ? auto : e));
+      return redetect(state, reverted);
     }
     case "load": {
-      const events = completeEvents(action.events);
+      const saved = completeEvents(action.events);
       const aspect = action.aspect ?? null;
-      const det = safeDetect(action.frames, action.setup, action.fps, aspect, events);
+      const det = safeDetect(action.frames, action.setup, action.fps, aspect, saved);
+      // Records saved before an event type existed (e.g. "max-reach-back") get the automatic
+      // result for that type instead of a blank.
+      const present = new Set(action.events.map((e) => e.type));
+      const autoFull = det.events.length ? completeEvents(det.events) : null;
+      const events = autoFull ? saved.map((e, i) => (present.has(e.type) ? e : autoFull[i]!)) : saved;
       return withDerived(
         { ...initialAnalysisState(action.setup), fps: action.fps, frames: action.frames, modelUsed: action.modelUsed, aspect, autoEvents: det.events, events },
         det.error ? [det.error] : [],

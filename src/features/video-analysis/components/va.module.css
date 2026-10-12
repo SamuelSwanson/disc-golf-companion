@@ -10,18 +10,12 @@
 .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* Two-column workspace: player left, panels right. */
-.workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
-  gap: var(--space-4);
-  align-items: start;
-}
-.workspaceMain { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
-.workspaceSide { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-@media (max-width: 1000px) {
-  .workspace { grid-template-columns: minmax(0, 1fr); }
-}
+/* Single-column, video-first workspace (no right-hand stack). */
+.narrow { width: 100%; max-width: 1040px; margin-inline: auto; }
+.workspace { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.videoColumn { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+/* Cap the picture at ~65vh (keeping its aspect) so the controls stay on screen. */
+.videoColumn .stage { max-width: min(100%, calc(65vh * var(--media-ar, 1.7778))); margin-inline: auto; }
 
 /* ---------- Guide / forms ---------- */
 .guide summary { cursor: pointer; font-weight: 700; font-size: 1.05rem; min-height: 40px; display: flex; align-items: center; }
@@ -116,6 +110,17 @@
 .marker[data-active="true"] span { color: var(--surface); }
 .range { width: 100%; min-height: 32px; accent-color: var(--accent); margin: 0; }
 .timelineLegend { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: 0.75rem; color: var(--text-muted); }
+/* Span measurements (catalog span: true): shaded, labelled bands under the track / tempo bar. */
+.spanRow { position: relative; }
+.spanBox {
+  position: absolute; height: 16px; min-width: 6px; padding: 0 4px; margin: 0;
+  border: 1px solid var(--accent); border-radius: 3px; cursor: pointer; overflow: hidden;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 35%, transparent) 0 4px, color-mix(in srgb, var(--accent) 18%, transparent) 4px 8px);
+  color: var(--text); font-size: 0.68rem; line-height: 14px; text-align: left; white-space: nowrap;
+}
+.spanBox:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.spanText { display: block; overflow: hidden; text-overflow: ellipsis; }
+.spanLegend { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 35%, transparent) 0 3px, color-mix(in srgb, var(--accent) 18%, transparent) 3px 6px); border: 1px solid var(--accent); }
 .legendBox { display: inline-block; width: 14px; height: 8px; vertical-align: middle; margin-right: 4px; border-radius: 2px; }
 
 /* ---------- Panels ---------- */
@@ -153,3 +158,115 @@
 .table th, .table td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; }
 .table th { font-weight: 600; color: var(--text-muted); }
 .confirmBox { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+
+/* ---------- Phase strip ---------- */
+.phaseStrip {
+  list-style: none; margin: 0; padding: 0 0 var(--space-1); display: flex; gap: var(--space-2);
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; max-width: 100%;
+}
+.phaseItem { flex: 1 0 128px; min-width: 0; scroll-snap-align: start; }
+.phaseChip {
+  width: 100%; height: 100%; min-height: 56px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  padding: var(--space-2) var(--space-3); font: inherit; text-align: left; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer;
+}
+.phaseChip:hover:not(:disabled) { background: var(--surface-2); }
+.phaseChip:disabled { cursor: default; opacity: 0.7; }
+.phaseChip[data-active="true"] { border: 2px solid var(--accent); background: var(--surface-2); }
+.phaseLabel { font-weight: 700; font-size: 0.9rem; }
+.phaseNote { font-size: 0.78rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 4px; }
+.flagGlyph {
+  display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%;
+  border: 1.5px solid currentColor; font-size: 0.65rem; font-weight: 800; line-height: 1;
+}
+
+/* ---------- Summary / moments ---------- */
+.emptyState { border: 1px dashed var(--border); border-radius: var(--radius); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.priorityList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.priority {
+  border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: var(--radius);
+  background: var(--surface); padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0;
+}
+.priorityTitle { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: 1.05rem; }
+.rank {
+  flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-contrast); font-size: 0.8rem;
+}
+.drillCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-2); }
+.drillCard {
+  display: flex; flex-direction: column; gap: 2px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); text-decoration: none; min-width: 0;
+}
+.drillCard:hover { border-color: var(--accent); }
+.drillName { font-weight: 700; color: var(--accent-strong); }
+.limitList { margin: 0; padding-left: 1.2em; font-size: 0.875rem; display: flex; flex-direction: column; gap: 2px; }
+
+/* ---------- Measurements table ---------- */
+.mTable th, .mTable td { vertical-align: middle; }
+.mTable tbody tr:not(.groupRow):not(.detailRow):hover { background: var(--surface-2); }
+.mCell { padding: 0 !important; }
+.groupRow th { color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.75rem; padding-top: var(--space-3) !important; }
+.rowToggle {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: var(--space-1) var(--space-2);
+  font: inherit; font-weight: 500; color: var(--text); text-align: left; background: transparent; border: 0; cursor: pointer;
+}
+.rowToggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.chev { color: var(--text-muted); transition: transform 0.15s ease; }
+.rowToggle[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.detailRow td { background: var(--surface-2); }
+
+/* ---------- Tempo bar ---------- */
+.tempo { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.tempoTrack { position: relative; margin: 0 14px; }
+.tempoBar { position: relative; height: 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
+.tempoSpan { position: absolute; top: -1px; bottom: -1px; background: var(--accent); opacity: 0.45; border-radius: 999px; min-width: 2px; }
+.tempoTick {
+  position: absolute; bottom: -6px; transform: translateX(-50%); width: 20px; height: 20px; padding: 0;
+  border: 2px solid currentColor; border-radius: 50%; background: var(--surface); cursor: pointer;
+}
+.tempoTick[data-status="manual"] { border-radius: 3px; }
+.tempoTick[data-status="estimated"] { border-style: dashed; }
+.tempoTick:hover, .tempoTick:focus-visible { background: currentColor; }
+.tempoLabel {
+  position: absolute; left: 50%; transform: translateX(-50%); margin-bottom: 2px; font-size: 0.72rem; font-weight: 700;
+  font-family: var(--font-mono); color: inherit; white-space: nowrap; pointer-events: none;
+}
+.tempoCaption { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; font-size: 0.9rem; margin-top: var(--space-2); }
+.tempoKey { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: 0.8rem; }
+
+/* ---------- Summary bar / save bar ---------- */
+.summaryBar { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: var(--space-2) var(--space-3); min-width: 0; }
+.summaryLine { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.summaryItems { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; font-size: 0.875rem; }
+.summaryItems li { display: inline-flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.summaryItems li + li::before { content: "·"; color: var(--text-muted); margin: 0 var(--space-2); }
+.summaryMore { display: flex; flex-direction: column; gap: var(--space-4); margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--border); }
+.saveBar { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.saveLine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.saveLabel { font-weight: 600; font-size: 0.9rem; }
+.saveTitle { flex: 1 1 200px; min-width: 0; }
+.noticeRow { display: flex; align-items: flex-start; gap: var(--space-2); flex-wrap: wrap; }
+.dropCompact { padding: var(--space-3); flex-direction: row; flex-wrap: wrap; justify-content: flex-start; text-align: left; }
+.dropCompact p { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
+
+/* ---------- Moment editing (phase strip "Adjust", cards, Moments tab) ---------- */
+.phaseNav { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.phaseItem { display: flex; flex-direction: column; gap: 2px; }
+.phaseItem > .phaseChip { height: auto; flex: 1 1 auto; }
+.phaseAdjust {
+  min-height: 32px; padding: 0 var(--space-2); font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--accent);
+  background: none; border: 1px dashed var(--border); border-radius: var(--radius-sm); cursor: pointer;
+}
+.phaseAdjust:hover { background: var(--surface-2); }
+.phaseAdjust:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.phaseAdjust[aria-expanded="true"] { border-style: solid; border-color: var(--accent); }
+.phaseAdjustPanel {
+  border: 1px solid var(--accent); border-radius: var(--radius-sm); background: var(--surface);
+  padding: var(--space-2) var(--space-3); display: flex; flex-direction: column; gap: var(--space-1);
+}
+.phaseAdjustPanel .itemActions { margin-top: 0; }
+.editStatus { font-size: 0.72rem; font-weight: 600; color: var(--text-muted); }
+.editStatus[data-status="manual"] { color: var(--ev-manual); }
+.editStatus[data-status="not-marked"] { font-style: italic; }

@@ -14,6 +14,13 @@ const SIDE_HINT = "Posture, stride, reach-back and knee measures need a side vie
 const SIDE_OR_REAR_HINT = "Plant-foot movement needs a side or rear view.";
 const ROTATION_HINT = "Rotation and sequencing measures need a rear view (behind you, looking down the target line) or a front-oblique view.";
 const DISTANCE_CAVEAT = "This video does not establish that this caused lower distance or accuracy.";
+const ARM_ANGLE_HINT = "Upper-arm angles in the power pocket need a rear, front-oblique or side view.";
+const ARM_ANGLE_SIDE_CAVEAT =
+  "Filmed from the side, this angle opens toward or away from the camera, so the app sees only part of it — treat it as a rough hint. A rear-view clip shows it better.";
+
+const FOOT_ANGLE_HINT = "Plant-foot direction needs a rear view (behind you, looking down the target line), a front-oblique view, or — roughly — a side view.";
+const FOOT_SIDE_CAVEAT =
+  "Filmed from the side, the app can only judge the foot's direction from how long the foot looks, so treat this as a rough hint — a clip from behind shows it better.";
 
 export const COACHING_RULES: CoachingRule[] = [
   {
@@ -59,6 +66,55 @@ export const COACHING_RULES: CoachingRule[] = [
     drillIds: ["plant-and-freeze", "one-step-brace", "forehand-plant-and-turn"],
     why: "This drill practises landing the plant foot and keeping it still through the throw.",
     followUpCheck: "Film 5 throws from the same position; compare plant-foot drift with this clip.",
+  },
+  // Plant-foot direction. BACKHAND ONLY: a forehand plant is usually more open (toe nearer the
+  // target), so these angles and thresholds don't carry over.
+  {
+    id: "plant-foot-open",
+    title: "Plant foot turned toward the target",
+    claimType: "technique",
+    requiredMeasurements: ["plant-foot-angle-at-plant"],
+    requiredEvents: ["plant-foot-contact"],
+    styles: ["backhand"],
+    views: ["rear", "front-oblique", "side"],
+    viewHint: FOOT_ANGLE_HINT,
+    // Placeholder: under 70° to the target line during the brace (90° = perpendicular; > 90° = toe
+    // turned slightly away, which many players use for a firm brace).
+    triggers: [{ measurementId: "plant-foot-angle-at-plant", below: 70, scale: 10 }],
+    priority: 7,
+    wording: {
+      possible:
+        "Your plant foot looks turned toward the target (about {value}). Many players brace better with the foot roughly perpendicular to the target line or the toe turned slightly away — that firm brace helps the hips drive the throw.",
+      insufficient:
+        "Your plant foot may have been turned toward the target, but the camera couldn't show the foot's direction clearly enough to say.",
+    },
+    caveat: DISTANCE_CAVEAT,
+    viewCaveats: { side: FOOT_SIDE_CAVEAT },
+    drillIds: ["closed-plant-step-throughs", "one-step-brace"],
+    why: "Planting on a marked line across the target line makes the foot direction easy to feel and check.",
+    followUpCheck: "Film 5 throws from behind (looking down the target line); compare the plant-foot angle with this clip.",
+  },
+  {
+    id: "plant-foot-spins-open",
+    title: "Plant foot turned toward the target before release",
+    claimType: "technique",
+    requiredMeasurements: ["plant-foot-rotation-after-plant"],
+    requiredEvents: ["plant-foot-contact", "release"],
+    styles: ["backhand"],
+    views: ["rear"],
+    viewHint: "Plant-foot turning is only checked from a rear view (behind you, looking down the target line).",
+    // Placeholder: the toe turned more than 30° toward the target between plant and release.
+    triggers: [{ measurementId: "plant-foot-rotation-after-plant", above: 30, scale: 15 }],
+    priority: 5,
+    wording: {
+      possible:
+        "Your plant foot seems to have turned about {value} toward the target between plant and release. A foot that stays put until the disc is gone may give the hips a firmer base to turn against.",
+      insufficient: "Your plant foot may have turned on the ground before release, but the foot was not seen clearly enough to say.",
+    },
+    caveat: "A heel lifting off the ground can look like a turn from behind. " + DISTANCE_CAVEAT,
+    drillIds: ["closed-plant-step-throughs", "plant-and-freeze"],
+    why: "Planting across the line and freezing in the finish makes it easy to feel whether the foot spins.",
+    followUpCheck: "Film 5 throws from behind; compare how much the plant foot turns between plant and release.",
   },
   {
     id: "head-drift-forward",
@@ -146,6 +202,31 @@ export const COACHING_RULES: CoachingRule[] = [
     followUpCheck: "Film 5 throws from the side; compare reach-back distance with this clip.",
   },
   {
+    // Owner's model: the reach-back is a split second — plant, full extension for a brief moment,
+    // then it springs forward. Staying back longer can mean the arm is dragging.
+    id: "reach-back-drag",
+    title: "Arm stayed back at full reach-back",
+    claimType: "technique",
+    requiredMeasurements: ["reach-back-hold-time"],
+    requiredEvents: ["plant-foot-contact"],
+    styles: ["backhand"],
+    views: ["side"],
+    viewHint: SIDE_HINT,
+    // Placeholder: near full reach-back for more than 120 ms (≈ 7 frames at 60 fps).
+    triggers: [{ measurementId: "reach-back-hold-time", above: 120, scale: 40 }],
+    priority: 6,
+    wording: {
+      possible:
+        "Your arm stayed near full reach-back for about {value}. The throw is springy — reaching back for only a split second and letting it spring forward usually keeps the motion fluid and explosive; staying back longer can mean dragging the arm.",
+      insufficient:
+        "Your arm may have stayed near full reach-back for a while, but at this frame rate or tracking quality the timing is too uncertain to say.",
+    },
+    caveat: DISTANCE_CAVEAT,
+    drillIds: ["spring-back-rhythm"],
+    why: "A spoken 'plant – reach – GO' count trains the arm to turn around at the back straight away.",
+    followUpCheck: "Film 5 throws from the side at 120 fps or more; compare the reach-back hold time with this clip.",
+  },
+  {
     id: "large-torso-lean-at-release",
     title: "Large torso lean at release",
     claimType: "technique",
@@ -207,6 +288,68 @@ export const COACHING_RULES: CoachingRule[] = [
     drillIds: ["forehand-elbow-lead", "forehand-short-flicks"],
     why: "This drill practises the elbow leading and the forearm whipping through.",
     followUpCheck: "Film 5 forehands from the same front-oblique position; compare elbow angle at release.",
+  },
+  // Upper arm in the power pocket. BACKHAND ONLY for now: in a forehand the elbow leads close to
+  // the side and the arm works in a different plane, so these angles and thresholds don't carry over.
+  {
+    id: "shoulder-collapse",
+    title: "Arm may be lagging behind the chest (shoulder collapse)",
+    claimType: "technique",
+    requiredMeasurements: ["shoulder-arm-angle-power-pocket"],
+    optionalMeasurements: ["min-shoulder-arm-angle-pull"],
+    requiredEvents: [],
+    styles: ["backhand"],
+    views: ["rear", "front-oblique", "side"],
+    viewHint: ARM_ANGLE_HINT,
+    // Placeholders: upper arm vs chest line under 90° in the power pocket, or under 80° at any
+    // point of the pull (pocket → release). Target ~90° or more.
+    triggers: [
+      { measurementId: "shoulder-arm-angle-power-pocket", below: 90, scale: 10 },
+      { measurementId: "min-shoulder-arm-angle-pull", below: 80, scale: 10 },
+    ],
+    triggerMode: "any",
+    priority: 6,
+    wording: {
+      possible:
+        "In the power pocket the angle between your upper arm and your chest line (the line through both shoulders) measured about {value}, and its smallest during the pull was {value2}; the target is about 90° or more. One possible reading is that your throwing elbow fell back behind the chest line as your body turned. Keeping the elbow ahead of the chest line helps the arm stay sped up through the pull.",
+      insufficient:
+        "Your throwing arm may have lagged behind your chest in the power pocket, but this angle can't be seen clearly enough in this clip to say.",
+    },
+    caveat: "2D angles depend on camera angle. " + DISTANCE_CAVEAT,
+    viewCaveats: { side: ARM_ANGLE_SIDE_CAVEAT },
+    drillIds: ["elbow-ahead-pull-throughs", "pocket-pause-throws"],
+    why: "Slow pulls with the elbow leading help you feel the arm staying ahead of the chest as the body turns.",
+    followUpCheck: "Film 5 throws from behind (camera slightly above shoulder height if you can); compare the upper arm vs chest line angle in the power pocket.",
+  },
+  {
+    id: "elbow-hugging",
+    title: "Elbow may be tucked against the body",
+    claimType: "technique",
+    requiredMeasurements: ["arm-torso-angle-power-pocket"],
+    optionalMeasurements: ["min-arm-torso-angle-pull"],
+    requiredEvents: [],
+    styles: ["backhand"],
+    views: ["rear", "front-oblique", "side"],
+    viewHint: ARM_ANGLE_HINT,
+    // Placeholders: upper arm vs torso under 70° in the power pocket, or under 60° at any point of
+    // the pull. Target around 90° (elbow up and away).
+    triggers: [
+      { measurementId: "arm-torso-angle-power-pocket", below: 70, scale: 10 },
+      { measurementId: "min-arm-torso-angle-pull", below: 60, scale: 10 },
+    ],
+    triggerMode: "any",
+    priority: 6,
+    wording: {
+      possible:
+        "In the power pocket the angle between your upper arm and your torso measured about {value}, and its smallest during the pull was {value2}. One possible reading is that the elbow was hugging the body instead of staying up and away. Aim to keep the elbow up and away from the body, around 90°.",
+      insufficient:
+        "Your elbow may have been tucked in against your body in the power pocket, but this angle can't be seen clearly enough in this clip to say.",
+    },
+    caveat: "2D angles depend on camera angle. " + DISTANCE_CAVEAT,
+    viewCaveats: { side: ARM_ANGLE_SIDE_CAVEAT },
+    drillIds: ["elbow-up-band-pulls", "pocket-pause-throws"],
+    why: "Slow band pulls let you rehearse the elbow staying up and away from your side through the pocket.",
+    followUpCheck: "Film 5 throws from behind; compare the upper arm vs torso angle in the power pocket with this clip.",
   },
   {
     id: "torso-before-pelvis",

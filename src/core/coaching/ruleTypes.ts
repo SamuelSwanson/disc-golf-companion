@@ -32,19 +32,26 @@ export interface CoachingRule {
   claimType: "direct" | "technique";
   /** Measurements that must ALL be present and usable. The first trigger(s) come from these. */
   requiredMeasurements: MeasurementId[];
+  /**
+   * Measurements a trigger may use when they are usable, without being required (e.g. a
+   * "smallest during the pull" value that backs up the main one). Used as evidence only when
+   * their trigger fires.
+   */
+  optionalMeasurements?: MeasurementId[];
   /** Events that must be marked/detected, used for "mark X to get Y" limitations. */
   requiredEvents: ThrowEventType[];
   styles: ThrowStyle[];
   views: CameraView[];
   /** Shown as a limitation when the clip's view isn't in `views`. */
   viewHint: string;
-  /** ALL triggers must fire. */
+  /** ALL triggers must fire (default), or with triggerMode "any", at least one usable trigger. */
   triggers: RuleTrigger[];
+  triggerMode?: "all" | "any";
   /** Higher = shown first when confidence ties. 1–10. */
   priority: number;
   /**
    * Wording per confidence level. Placeholders: {value} (formatted first trigger value),
-   * {label} (measurement label). Direct rules must provide `supported`.
+   * {value2} (second trigger's value, or "not measured"), {label} (measurement label). Direct rules must provide `supported`.
    */
   wording: {
     supported?: string;
@@ -53,6 +60,8 @@ export interface CoachingRule {
   };
   /** Appended to every explanation, e.g. "This video does not establish that this caused lower distance." */
   caveat?: string;
+  /** Extra caveat appended (at every confidence level) when the clip was filmed from this view. */
+  viewCaveats?: Partial<Record<CameraView, string>>;
   /** Candidate drills in preference order; filtered by throwing style at run time. */
   drillIds: string[];
   why: string;

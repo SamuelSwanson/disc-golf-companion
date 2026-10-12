@@ -4,6 +4,7 @@ import { THROW_EVENT_LABELS, THROW_EVENT_TYPES, type ThrowEventType } from "../.
 import type { Measurement } from "../../core/measurements/types";
 import { listAnalyses } from "../../data/repositories/analyses";
 import type { VideoAnalysisRecord } from "../../data/types";
+import { Accordion, AccordionItem } from "../../ui/Accordion";
 import { Button, Card, Notice, QualityBadge } from "../../ui/components";
 import { PrecisionBadge } from "./components/MetadataPanel";
 import { Player } from "./components/Player";
@@ -12,9 +13,9 @@ import { Timeline } from "./components/Timeline";
 import s from "./components/va.module.css";
 import { usePlayback, type PlaybackController } from "./hooks/usePlayback";
 import { usePlayerShortcuts } from "./hooks/usePlayerShortcuts";
-import { compareRows, compareWarnings, eventFrame, frameAtOffset } from "./lib/compare";
+import { compareRows, compareWarnings, eventFrame, frameAtOffset, type CompareRow } from "./lib/compare";
 import { completeEvents } from "./lib/events";
-import { formatDate, formatValue, setupSummary } from "./lib/format";
+import { formatDate, formatValue, groupOf, setupSummary } from "./lib/format";
 import { frameCountFor } from "./lib/frameMath";
 import { poseFrameCount } from "./lib/poseFrames";
 
@@ -133,6 +134,8 @@ function CompareView({ a, b }: { a: VideoAnalysisRecord; b: VideoAnalysisRecord 
 
   const warnings = compareWarnings(a.setup, b.setup, a.fps, b.fps);
   const rows = useMemo(() => compareRows(a.measurements, b.measurements, a.setup, b.setup), [a, b]);
+  const timingRows = rows.filter((r) => groupOf((r.a ?? r.b)!) === "timing");
+  const mainRows = rows.filter((r) => groupOf((r.a ?? r.b)!) !== "timing");
 
   return (
     <>
@@ -209,54 +212,75 @@ function CompareView({ a, b }: { a: VideoAnalysisRecord; b: VideoAnalysisRecord 
       </div>
 
       <Card>
-        <h2>Measurements and intervals</h2>
-        {rows.length === 0 ? (
-          <p className={s.small}>Neither analysis has measurements yet.</p>
-        ) : (
-          <div className={s.tableWrap}>
-            <table className={s.table}>
-              <thead>
-                <tr>
-                  <th scope="col">Measurement</th>
-                  <th scope="col">A — {a.title || "Untitled"}</th>
-                  <th scope="col">B — {b.title || "Untitled"}</th>
-                  <th scope="col">Difference (B − A)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.id}>
-                    <th scope="row" style={{ fontWeight: 500, color: "var(--text)" }}>
-                      {r.label}
-                    </th>
-                    <td>
-                      <Cell m={r.a} />
-                    </td>
-                    <td>
-                      <Cell m={r.b} />
-                    </td>
-                    <td>
-                      {r.diff != null ? (
-                        <span className={s.mono}>
-                          {r.diff >= 0 ? "+" : "−"}
-                          {formatValue(Math.abs(r.diff), (r.a ?? r.b)!.unit, r.id)}
-                        </span>
-                      ) : (
-                        <span className={s.hint}>— {r.diffNote}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className={s.hint} style={{ marginTop: "var(--space-2)" }}>
-          A difference smaller than the timing uncertainty (see the precision badges) or between low-quality values may just be noise. One
-          throw each is not enough to judge a trend.
-        </p>
+        <div className={s.stack}>
+          <h2 style={{ margin: 0 }}>Comparison</h2>
+          {rows.length === 0 ? (
+            <p className={s.small}>Neither analysis has measurements yet.</p>
+          ) : (
+            <>
+              {mainRows.length > 0 ? (
+                <CompareTable rows={mainRows} a={a} b={b} label="Measurement" />
+              ) : (
+                <p className={s.small}>No posture measurements to compare.</p>
+              )}
+              {timingRows.length > 0 && (
+                <Accordion>
+                  <AccordionItem title={<strong>Advanced timing ({timingRows.length} intervals)</strong>}>
+                    <CompareTable rows={timingRows} a={a} b={b} label="Interval" />
+                  </AccordionItem>
+                </Accordion>
+              )}
+            </>
+          )}
+          <p className={s.hint}>
+            A difference smaller than the timing uncertainty (see the precision badges) or between low-quality values may just be noise. One
+            throw each is not enough to judge a trend.
+          </p>
+        </div>
       </Card>
     </>
+  );
+}
+
+function CompareTable({ rows, a, b, label }: { rows: CompareRow[]; a: VideoAnalysisRecord; b: VideoAnalysisRecord; label: string }) {
+  return (
+    <div className={s.tableWrap}>
+      <table className={s.table}>
+        <thead>
+          <tr>
+            <th scope="col">{label}</th>
+            <th scope="col">A — {a.title || "Untitled"}</th>
+            <th scope="col">B — {b.title || "Untitled"}</th>
+            <th scope="col">Difference (B − A)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <th scope="row" style={{ fontWeight: 500, color: "var(--text)" }}>
+                {r.label}
+              </th>
+              <td>
+                <Cell m={r.a} />
+              </td>
+              <td>
+                <Cell m={r.b} />
+              </td>
+              <td>
+                {r.diff != null ? (
+                  <span className={s.mono}>
+                    {r.diff >= 0 ? "+" : "−"}
+                    {formatValue(Math.abs(r.diff), (r.a ?? r.b)!.unit, r.id)}
+                  </span>
+                ) : (
+                  <span className={s.hint}>— {r.diffNote}</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -308,7 +332,16 @@ function CompareSide({
           label={`Throw ${label}`}
           compact
         />
-        <Timeline frameCount={controller.frameCount} frame={controller.frame} onSeek={controller.seek} events={events} frames={record.frames} label={`Throw ${label}`} />
+        <Timeline
+          frameCount={controller.frameCount}
+          frame={controller.frame}
+          onSeek={controller.seek}
+          events={events}
+          frames={record.frames}
+          measurements={record.measurements}
+          fps={record.fps}
+          label={`Throw ${label}`}
+        />
       </div>
     </Card>
   );

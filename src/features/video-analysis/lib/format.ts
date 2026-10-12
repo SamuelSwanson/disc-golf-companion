@@ -76,3 +76,16 @@ export function formatDate(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
+
+/** Short setup pieces for a one-line summary bar, e.g. ["Backhand", "Right hand", "Side view"]. */
+export function setupParts(s: ThrowSetup): string[] {
+  return [s.style === "backhand" ? "Backhand" : "Forehand", s.handedness === "right" ? "Right hand" : "Left hand", VIEW_TEXT[s.view]];
+}
+
+/** The first sentence of a paragraph (for one-line card summaries). Falls back to the whole text. */
+export function firstSentence(text: string): string {
+  const t = text.trim();
+  // A sentence ends at . ! ? followed by a capitalised word (so "e.g. a" doesn't split) or the end.
+  const m = /^.+?[.!?](?=\s+[A-Z("“]|$)/s.exec(t);
+  return m ? m[0] : t;
+}

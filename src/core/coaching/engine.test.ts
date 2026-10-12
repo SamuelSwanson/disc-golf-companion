@@ -274,3 +274,83 @@ describe("runCoaching: style, handedness, determinism", () => {
     expect(r.observations[0]!.explanation).toBe("S 0.50 body heights");
   });
 });
+
+// ---------- upper arm in the power pocket ----------
+describe("shoulder-collapse and elbow-hugging rules", () => {
+  const REAR_BH: ThrowSetup = { style: "backhand", handedness: "right", view: "rear", targetDirection: "away-from-camera" };
+  const arm = (id: MeasurementId, value: number | null, quality: Quality, view: CameraView): Measurement => ({ ...m(id, value, quality, view, [46, 46]), kind: "estimate" });
+  const run = (setup: ThrowSetup, ms: Measurement[]) => runCoaching({ setup, fps: 120, events: STANDARD_EVENTS, measurements: ms });
+  const pocket = (sa: number | null, saMin: number | null, at: number | null, atMin: number | null, q: Quality, view: CameraView) => [
+    arm("shoulder-arm-angle-power-pocket", sa, q, view),
+    arm("min-shoulder-arm-angle-pull", saMin, q, view),
+    arm("arm-torso-angle-power-pocket", at, q, view),
+    arm("min-arm-torso-angle-pull", atMin, q, view),
+  ];
+  const obsOf = (r: ReturnType<typeof run>, id: string) => r.observations.find((o) => o.ruleId === id);
+
+  it("shoulder collapse fires below 90° in the pocket, as a possible reading, with the plain explanation", () => {
+    const r = run(REAR_BH, pocket(82, 78, 95, 88, "moderate", "rear"));
+    const o = obsOf(r, "shoulder-collapse")!;
+    expect(o.title).toBe("Arm may be lagging behind the chest (shoulder collapse)");
+    expect(o.confidence).toBe("possible");
+    expect(o.explanation).toMatch(/measured about 82°, and its smallest during the pull was 78°; the target is about 90° or more/);
+    expect(o.explanation).toMatch(/keeping the elbow ahead of the chest line helps the arm stay sped up/i);
+    expect(o.explanation).not.toMatch(/side, this angle/);
+    expect(o.evidence.map((e) => e.id)).toEqual(["shoulder-arm-angle-power-pocket", "min-shoulder-arm-angle-pull"]);
+    expect(r.recommendations.filter((x) => x.observationId === o.id).map((x) => x.drillId)).toEqual(["elbow-ahead-pull-throughs", "pocket-pause-throws"]);
+    expect(obsOf(r, "elbow-hugging")).toBeUndefined();
+  });
+
+  it("shoulder collapse also fires on the pull minimum alone (< 80°), and not when both are above", () => {
+    const viaMin = obsOf(run(REAR_BH, pocket(95, 72, 95, 88, "moderate", "rear")), "shoulder-collapse");
+    expect(viaMin).toBeDefined();
+    expect(viaMin!.evidence.map((e) => e.id)).toContain("min-shoulder-arm-angle-pull");
+    expect(obsOf(run(REAR_BH, pocket(95, 85, 95, 88, "moderate", "rear")), "shoulder-collapse")).toBeUndefined();
+    // Pull minimum unusable: the pocket value alone decides, and the wording says so.
+    const alone = obsOf(run(REAR_BH, pocket(85, null, 95, 88, "moderate", "rear")), "shoulder-collapse")!;
+    expect(alone.explanation).toMatch(/smallest during the pull was not measured/);
+    expect(alone.evidence.map((e) => e.id)).toEqual(["shoulder-arm-angle-power-pocket"]);
+  });
+
+  it("elbow hugging fires below 70° in the pocket (or below 60° during the pull) with 'up and away' wording", () => {
+    const o = obsOf(run(REAR_BH, pocket(100, 95, 64, 58, "moderate", "rear")), "elbow-hugging")!;
+    expect(o.title).toBe("Elbow may be tucked against the body");
+    expect(o.confidence).toBe("possible");
+    expect(o.explanation).toMatch(/aim to keep the elbow up and away from the body, around 90°/i);
+    expect(obsOf(run(REAR_BH, pocket(100, 95, 75, 55, "moderate", "rear")), "elbow-hugging")).toBeDefined();
+    expect(obsOf(run(REAR_BH, pocket(100, 95, 75, 65, "moderate", "rear")), "elbow-hugging")).toBeUndefined();
+  });
+
+  it("is a technique rule: even high-quality values stay 'possible'", () => {
+    const o = obsOf(run(REAR_BH, pocket(70, 60, 95, 88, "high", "rear")), "shoulder-collapse")!;
+    expect(o.confidence).toBe("possible");
+  });
+
+  it("side view, low quality: insufficient-evidence wording plus the side-view caveat, and no drills", () => {
+    const r = run(SIDE_BH, pocket(70, 60, 50, 40, "low", "side"));
+    for (const id of ["shoulder-collapse", "elbow-hugging"]) {
+      const o = obsOf(r, id)!;
+      expect(o.confidence).toBe("insufficient-evidence");
+      expect(o.explanation).toMatch(/can't be seen clearly enough in this clip to say/);
+      expect(o.explanation).toMatch(/Filmed from the side, this angle opens toward or away from the camera/);
+      expect(r.recommendations.some((x) => x.observationId === o.id)).toBe(false);
+    }
+  });
+
+  it("side view, moderate arm-torso (chest facing the camera): possible, still with the side caveat", () => {
+    const o = obsOf(run(SIDE_BH, pocket(100, 95, 60, 55, "moderate", "side")), "elbow-hugging")!;
+    expect(o.confidence).toBe("possible");
+    expect(o.explanation).toMatch(/Filmed from the side/);
+  });
+
+  it("is backhand-only for now", () => {
+    const r = run({ ...REAR_BH, style: "forehand" }, pocket(60, 50, 40, 30, "moderate", "rear"));
+    expect(obsOf(r, "shoulder-collapse")).toBeUndefined();
+    expect(obsOf(r, "elbow-hugging")).toBeUndefined();
+  });
+
+  it("explains a missing pocket angle as a limitation", () => {
+    const r = run(REAR_BH, [...pocket(null, null, null, null, "insufficient", "rear"), m("pose-detection-rate", 0.98, "high", "rear", [0, 90])]);
+    expect(r.limitations.join(" ")).toMatch(/Upper arm vs shoulder line in the power pocket \(shoulder collapse\) could not be measured/);
+  });
+});

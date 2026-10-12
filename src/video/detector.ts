@@ -30,11 +30,17 @@ export interface PoseDetector {
   close(): void;
 }
 
+/**
+ * Site base path ("/" locally, "/<repo>/" on GitHub Pages). Always ends with "/".
+ * Asset paths must include it so the app works when hosted under a sub-path.
+ */
+const BASE = import.meta.env.BASE_URL;
+
 /** Self-hosted MediaPipe WASM runtime (copied by scripts/copy-mediapipe-wasm.mjs). */
-export const MEDIAPIPE_WASM_BASE = "/mediapipe-wasm";
+export const MEDIAPIPE_WASM_BASE = `${BASE}mediapipe-wasm`;
 
 export const MODEL_URLS: Record<PoseModel, string> = {
-  full: "/models/pose_landmarker_full.task",
+  full: `${BASE}models/pose_landmarker_full.task`,
   // Too big for Cloudflare Pages' 25 MiB file limit; downloaded from Google's CDN (UI asks consent).
   heavy:
     "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task",

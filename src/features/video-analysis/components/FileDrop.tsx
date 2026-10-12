@@ -10,7 +10,7 @@ export function isAcceptedVideo(file: { type: string; name: string }): boolean {
 }
 
 /** File picker + drag-and-drop. Files stay on this device. */
-export function FileDrop({ onFile, label = "Choose a video" }: { onFile: (file: File) => void; label?: string }) {
+export function FileDrop({ onFile, label = "Choose a video", compact = false }: { onFile: (file: File) => void; label?: string; compact?: boolean }) {
   const id = useId();
   const [active, setActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +33,7 @@ export function FileDrop({ onFile, label = "Choose a video" }: { onFile: (file: 
 
   return (
     <div
-      className={[s.drop, active && s.dropActive].filter(Boolean).join(" ")}
+      className={[s.drop, compact && s.dropCompact, active && s.dropActive].filter(Boolean).join(" ")}
       onDragOver={(e) => {
         e.preventDefault();
         setActive(true);

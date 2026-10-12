@@ -55,7 +55,7 @@ Speed matters less here than for live camera tracking. We analyse a 2–4 s clip
 |---|---|---|
 | **Direct (image-plane)** | Frame timestamps; landmark pixel positions; elbow/knee angle *as projected in the image*; torso lean relative to vertical (side view); foot position and when it stops moving | "Measured (2D)" + quality |
 | **Estimated** | Hip/shoulder rotation *proxies* (from rear/front views, how wide the hip and shoulder lines appear); timing of peak rotation speed from those proxies; stride length relative to body height | "Estimate" + quality + method link |
-| **Event timing** | Plant-foot contact, arm-extension events, release (manual first) | Auto / Manual / Estimated / Not detected |
+| **Event timing** | Plant-foot contact, full reach-back (just after plant), arm-extension events, release (manual first; every event can be corrected by hand) | Auto / Manual / Estimated / Not detected |
 | **Not measurable** | Forces, joint loading, muscle activation, exact 3D rotation angles, disc nose angle, grip pressure | Never shown as measurements |
 
 **Frame rate decides timing precision.** At 30 fps each event is uncertain by about ±33 ms, so an interval between two events is uncertain by about ±47 ms. That's often as large as the intervals we care about (e.g. plant → pelvis rotation). Policy:

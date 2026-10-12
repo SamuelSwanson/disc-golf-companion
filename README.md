@@ -18,6 +18,7 @@ The design decisions and long-term plan are in [docs/ARCHITECTURE.md](docs/ARCHI
 6. [Project structure](#6-project-structure)
 7. [Status: what works today](#7-status-what-works-today-2026-10-11)
 8. [More documentation](#8-more-documentation)
+9. [Putting it online with GitHub Pages](#9-putting-it-online-with-github-pages-free-before-monetization)
 
 ---
 
@@ -182,3 +183,26 @@ This is an early **MVP** (minimum viable product). Measurements are 2D estimates
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — decisions, what can and can't be measured from video, the phase plan.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — for whoever changes the code: module rules, data contracts, database migrations, adding drills/rules, testing.
 - [docs/RECORDING-GUIDE.md](docs/RECORDING-GUIDE.md) — how to film a throw so the analysis works well.
+
+---
+
+## 9. Putting it online with GitHub Pages (free, before monetization)
+
+GitHub Pages is fine for sharing the app while it is **free and has no ads or affiliate links**. Its terms restrict commercial use, so before adding ads we move to Cloudflare (see docs/ARCHITECTURE.md, Q10).
+
+Things to know:
+- On the free GitHub plan the repository must be **public** for Pages to work. Your code is visible; your users' videos and data are not (they never leave their devices).
+- The site address will be `https://<your-github-username>.github.io/disc-golf-companion/`.
+- Every push to the `main` branch rebuilds and republishes the site automatically (`.github/workflows/deploy-pages.yml`). The tests must pass or nothing is published.
+
+One-time setup:
+1. Create an empty **public** repository named `disc-golf-companion` on github.com (don't add a README or licence, so it stays empty).
+2. In the VS Code terminal (replace `<your-github-username>`):
+   ```
+   git remote add origin https://github.com/<your-github-username>/disc-golf-companion.git
+   git push -u origin main
+   ```
+3. On github.com: repository → **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+4. Open the **Actions** tab and wait for "Deploy to GitHub Pages" to turn green (2–3 minutes). The site link appears on the run page.
+
+If you rename the repository, the address changes with it; the build picks up the new name automatically.

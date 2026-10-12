@@ -1,13 +1,16 @@
 // CONTRACT (owned by the events/measurements agent): signatures must stay as-is.
 import type { DetectedEvent, ThrowEventType } from "../events/types";
-import { THROW_EVENT_LABELS } from "../events/types";
+import { isUserCleared, THROW_EVENT_LABELS } from "../events/types";
+import { describeReachBackWindow, edgeCaveat, reachBackAt, reachBackFrameValue, reachBackWindow, searchReachBack, type ReachBackGeometry } from "../events/reachBack";
+import { apparentFootLength, FOOT_ANGLE_PARAMS, footAngleFrame, rearToeSide, type FootAngleFrame, type FootAngleGeometry } from "./footAngle";
+import { nearPeakSpan, spanDurationMs } from "./span";
 import { jointAngleDeg, leanFromVerticalDeg, type Point2 } from "../geometry/angles";
 import { setupLandmarks } from "../pose/sides";
 import { MIN_RELIABLE_VISIBILITY, LM, type CameraView, type Landmark, type PoseFrame, type ThrowSetup } from "../pose/types";
 import { bodyHeightScale, type BodyScale } from "../signal/bodyScale";
 import { MEASUREMENT_CATALOG, type MeasurementId } from "./catalog";
 import { computeIntervalsWithOptions } from "./intervals";
-import { applyEventCap, applyVisibilityCap, QualityTracker } from "./quality";
+import { applyEventCap, applyVisibilityCap, fpsTimingCap, QualityTracker } from "./quality";
 import type { Measurement, MeasurementKind } from "./types";
 
 export { computeIntervalsWithOptions, INTERVAL_DEFINITIONS, INTERVAL_METHOD_ID, type IntervalOptions } from "./intervals";
@@ -22,7 +25,11 @@ export const METHOD_IDS = {
   headDrift: "head-drift-v1",
   reachBack: "reach-back-v1",
   widthRatio: "shoulder-hip-width-ratio-v1",
+  shoulderArm: "shoulder-arm-angle-2d-v1",
+  armTorso: "arm-torso-angle-2d-v1",
   detectionRate: "pose-detection-rate-v1",
+  footAngle: "plant-foot-angle-v1",
+  reachBackHold: "reach-back-hold-v1",
 } as const;
 
 export interface MeasurementOptions {
@@ -56,6 +63,8 @@ interface Ctx {
   events: Map<ThrowEventType, { event: DetectedEvent; idx: number }>;
   /** +1 if the target is image-right, −1 image-left, null otherwise. */
   dir: 1 | -1 | null;
+  /** Event types the user explicitly cleared (and did not mark again). */
+  cleared: Set<ThrowEventType>;
 }
 
 function reliable(l: Landmark | undefined): l is Landmark {
@@ -325,33 +334,246 @@ function headDrift(ctx: Ctx): Measurement {
   return b.build();
 }
 
-function reachBack(ctx: Ctx): Measurement {
-  const b = new Builder(ctx, "reach-back-wrist-distance", "measured-2d", METHOD_IDS.reachBack).geometry();
+export const REACH_BACK_CLEARED_REASON = "Full reach-back was cleared.";
+
+interface ReachBackResult {
+  m: Measurement;
+  /** Array index of the full reach-back frame the value was taken at (null when there is no value). */
+  bestIdx: number | null;
+  g: ReachBackGeometry | null;
+}
+
+function reachBack(ctx: Ctx): ReachBackResult {
+  const b = new Builder(ctx, "reach-back-wrist-distance", "measured-2d", METHOD_IDS.reachBack);
+  // A hand-cleared full reach-back means "don't use one": no value, and no search of our own
+  // (the search is only a fallback when the event is automatic, estimated or absent).
+  if (ctx.cleared.has("max-reach-back")) {
+    b.q.cap("insufficient", REACH_BACK_CLEARED_REASON);
+    b.q.note("Set it again, or reset it to automatic, to get this value.");
+    return { m: b.build(), bestIdx: null, g: null };
+  }
+  let geometry: ReachBackGeometry | null = null;
+  let bestIdx: number | null = null;
+  b.geometry();
   const body = b.needBody();
   const dir = b.needDirection();
   const p = b.needEvent("plant-foot-contact");
   if (p && body && dir !== null) {
-    const r = ctx.events.get("release");
-    const from = Math.max(0, p.idx - Math.round(ctx.fps * 1.0));
-    const to = Math.min(ctx.frames.length - 1, r && r.idx > p.idx ? r.idx : p.idx + Math.round(ctx.fps * 0.3));
-    const wrist = ctx.lm.arm.wrist;
-    const fn: PerFrame = (l) => {
-      const w = l[wrist], hip = midAvailable(l, LM.leftHip, LM.rightHip);
-      if (!reliable(w) || !hip) return null;
-      return { value: (-dir * (w.x - hip.x) * ctx.aspect) / body.value, vis: (w.visibility + hip.vis) / 2 };
-    };
+    const g = { wrist: ctx.lm.arm.wrist, dir, aspect: ctx.aspect, bodyHeight: body.value };
+    geometry = g;
+    const win = reachBackWindow(ctx.frames.length, ctx.fps, p.idx, ctx.events.get("arm-acceleration")?.idx ?? null, ctx.events.get("release")?.idx ?? null);
+    // The full reach-back event (a hand-marked one wins over the estimate) fixes the frame;
+    // without one, the same search the event detector uses is run here.
+    const marked = ctx.events.get("max-reach-back");
     let best: Sample | null = null;
-    for (let i = from; i <= to; i++) {
-      const s = sampleAround(ctx, i, fn);
-      if (s && (!best || s.value > best.value)) best = s;
+    if (marked) {
+      if (marked.event.status === "manual") applyEventCap(b.q, marked.event);
+      best = reachBackAt(ctx.frames, marked.idx, g);
+      if (marked.event.status !== "manual" && win && best) {
+        const edge = best.idx === win.from ? "start" : best.idx === win.to ? "end" : null;
+        if (edge) b.q.cap("moderate", edgeCaveat(win, edge));
+      }
+    } else if (win) {
+      const search = searchReachBack(ctx.frames, win, g);
+      best = search.best;
+      if (search.onEdge) b.q.cap("moderate", edgeCaveat(win, search.onEdge));
+      if (best && search.reliableFrames < search.totalFrames)
+        b.q.cap(search.reliableFrames / search.totalFrames >= 0.7 ? "moderate" : "low", `Throwing wrist and hips reliably visible in ${search.reliableFrames} of ${search.totalFrames} frames of the search window; the true maximum may be missed.`);
     }
     if (b.sample(best, "Throwing wrist and hips") && best) {
       b.value = best.value;
       b.frameRange = [frameNo(ctx, best.idx), frameNo(ctx, best.idx)];
+      bestIdx = best.idx;
     }
-    b.q.note("Searched from 1 s before plant to release (or 0.3 s after plant if release is not marked). Negative = the wrist never got behind the hips.");
+    if (marked?.event.status === "manual") b.q.note("Taken at the frame you marked as full reach-back.");
+    else if (win) b.q.note(`Full reach-back searched ${describeReachBackWindow(win)} (it usually comes just after plant). Negative = the wrist never got behind the hips.`);
   }
+  const m = b.build();
+  return { m, bestIdx: m.value === null ? null : bestIdx, g: geometry };
+}
+
+// --- reach-back hold time (a SPAN measurement) -------------------------------------------------
+
+/** Placeholder tuning for "reach-back-hold-v1". */
+export const REACH_BACK_HOLD_PARAMS = {
+  /** Frames whose wrist-behind-hips distance is at least this fraction of the full reach-back value count as "near full reach-back". */
+  nearPeakFraction: 0.95,
+  /** Dips/gaps of at most this many frames inside the span are bridged. */
+  maxGapFrames: 1,
+} as const;
+
+/**
+ * How long the throwing wrist stays within 95% of its full reach-back distance (behind the hips,
+ * along the target direction), as the contiguous span of frames containing the full reach-back
+ * frame. Owner's model: the reach-back is a split second, then it springs forward.
+ */
+function reachBackHold(ctx: Ctx, rb: ReachBackResult): Measurement {
+  const b = new Builder(ctx, "reach-back-hold-time", "measured-2d", METHOD_IDS.reachBackHold);
+  const base = rb.m;
+  if (base.value === null || rb.bestIdx === null || !rb.g) {
+    b.q.cap("insufficient", "Full reach-back could not be measured, so how long it lasted can't be either.");
+    const why = base.qualityReasons.find((r) => r !== REACH_BACK_CLEARED_REASON) ?? base.qualityReasons[0];
+    if (ctx.cleared.has("max-reach-back")) b.q.note(REACH_BACK_CLEARED_REASON);
+    else if (why) b.q.note(why);
+    return b.build();
+  }
+  if (base.quality !== "high") b.q.cap(base.quality, `Limited by "${base.label}" (${base.quality} quality).`);
+  const cap = fpsTimingCap(ctx.fps);
+  if (cap.reason) b.q.cap(cap.level, cap.reason);
+  const g = rb.g;
+  // Raw per-frame values (not the 3-frame median), so one hidden frame is a one-frame gap.
+  const series = ctx.frames.map((f) => (f.landmarks ? (reachBackFrameValue(f.landmarks, g)?.value ?? null) : null));
+  const pct = Math.round(REACH_BACK_HOLD_PARAMS.nearPeakFraction * 100);
+  const span = nearPeakSpan(series, rb.bestIdx, REACH_BACK_HOLD_PARAMS.nearPeakFraction, REACH_BACK_HOLD_PARAMS.maxGapFrames, base.value);
+  if (!span) {
+    b.q.cap("insufficient", "The throwing wrist never got behind the hips (as seen by the camera), so there is no reach-back to time.");
+    return b.build();
+  }
+  const a = frameNo(ctx, span.start), z = frameNo(ctx, span.end);
+  const d = spanDurationMs(a, z, ctx.fps);
+  b.value = d.ms;
+  b.frameRange = [a, z];
+  b.q.note(`±${Math.round(d.uncertaintyMs)} ms (about ±1 frame at each end of the span at ${ctx.fps} fps).`);
+  b.q.note(`Frames ${a}–${z}: the throwing wrist stayed within ${pct}% of its full reach-back distance behind the hips.`);
+  if (span.bridged.length > 0)
+    b.q.note(`${span.bridged.length === 1 ? "One single-frame dip or gap was" : `${span.bridged.length} single-frame dips or gaps were`} bridged inside the span.`);
+  if (span.touchesStart || span.touchesEnd) b.q.cap("low", "The span runs into the edge of the clip, so the hand may have stayed back longer than measured.");
+  if (a === z) b.q.note("Only one frame was near full reach-back — the real moment may be shorter than one frame at this frame rate.");
   return b.build();
+}
+
+// --- plant-foot angle to the target line (estimates) -------------------------------------------
+
+const FOOT_SIDE_VIEW_REASON =
+  "From the side the app can only judge the foot from how long it looks (a foot across the target line looks short), so this is a rough proxy — a rear-view clip shows it better.";
+const FOOT_ESTIMATE_REASON = "This is a flat (2D) view of the foot's direction on the ground, so it is never rated above moderate.";
+const FOOT_MEANING = "90° = plant foot roughly perpendicular to the target line; more than 90° = toe turned away from the target (closed); less = toe turned toward the target (open).";
+
+interface FootSeries {
+  g: FootAngleGeometry;
+  /** Per array index: the per-frame reading, or null when heel/toe weren't reliably seen. */
+  at: Array<(FootAngleFrame & { vis: number }) | null>;
+  calibrated: boolean;
+}
+
+function footSeries(ctx: Ctx, b: Builder, body: BodyScale): FootSeries | null {
+  const { view, targetDirection } = ctx.setup;
+  let dir: 1 | -1 | null = null;
+  let depthUp: 1 | -1 = 1;
+  if (view === "side") {
+    dir = b.needDirection();
+    if (dir === null) return null;
+  } else if (targetDirection === "away-from-camera" || targetDirection === "toward-camera") {
+    depthUp = targetDirection === "away-from-camera" ? 1 : -1;
+  } else {
+    depthUp = view === "rear" ? 1 : -1;
+    b.q.note(view === "rear" ? "Assumed the target is straight away from the camera (rear view)." : "Assumed the target is roughly toward the camera (front-oblique view).");
+  }
+  const assumed = FOOT_ANGLE_PARAMS.footLengthBodyHeights * body.value;
+  // The feet's true-size component can't be longer than the foot: the longest seen raises the assumption.
+  const longest: number[] = [];
+  for (const f of ctx.frames) {
+    const l = f.landmarks;
+    if (!l) continue;
+    let best = 0;
+    for (const s of [ctx.lm.plant, ctx.lm.trailLeg]) {
+      const h = l[s.heel], t = l[s.toe];
+      if (reliable(h) && reliable(t)) best = Math.max(best, apparentFootLength(h, t, ctx.aspect));
+    }
+    if (best > 0) longest.push(best);
+  }
+  longest.sort((x, y) => x - y);
+  const observed = longest.length >= 5 ? (longest[Math.min(longest.length - 1, Math.floor(FOOT_ANGLE_PARAMS.calibrationPercentile * (longest.length - 1)))] as number) : 0;
+  const footLength = Math.max(assumed, observed);
+  const g: FootAngleGeometry = {
+    view,
+    dir,
+    depthUp,
+    toeSide: (depthUp * rearToeSide(ctx.setup.style, ctx.setup.handedness)) as 1 | -1,
+    aspect: ctx.aspect,
+    footLength,
+  };
+  const at = ctx.frames.map((f) => {
+    const l = f.landmarks;
+    const h = l?.[ctx.lm.plant.heel], t = l?.[ctx.lm.plant.toe];
+    if (!reliable(h) || !reliable(t)) return null;
+    const r = footAngleFrame(h, t, g);
+    return r ? { ...r, vis: Math.min(h.visibility, t.visibility) } : null;
+  });
+  return { g, at, calibrated: observed > assumed * 1.1 };
+}
+
+/** Median reading over array indices [from, to]; null with fewer than `minFrames` usable frames. */
+function footMedian(fs: FootSeries, from: number, to: number, minFrames: number) {
+  const rows = fs.at.slice(Math.max(0, from), to + 1).filter((x): x is NonNullable<typeof x> => x !== null);
+  if (rows.length < minFrames || rows.length === 0) return null;
+  const share = (p: (r: (typeof rows)[number]) => boolean) => rows.filter(p).length / rows.length;
+  return {
+    value: medianOf(rows.map((r) => r.value)),
+    vis: rows.reduce((a, r) => a + r.vis, 0) / rows.length,
+    used: rows.length,
+    total: Math.min(fs.at.length - 1, to) - Math.max(0, from) + 1,
+    signUnclear: share((r) => r.signUnclear) > 0.5,
+    wrongSide: share((r) => r.wrongSide) > 0.5,
+    tooLong: share((r) => r.ratio > FOOT_ANGLE_PARAMS.maxRatio) > 0.5,
+  };
+}
+
+function plantFootAngle(ctx: Ctx): { angle: Measurement; rotation: Measurement } {
+  const make = (id: MeasurementId) => {
+    const b = new Builder(ctx, id, "estimate", METHOD_IDS.footAngle).geometry().slowPhase();
+    if (ctx.setup.view === "side") b.q.cap("low", FOOT_SIDE_VIEW_REASON);
+    else b.q.cap("moderate", FOOT_ESTIMATE_REASON);
+    return b;
+  };
+  const a = make("plant-foot-angle-at-plant");
+  const r = make("plant-foot-rotation-after-plant");
+  const body = a.needBody();
+  r.needBody();
+  const p = a.needEvent("plant-foot-contact");
+  r.needEvent("plant-foot-contact");
+  const rel = r.needEvent("release");
+  const fs = body ? footSeries(ctx, a, body) : null;
+  const flags = (b: Builder, m: NonNullable<ReturnType<typeof footMedian>>) => {
+    applyVisibilityCap(b.q, m.vis, "Plant heel and toe");
+    if (m.signUnclear && Math.abs(m.value - 90) > 20) b.q.cap("low", "The toe and heel looked level, so the app couldn't tell whether the toe pointed toward or away from the target.");
+    if (m.wrongSide) b.q.cap("low", "The toe seemed to point sideways the opposite way from usual for this throwing style — the foot points may be mixed up.");
+    if (m.tooLong) b.q.cap("low", "The foot looked longer than the app's foot-length assumption allows, so the angle is uncertain.");
+  };
+  if (fs && p) {
+    const n = Math.max(1, Math.round(FOOT_ANGLE_PARAMS.braceWindowS * ctx.fps));
+    const end = Math.min(ctx.frames.length - 1, p.idx + n);
+    const atPlant = footMedian(fs, p.idx - 1, p.idx + 1, 2);
+    const brace = footMedian(fs, p.idx, end, Math.max(2, Math.ceil((end - p.idx + 1) / 2)));
+    if (!brace) a.q.cap("insufficient", "Plant heel and toe not reliably visible during the brace (plant → 0.1 s after).");
+    else {
+      flags(a, brace);
+      if (brace.used < brace.total) a.q.note(`Plant heel and toe seen in ${brace.used} of ${brace.total} frames of the brace.`);
+      a.value = brace.value;
+      a.frameRange = [frameNo(ctx, p.idx), frameNo(ctx, end)];
+      a.q.note(
+        `Median over the brace (plant → ${FOOT_ANGLE_PARAMS.braceWindowS} s after, frames ${frameNo(ctx, p.idx)}–${frameNo(ctx, end)})` +
+          (atPlant ? `; at plant (±1 frame) it was about ${Math.round(atPlant.value)}°.` : "."),
+      );
+      if (atPlant && Math.abs(atPlant.value - brace.value) > 15) a.q.note("The foot's angle changed noticeably during the brace (it may have turned on the ground).");
+      if (fs.calibrated) a.q.note("The feet looked longer elsewhere in the clip than the usual assumption, so that longer length was used.");
+    }
+    if (rel && rel.idx < p.idx) r.q.cap("insufficient", "Release is marked before plant-foot contact — check the event marks.");
+    else if (rel && atPlant) {
+      const atRelease = footMedian(fs, rel.idx - 1, rel.idx + 1, 2);
+      if (!atRelease) r.q.cap("insufficient", "Plant heel and toe not reliably visible around release.");
+      else {
+        flags(r, atPlant);
+        flags(r, atRelease);
+        r.value = atPlant.value - atRelease.value;
+        r.frameRange = [frameNo(ctx, p.idx), frameNo(ctx, rel.idx)];
+        r.q.note(`Foot angle about ${Math.round(atPlant.value)}° at plant and ${Math.round(atRelease.value)}° at release; + = the toe turned toward the target (the foot spun open).`);
+        r.q.note("A heel lifting off the ground can look like a turn from behind.");
+      }
+    } else if (rel && !atPlant) r.q.cap("insufficient", "Plant heel and toe not reliably visible around plant.");
+  }
+  a.q.note(FOOT_MEANING);
+  return { angle: a.build(), rotation: r.build() };
 }
 
 function widthRatio(ctx: Ctx): Measurement {
@@ -375,6 +597,172 @@ function widthRatio(ctx: Ctx): Measurement {
     if (s) { b.value = s.value; b.frameRange = [frameNo(ctx, p.idx), frameNo(ctx, p.idx)]; }
     b.q.note("Rotation proxy: how wide the shoulder line looks compared with the hip line. It depends on camera placement and cannot tell rotation direction.");
   }
+  return b.build();
+}
+
+// --- upper-arm angles in the power pocket (shoulder collapse / elbow hugging) -----------------
+
+/** Placeholder tuning for the upper-arm angle estimates (shoulder-arm-angle-2d-v1, arm-torso-angle-2d-v1). */
+export const ARM_ANGLE_PARAMS = {
+  /** Without a marked release, the pull window ends this long after the power pocket (s). */
+  pullAfterPocketS: 0.15,
+  /** Frames whose landmarks average below this visibility are ignored when looking for the minimum. */
+  minPullVisibility: 0.6,
+  /** Lead (non-throwing) shoulder visibility below this caps the shoulder-arm angle at "low". */
+  leadShoulderMinVisibility: 0.6,
+  /** Side view: shoulder line at least this fraction of its widest in the clip counts as "facing the camera"… */
+  wideShoulderFraction: 0.6,
+  /** …provided that widest apparent width is itself at least this many body heights (a real front/back-on view). */
+  wideShoulderMinBodyHeights: 0.12,
+  /** Shoulder line shorter than this (body heights) is nearly edge-on: its direction is unreliable. */
+  edgeOnShoulderBodyHeights: 0.08,
+} as const;
+
+/** Quality reason shown whenever one of these angles comes from a side-view clip. */
+export const SIDE_VIEW_ARM_ANGLE_REASON =
+  "From a side view this angle opens toward/away from the camera, so the app sees only part of it — a rear-view clip gives a better reading.";
+
+const ARM_ANGLE_ESTIMATE_REASON = "This is a flat (2D) view of a 3D angle, so it is never rated above moderate.";
+
+type ArmAngleKind = "shoulder-arm" | "arm-torso";
+
+const ARM_ANGLE_IDS: Record<ArmAngleKind, { pocket: MeasurementId; "pull-min": MeasurementId; method: string; what: string; meaning: string }> = {
+  "shoulder-arm": {
+    pocket: "shoulder-arm-angle-power-pocket",
+    "pull-min": "min-shoulder-arm-angle-pull",
+    method: METHOD_IDS.shoulderArm,
+    what: "Both shoulders and the throwing elbow",
+    meaning:
+      "Angle at your throwing shoulder between the line to your other (lead) shoulder — the chest line — and your upper arm. About 90° or more = the elbow is level with or ahead of the chest line; less = the elbow has fallen back behind it.",
+  },
+  "arm-torso": {
+    pocket: "arm-torso-angle-power-pocket",
+    "pull-min": "min-arm-torso-angle-pull",
+    method: METHOD_IDS.armTorso,
+    what: "Throwing shoulder, elbow and hip",
+    meaning:
+      "Angle at your throwing shoulder between your torso (down to the throwing-side hip) and your upper arm. Around 90° = the elbow is up and away from the body; much less = the elbow is tucked in against the ribs.",
+  },
+};
+
+/** Apparent shoulder width (aspect-corrected, image-height units). */
+function shoulderWidth(ctx: Ctx): PerFrame {
+  return (l) => {
+    const a = l[LM.leftShoulder], c = l[LM.rightShoulder];
+    if (!reliable(a) || !reliable(c)) return null;
+    return { value: Math.hypot((a.x - c.x) * ctx.aspect, a.y - c.y), vis: Math.min(a.visibility, c.visibility) };
+  };
+}
+
+/** Widest apparent shoulder width in the clip (median of 3 around each frame, so one noisy frame can't set it). */
+function maxShoulderWidth(ctx: Ctx): number | null {
+  const fn = shoulderWidth(ctx);
+  let best: number | null = null;
+  for (let i = 0; i < ctx.frames.length; i++) {
+    const s = sampleAround(ctx, i, fn);
+    if (s && (best === null || s.value > best)) best = s.value;
+  }
+  return best;
+}
+
+/** Mean RAW visibility of one landmark over array indices [from, to] (missing frames count as 0). */
+function meanRawVisibility(ctx: Ctx, lmIdx: number, from: number, to: number): number {
+  let sum = 0, n = 0;
+  for (let i = Math.max(0, from); i <= Math.min(ctx.frames.length - 1, to); i++) {
+    const l = ctx.frames[i]?.landmarks?.[lmIdx];
+    sum += l && Number.isFinite(l.visibility) ? l.visibility : 0;
+    n++;
+  }
+  return n ? sum / n : 0;
+}
+
+/** Power-pocket frame: upper-arm acceleration (a hand mark wins), else elbow extension. */
+function powerPocket(ctx: Ctx, b: Builder): { event: DetectedEvent; idx: number } | null {
+  const arm = ctx.events.get("arm-acceleration");
+  const e = arm ?? ctx.events.get("elbow-extension");
+  if (!e) {
+    b.q.cap("insufficient", "The power pocket (upper-arm acceleration) is not marked — mark it to get this value.");
+    return null;
+  }
+  applyEventCap(b.q, e.event);
+  if (!arm) b.q.note("Upper-arm acceleration isn't marked, so the power pocket was placed at elbow extension, which is usually a little later.");
+  return e;
+}
+
+function armAngle(ctx: Ctx, kind: ArmAngleKind, at: "pocket" | "pull-min"): Measurement {
+  const def = ARM_ANGLE_IDS[kind];
+  const b = new Builder(ctx, def[at], "estimate", def.method).geometry();
+  b.q.cap("moderate", ARM_ANGLE_ESTIMATE_REASON);
+  const fps = ctx.fps;
+  if (fps < 60) b.q.cap("low", `At ${fps} fps the arm moves a long way between frames during the pull.`);
+  else if (fps < 120) b.q.note(`At ${fps} fps the arm can move noticeably between frames during the pull.`);
+  const { arm, offArm } = ctx.lm;
+  // Never mirrored: the throwing / lead (non-throwing) sides come from style × handedness.
+  const fn = kind === "shoulder-arm" ? joint(ctx, offArm.shoulder, arm.shoulder, arm.elbow) : joint(ctx, arm.hip, arm.shoulder, arm.elbow);
+
+  const pocket = powerPocket(ctx, b);
+  let best: Sample | null = null;
+  let from = 0, to = 0;
+  if (pocket && at === "pocket") {
+    best = b.sample(sampleAround(ctx, pocket.idx, fn), def.what);
+    from = pocket.idx - 1; to = pocket.idx + 1;
+  } else if (pocket) {
+    // The pull: from the power pocket to release (or a short time after the pocket). It starts at the
+    // pocket, not at plant: around full reach-back the arm is naturally behind the chest line, so a
+    // minimum taken from plant would always be tiny and say nothing about the pull.
+    from = pocket.idx;
+    const r = ctx.events.get("release");
+    if (r && r.idx < pocket.idx) {
+      b.q.cap("insufficient", "Release is marked before the power pocket — check the event marks.");
+    } else {
+      if (r) { applyEventCap(b.q, r.event); to = r.idx; }
+      else {
+        to = Math.min(ctx.frames.length - 1, pocket.idx + Math.max(1, Math.round(ARM_ANGLE_PARAMS.pullAfterPocketS * fps)));
+        b.q.note(`Release isn't marked, so the pull was taken as the ${ARM_ANGLE_PARAMS.pullAfterPocketS} s after the power pocket.`);
+      }
+      let usable = 0;
+      for (let i = from; i <= to; i++) {
+        const s = sampleAround(ctx, i, fn);
+        if (!s || s.vis < ARM_ANGLE_PARAMS.minPullVisibility) continue; // hidden / blurred frames are ignored
+        usable++;
+        if (!best || s.value < best.value) best = s;
+      }
+      const total = to - from + 1;
+      best = b.sample(best, def.what);
+      if (best && usable < total)
+        b.q.cap(usable / total >= 0.7 ? "moderate" : "low", `${def.what} clearly visible in ${usable} of ${total} frames of the pull; the true smallest angle may be missed.`);
+      if (best) b.q.note("Smallest value from the power pocket to release; frames where the arm was hard to see were skipped.");
+    }
+  }
+
+  if (best) {
+    b.value = best.value;
+    b.frameRange = [frameNo(ctx, best.idx), frameNo(ctx, best.idx)];
+    const body = ctx.body;
+    const widthHere = sampleAround(ctx, best.idx, shoulderWidth(ctx))?.value ?? null;
+    if (kind === "shoulder-arm") {
+      const leadVis = meanRawVisibility(ctx, offArm.shoulder, from, to);
+      if (leadVis < ARM_ANGLE_PARAMS.leadShoulderMinVisibility)
+        b.q.cap("low", `Your lead (non-throwing) shoulder was often hidden (visibility about ${(leadVis * 100).toFixed(0)}%), so the chest line is uncertain.`);
+      if (body && widthHere !== null && widthHere / body.value < ARM_ANGLE_PARAMS.edgeOnShoulderBodyHeights)
+        b.q.cap("low", "Your shoulders look nearly edge-on to the camera here, so the direction of the chest line is uncertain.");
+    }
+    if (ctx.setup.view === "side") {
+      let wide = false;
+      if (kind === "arm-torso") {
+        const widest = maxShoulderWidth(ctx);
+        wide =
+          !!body && widthHere !== null && widest !== null && widest / body.value >= ARM_ANGLE_PARAMS.wideShoulderMinBodyHeights &&
+          widthHere >= ARM_ANGLE_PARAMS.wideShoulderFraction * widest;
+        if (wide && widest !== null && widthHere !== null)
+          b.q.note(
+            `Side view, but your chest was facing the camera fairly squarely here (shoulder line about ${Math.round((widthHere / widest) * 100)}% of its widest in this clip), so most of the arm-to-body angle is in view.`,
+          );
+      }
+      if (!wide) b.q.cap("low", SIDE_VIEW_ARM_ANGLE_REASON);
+    }
+  }
+  b.q.note(def.meaning);
   return b.build();
 }
 
@@ -437,6 +825,7 @@ export function computeMeasurementsWithOptions(frames: PoseFrame[], setup: Throw
     body: bodyHeightScale(sorted, aspect),
     lm: setupLandmarks(setup),
     events: evMap,
+    cleared: new Set(events.filter((e) => isUserCleared(e) && !events.some((x) => x.type === e.type && x.status === "manual")).map((e) => e.type)),
     dir: setup.targetDirection === "image-right" ? 1 : setup.targetDirection === "image-left" ? -1 : null,
   };
 
@@ -466,8 +855,21 @@ export function computeMeasurementsWithOptions(frames: PoseFrame[], setup: Throw
   }
   add("stride-length", () => strideLength(ctx));
   add("plant-foot-drift", () => plantFootDrift(ctx));
+  if (applies("plant-foot-angle-at-plant") || applies("plant-foot-rotation-after-plant")) {
+    const foot = plantFootAngle(ctx);
+    add("plant-foot-angle-at-plant", () => foot.angle);
+    add("plant-foot-rotation-after-plant", () => foot.rotation);
+  }
   add("head-drift", () => headDrift(ctx));
-  add("reach-back-wrist-distance", () => reachBack(ctx));
+  if (applies("reach-back-wrist-distance")) {
+    const rb = reachBack(ctx);
+    add("reach-back-wrist-distance", () => rb.m);
+    add("reach-back-hold-time", () => reachBackHold(ctx, rb));
+  }
   add("shoulder-width-ratio-at-plant", () => widthRatio(ctx));
+  add("shoulder-arm-angle-power-pocket", () => armAngle(ctx, "shoulder-arm", "pocket"));
+  add("min-shoulder-arm-angle-pull", () => armAngle(ctx, "shoulder-arm", "pull-min"));
+  add("arm-torso-angle-power-pocket", () => armAngle(ctx, "arm-torso", "pocket"));
+  add("min-arm-torso-angle-pull", () => armAngle(ctx, "arm-torso", "pull-min"));
   return out;
 }

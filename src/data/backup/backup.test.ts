@@ -166,6 +166,22 @@ describe("parseBackup rejects bad files with readable errors", () => {
     if (!r.ok) expect(r.error.code).toBe("duplicate-ids");
   });
 
+  it("accepts an older backup whose events predate the full reach-back event type", () => {
+    const oldTypes = ["approach-start", "plant-foot-contact", "brace-established", "pelvis-rotation-start", "pelvis-rotation-peak", "torso-rotation-start", "arm-acceleration", "elbow-extension", "release", "follow-through"];
+    const base = makeAnalysis();
+    const events = oldTypes.map((type) => ({ ...base.events[0]!, type }));
+    const r = parseBackup(JSON.stringify({ ...valid(), analyses: [{ ...base, events }] }));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.backup.analyses[0]!.events.map((e) => e.type)).not.toContain("max-reach-back");
+  });
+
+  it("accepts a backup that includes the full reach-back event", () => {
+    const base = makeAnalysis();
+    const events = [...base.events, { ...base.events[0]!, type: "max-reach-back" as const, frame: 3 }];
+    const r = parseBackup(JSON.stringify({ ...valid(), analyses: [{ ...base, events }] }));
+    expect(r.ok).toBe(true);
+  });
+
   it("accepts a backup without settings", () => {
     const r = parseBackup(JSON.stringify({ ...valid(), settings: null }));
     expect(r.ok).toBe(true);

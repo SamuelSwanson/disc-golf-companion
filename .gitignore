@@ -11,3 +11,5 @@ Thumbs.db
 *.mov
 *.MOV
 public/mediapipe-wasm/
+dist/
+tsconfig.tsbuildinfo

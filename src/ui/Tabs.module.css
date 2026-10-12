@@ -1,0 +1,18 @@
+.tabs { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+
+/* Scrolls sideways on narrow screens instead of wrapping or widening the page. */
+.tablist {
+  display: flex; gap: var(--space-1); overflow-x: auto; overscroll-behavior-x: contain;
+  border-bottom: 1px solid var(--border); scrollbar-width: thin; max-width: 100%;
+}
+.tab {
+  flex: 0 0 auto; min-height: 44px; padding: 0 var(--space-4);
+  font: inherit; font-weight: 600; color: var(--text-muted); background: transparent;
+  border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; white-space: nowrap;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+.tab:hover { color: var(--text); background: var(--surface-2); }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.panel { min-width: 0; }
+.panel:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: var(--radius-sm); }

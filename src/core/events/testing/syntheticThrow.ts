@@ -18,7 +18,25 @@ export interface SyntheticOptions {
   style?: ThrowStyle;
   handedness?: Handedness;
   view?: CameraView;
-  targetDirection?: Extract<TargetDirection, "image-left" | "image-right">;
+  /**
+   * "image-left" mirrors the picture. "away-from-camera" / "toward-camera" (for rear and
+   * front-oblique clips) only change the setup and the drawn plant foot: the cartoon body is drawn
+   * as for "image-right".
+   */
+  targetDirection?: TargetDirection;
+  /**
+   * Plant-foot angle on the ground to the target line (deg; 90 = perpendicular, > 90 = toe turned
+   * away from the target, < 90 = toward it), constant or per time. When given, the plant heel and
+   * toe are redrawn for the camera view with a foot length of 0.15 × the clip's body-height proxy
+   * (see truth.footLength): side view — along-target part in x, sideways part squashed into y;
+   * rear / front view — sideways part in x, along-target part squashed (× 0.3) into y.
+   */
+  plantFootAngleDeg?: number | ((tS: number) => number);
+  /**
+   * Keeps the throwing arm at full reach-back for this long (s) before it swings forward (the
+   * default 0 gives the brief, springy peak).
+   */
+  reachBackHoldS?: number;
   fps?: number;
   aspect?: number;
   durationS?: number;
@@ -30,6 +48,18 @@ export interface SyntheticOptions {
   visibility?: (frameIdx: number, landmark: number, tS: number) => number;
   /** Frames for which no person is reported (landmarks: null). */
   dropFrame?: (frameIdx: number) => boolean;
+  /**
+   * Side view only: apparent shoulder width (square units) instead of the default near edge-on
+   * 0.03, e.g. to mimic a chest turned toward the camera.
+   */
+  sideShoulderWidth?: number;
+  /**
+   * Rotates the throwing ELBOW about the throwing shoulder by this many degrees, in the direction
+   * of the cartoon's arm-line angle (forward → down → back), for frames where it returns non-zero.
+   * The wrist is left where it was, so this changes the upper-arm angles (and the elbow angle,
+   * which truth.elbowDeg then reports from the drawn points) without moving the hand.
+   */
+  elbowLagDeg?: (frameIdx: number, tS: number) => number;
   /** Gaussian position noise SD in square units. */
   noiseSd?: number;
   seed?: number;
@@ -38,6 +68,8 @@ export interface SyntheticOptions {
 export interface SyntheticTruth {
   plantFrame: number;
   releaseFrame: number;
+  /** Frame where the throwing wrist is furthest behind the hip midpoint (full reach-back). */
+  reachBackFrame: number;
   /** Per frame: throwing-elbow interior angle, plant-knee angle, torso lean (+ toward target). */
   elbowDeg: number[];
   plantKneeDeg: number[];
@@ -45,10 +77,30 @@ export interface SyntheticTruth {
   /** Per frame apparent hip / shoulder width (square units). */
   hipWidth: number[];
   shoulderWidth: number[];
+  /**
+   * Per frame, in the image plane: angle at the throwing shoulder between the other (lead)
+   * shoulder and the throwing elbow, and between the throwing-side hip and the throwing elbow.
+   */
+  shoulderArmDeg: number[];
+  armTorsoDeg: number[];
   /** Anatomical sides the generator used for the plant leg and throwing arm. */
   plantSide: "left" | "right";
   armSide: "left" | "right";
+  /** Per frame: throwing wrist distance behind the hip midpoint (square units, + = behind). */
+  wristBehind: number[];
+  /** Plant heel → toe length (square units) when plantFootAngleDeg was given, else null. */
+  footLength: number | null;
+  /** Per frame plant-foot angle drawn (deg), when plantFootAngleDeg was given. */
+  plantFootDeg: number[];
 }
+
+/** Rear-view image side (+1 right, −1 left) the plant toe points to when perpendicular — the generator's own table. */
+const REAR_TOE_SIDE: Record<ThrowStyle, Record<Handedness, 1 | -1>> = {
+  backhand: { right: -1, left: 1 },
+  forehand: { right: 1, left: -1 },
+};
+/** Rear/front views: how much the along-target part of the foot is squashed in the picture. */
+export const SYNTH_FOOT_DEPTH_SQUASH = 0.3;
 
 export interface SyntheticClip {
   frames: PoseFrame[];
@@ -106,7 +158,17 @@ function twoLink(a: P, c: P, l1: number, l2: number, bendSign: number): { mid: P
   return { mid, angleDeg };
 }
 
+/** Interior angle a–b–c at b, degrees (square units). */
+function angleAt(a: P, b: P, c: P): number {
+  const v1 = { X: a.X - b.X, Y: a.Y - b.Y }, v2 = { X: c.X - b.X, Y: c.Y - b.Y };
+  const cos = (v1.X * v2.X + v1.Y * v2.Y) / (Math.hypot(v1.X, v1.Y) * Math.hypot(v2.X, v2.Y));
+  return (Math.acos(Math.min(1, Math.max(-1, cos))) * 180) / Math.PI;
+}
+
 export const SYNTH_DEFAULTS = { plantS: 0.9, releaseS: 1.05, durationS: 1.5 } as const;
+
+/** Full reach-back (wrist furthest behind the hips) comes this long after plant (s). */
+export const REACH_PEAK_AFTER_PLANT_S = 0.03;
 
 export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
   const style = opts.style ?? "backhand";
@@ -117,7 +179,8 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
   const aspect = opts.aspect ?? 16 / 9;
   const durationS = opts.durationS ?? SYNTH_DEFAULTS.durationS;
   const P = opts.plantS ?? SYNTH_DEFAULTS.plantS;
-  const R = opts.releaseS ?? SYNTH_DEFAULTS.releaseS;
+  // A held reach-back (reachBackHoldS) delays everything after the peak: the torso lean and, by default, release.
+  const R = opts.releaseS ?? SYNTH_DEFAULTS.releaseS + Math.max(0, opts.reachBackHoldS ?? 0);
   const sides = TABLE[style][handedness];
   const trailSide = sides.plant === "left" ? "right" : "left";
   const offSide = sides.arm === "left" ? "right" : "left";
@@ -133,10 +196,15 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
   const truth: SyntheticTruth = {
     plantFrame: Math.round(P * fps),
     releaseFrame: Math.round(R * fps),
-    elbowDeg: [], plantKneeDeg: [], torsoLeanDeg: [], hipWidth: [], shoulderWidth: [],
+    reachBackFrame: 0,
+    elbowDeg: [], plantKneeDeg: [], torsoLeanDeg: [], hipWidth: [], shoulderWidth: [], shoulderArmDeg: [], armTorsoDeg: [],
     plantSide: sides.plant, armSide: sides.arm,
+    wristBehind: [], footLength: null, plantFootDeg: [],
   };
+  const hold = Math.max(0, opts.reachBackHoldS ?? 0);
+  const peakT = P + REACH_PEAK_AFTER_PLANT_S;
 
+  let bestBehind = -Infinity;
   for (let i = 0; i < n; i++) {
     const t = i / fps;
     const pts = new Map<number, P>();
@@ -161,7 +229,7 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
       hipW = 0.16 * Math.sin(rad(90 * sig((t - (P + 0.03)) / 0.04)));
       shW = 0.2 * Math.sin(rad(90 * sig((t - (P + 0.08)) / 0.04)));
     } else {
-      hipW = 0.03; shW = 0.03;
+      hipW = 0.03; shW = opts.sideShoulderWidth ?? 0.03;
     }
     truth.hipWidth.push(hipW);
     truth.shoulderWidth.push(shW);
@@ -177,7 +245,7 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     truth.plantKneeDeg.push(plantLeg.angleDeg);
 
     // Torso
-    const lean = -8 + 28 * sig((t - (P + 0.08)) / 0.04);
+    const lean = -8 + 28 * sig((t - (P + 0.08 + hold)) / 0.04);
     truth.torsoLeanDeg.push(lean);
     const up = { X: Math.sin(rad(lean)) * fwd, Y: -Math.cos(rad(lean)) };
     const shMid = { X: pelvisX + 0.24 * up.X, Y: hipY + 0.24 * up.Y };
@@ -189,17 +257,32 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     const Lu = 0.15, Lf = 0.15;
     const theta = 90 + 80 * sig((t - (R - 0.03)) / 0.025);
     truth.elbowDeg.push(theta);
-    const psi = 180 * sig((t - (P - 0.25)) / 0.06) - 180 * sig((t - R) / 0.03);
+    // The arm swings back from P − 0.25 s and reaches FULL reach-back just after plant
+    // (REACH_PEAK_AFTER_PLANT_S), before the pull through; it then swings forward to release.
+    // With reachBackHoldS the peak is a plateau of that length starting at the usual peak time.
+    const fromPeak = t < peakT ? t - peakT : t > peakT + hold ? t - peakT - hold : 0;
+    const back = 160 + 20 * Math.exp(-((fromPeak / 0.035) ** 2));
+    const psi = back * (sig((t - (P - 0.25)) / 0.06) - sig((t - R) / 0.03));
     const d = Math.sqrt(Lu * Lu + Lf * Lf - 2 * Lu * Lf * Math.cos(rad(theta)));
     const wrist = { X: armShoulder.X + d * Math.cos(rad(psi)) * fwd, Y: armShoulder.Y + d * Math.sin(rad(psi)) };
+    const behind = -(wrist.X - pelvisX) * fwd;
+    truth.wristBehind.push(behind);
+    if (behind > bestBehind) { bestBehind = behind; truth.reachBackFrame = i; }
     const beta = Math.acos(Math.min(1, (Lu * Lu + d * d - Lf * Lf) / (2 * Lu * d)));
-    const elbow = { X: armShoulder.X + Lu * Math.cos(rad(psi) + beta) * fwd, Y: armShoulder.Y + Lu * Math.sin(rad(psi) + beta) };
+    const lag = opts.elbowLagDeg?.(i, t) ?? 0;
+    const elbow = { X: armShoulder.X + Lu * Math.cos(rad(psi + lag) + beta) * fwd, Y: armShoulder.Y + Lu * Math.sin(rad(psi + lag) + beta) };
+    if (lag) truth.elbowDeg[i] = angleAt(armShoulder, elbow, wrist); // the lagged elbow changes the elbow angle too
     const fa = { X: (wrist.X - elbow.X) / Lf, Y: (wrist.Y - elbow.Y) / Lf };
 
     // Off arm: hangs and swings a little after plant
     const psiOff = 70 + 40 * sig((t - (P + 0.1)) / 0.05);
     const offWrist = { X: offShoulder.X + 0.25 * Math.cos(rad(psiOff)) * fwd, Y: offShoulder.Y + 0.25 * Math.sin(rad(psiOff)) };
     const offElbow = { X: (offShoulder.X + offWrist.X) / 2 + 0.02 * fwd, Y: (offShoulder.Y + offWrist.Y) / 2 };
+
+    // The throwing-side hip is the plant hip for backhand, the trail hip for forehand.
+    const armHip = sides.arm === sides.plant ? plantHip : trailHip;
+    truth.shoulderArmDeg.push(angleAt(offShoulder, armShoulder, elbow));
+    truth.armTorsoDeg.push(angleAt(armHip, armShoulder, elbow));
 
     const set = (idx: number, p: P) => pts.set(idx, p);
     const A = IDX[sides.arm], O = IDX[offSide], PL = IDX[sides.plant], TR = IDX[trailSide];
@@ -233,5 +316,51 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     frames.push({ frameIndex: i, timeMs: (i * 1000) / fps, landmarks });
   }
 
+  if (opts.plantFootAngleDeg !== undefined) drawPlantFoot(frames, truth, opts.plantFootAngleDeg, { style, handedness, view, targetDirection, aspect, fps, plant: IDX[sides.plant] });
+
   return { frames, setup: { style, handedness, view, targetDirection }, fps, aspect, truth };
+}
+
+/** Post-pass: redraw the plant heel and toe (final image coordinates) at a known ground angle. */
+function drawPlantFoot(
+  frames: PoseFrame[],
+  truth: SyntheticTruth,
+  angle: number | ((tS: number) => number),
+  o: { style: ThrowStyle; handedness: Handedness; view: CameraView; targetDirection: TargetDirection; aspect: number; fps: number; plant: { ankle: number; heel: number; toe: number } },
+): void {
+  // The generator's own body-height proxy: median nose → ankle-midpoint distance (square units).
+  const spans: number[] = [];
+  for (const f of frames) {
+    const l = f.landmarks;
+    if (!l) continue;
+    const n = l[LM.nose]!, la = l[LM.leftAnkle]!, ra = l[LM.rightAnkle]!;
+    if (n.visibility < 0.5 || la.visibility < 0.5 || ra.visibility < 0.5) continue;
+    spans.push(Math.hypot((n.x - (la.x + ra.x) / 2) * o.aspect, n.y - (la.y + ra.y) / 2));
+  }
+  spans.sort((a, b) => a - b);
+  const m = Math.floor(spans.length / 2);
+  const proxy = spans.length === 0 ? 0.7 : spans.length % 2 ? spans[m]! : (spans[m - 1]! + spans[m]!) / 2;
+  const F = 0.15 * proxy;
+  truth.footLength = F;
+  const front = o.targetDirection === "toward-camera" || (o.view === "front-oblique" && o.targetDirection !== "away-from-camera");
+  frames.forEach((f, i) => {
+    const th = typeof angle === "number" ? angle : angle(i / o.fps);
+    truth.plantFootDeg.push(th);
+    const l = f.landmarks;
+    if (!l) return;
+    const ank = l[o.plant.ankle]!;
+    const along = F * Math.cos(rad(th)), side = F * Math.sin(rad(th));
+    let vX: number, vY: number;
+    if (o.view === "rear" || o.view === "front-oblique") {
+      const up = front ? -1 : 1;
+      vX = up * REAR_TOE_SIDE[o.style][o.handedness] * side;
+      vY = -up * SYNTH_FOOT_DEPTH_SQUASH * along;
+    } else {
+      vX = (o.targetDirection === "image-left" ? -1 : 1) * along;
+      vY = -0.15 * side; // the sideways part points into the picture: squashed, and ignored by the side-view method
+    }
+    const hX = ank.x * o.aspect - 0.3 * vX, hY = ank.y + 0.02 - 0.3 * vY;
+    l[o.plant.heel] = { ...l[o.plant.heel]!, x: hX / o.aspect, y: hY };
+    l[o.plant.toe] = { ...l[o.plant.toe]!, x: (hX + vX) / o.aspect, y: hY + vY };
+  });
 }

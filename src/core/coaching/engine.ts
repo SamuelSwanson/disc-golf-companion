@@ -173,29 +173,33 @@ export function runCoaching(input: CoachingInput, rules: CoachingRule[] = COACHI
     if (missingMeasurement) continue;
     evaluatedRules++;
 
-    // Evaluate triggers (all must fire).
+    // Evaluate triggers: all must fire (default), or in "any" mode at least one usable one.
+    const anyMode = rule.triggerMode === "any";
     let severity = 0;
     let fired = true;
+    const firedIds: MeasurementId[] = [];
     for (const t of rule.triggers) {
       const m = byId.get(t.measurementId);
-      const v = m?.value;
-      if (v === null || v === undefined) {
-        fired = false;
-        break;
+      const v = isUsable(m) ? m!.value : null;
+      let hit = false;
+      if (v !== null && v !== undefined) {
+        if (t.above !== undefined && v > t.above) { severity += (v - t.above) / t.scale; hit = true; }
+        else if (t.below !== undefined && v < t.below) { severity += (t.below - v) / t.scale; hit = true; }
       }
-      if (t.above !== undefined && v > t.above) severity += (v - t.above) / t.scale;
-      else if (t.below !== undefined && v < t.below) severity += (t.below - v) / t.scale;
-      else {
+      if (hit) firedIds.push(t.measurementId);
+      else if (!anyMode) {
         fired = false;
         break;
       }
     }
+    if (anyMode && firedIds.length === 0) fired = false;
     if (!fired) continue;
 
-    // Evidence quality.
+    // Evidence quality: required measurements, plus optional ones whose trigger fired.
     let quality: Quality = "high";
     const evidence: EvidenceRef[] = [];
-    for (const id of rule.requiredMeasurements) {
+    const evidenceIds = [...rule.requiredMeasurements, ...firedIds.filter((id) => !rule.requiredMeasurements.includes(id))];
+    for (const id of evidenceIds) {
       const m = byId.get(id)!;
       let q = m.quality;
       if (isTiming(m)) {
@@ -226,7 +230,10 @@ export function runCoaching(input: CoachingInput, rules: CoachingRule[] = COACHI
     if (confidence === "supported" && !rule.wording.supported) confidence = "possible";
 
     const first = byId.get(rule.triggers[0]!.measurementId)!;
+    const secondId = rule.triggers[1]?.measurementId;
+    const second = secondId ? byId.get(secondId) : undefined;
     const vars = {
+      value2: second && isUsable(second) ? formatValue(second) : "not measured",
       value: formatValue(first, rule.displayAsPercent),
       abs: formatValue(first, rule.displayAsPercent, true),
       label: first.label || labelOf(first.id),
@@ -238,6 +245,8 @@ export function runCoaching(input: CoachingInput, rules: CoachingRule[] = COACHI
       if (rule.claimType === "technique") parts.push(SINGLE_THROW_NOTE);
       if (rule.caveat) parts.push(rule.caveat);
     }
+    const viewCaveat = rule.viewCaveats?.[setup.view];
+    if (viewCaveat) parts.push(viewCaveat);
 
     candidates.push({
       rule,
@@ -298,5 +307,5 @@ export function runCoaching(input: CoachingInput, rules: CoachingRule[] = COACHI
 
 /** Exposed for tests/UI: measurement ids any rule depends on. */
 export function measurementIdsUsedByRules(rules: CoachingRule[] = COACHING_RULES): MeasurementId[] {
-  return [...new Set(rules.flatMap((r) => [...r.requiredMeasurements, ...r.triggers.map((t) => t.measurementId)]))];
+  return [...new Set(rules.flatMap((r) => [...r.requiredMeasurements, ...(r.optionalMeasurements ?? []), ...r.triggers.map((t) => t.measurementId)]))];
 }

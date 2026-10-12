@@ -14,6 +14,21 @@ export function timeToFrame(ms: number, fps: number): number {
   return Math.floor((ms * fps) / 1000 + 1e-6);
 }
 
+/**
+ * Frame index for a picture whose presentation timestamp is `presentedMs` (rVFC mediaTime),
+ * consistent with `frameToSeekTime`: the smallest f whose mid-frame seek target
+ * (f + 0.5) / fps lands on this picture, i.e. ceil(pts·fps − 0.5).
+ *
+ * This differs from `timeToFrame` (floor) when the file's first frame isn't at 0 (MP4/MOV edit
+ * lists, phone clips starting at e.g. 20 ms): with a start offset whose fractional part is more
+ * than half a frame, floor(pts·fps) is one frame behind the index the seek formula uses. For
+ * CFR video, PTS = offset + k / fps. Assumes the same timeline as video.currentTime (it is).
+ */
+export function presentedTimeToFrame(presentedMs: number, fps: number): number {
+  if (!Number.isFinite(presentedMs) || !(fps > 0)) return 0;
+  return Math.max(0, Math.ceil((presentedMs * fps) / 1000 - 0.5 - 1e-6));
+}
+
 /** Start time (ms) of frame `frame`. */
 export function frameToMs(frame: number, fps: number): number {
   return (frame * 1000) / fps;

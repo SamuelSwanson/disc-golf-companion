@@ -44,7 +44,7 @@ describe("DrillsPage", () => {
     at("/drills");
     expect(screen.getByRole("heading", { level: 1, name: "Drills" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(`${ALL_DRILLS.length} of ${ALL_DRILLS.length}`);
-    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "towel" } });
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "snaps" } });
     expect(screen.getByRole("status")).toHaveTextContent(`1 of ${ALL_DRILLS.length}`);
     expect(screen.getByRole("link", { name: /Towel Extension Snaps/ })).toHaveAttribute("href", "/drills/towel-extension-snaps");
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));

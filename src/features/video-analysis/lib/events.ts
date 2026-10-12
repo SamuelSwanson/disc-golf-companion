@@ -1,9 +1,9 @@
-import { THROW_EVENT_TYPES, type DetectedEvent, type ThrowEventType } from "../../../core/events/types";
+import { MANUAL_DETECTOR_VERSION, THROW_EVENT_TYPES, type DetectedEvent, type ThrowEventType } from "../../../core/events/types";
 import type { PoseFrame } from "../../../core/pose/types";
 import { frameToMs, halfFrameMs } from "./frameMath";
 import { frameAt } from "./poseFrames";
 
-export const MANUAL_DETECTOR = "manual";
+export const MANUAL_DETECTOR = MANUAL_DETECTOR_VERSION;
 
 /** Placeholder for an event that has no value yet. */
 export function emptyEvent(type: ThrowEventType, note = "Not marked yet."): DetectedEvent {
@@ -80,6 +80,8 @@ export const EVENT_GUIDANCE: Partial<Record<ThrowEventType, string>> = {
   release: "Step frame by frame and mark the first frame the disc has clearly left the hand.",
   "approach-start": "The first frame of the run-up or first step toward the target.",
   "brace-established": "The plant leg stops flexing and the front side is firm.",
+  "max-reach-back": "Just after the plant foot lands: the frame where the throwing hand is furthest back, before the pull through.",
+  "arm-acceleration": "The start of the pull: the throwing arm begins to speed up toward the target (the power pocket).",
   "elbow-extension": "The throwing elbow reaches its straightest point before release.",
   "follow-through": "The throwing arm has finished decelerating after release.",
 };

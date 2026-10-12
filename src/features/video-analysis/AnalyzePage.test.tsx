@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { saveAnalysis } from "../../data/repositories/analyses";
@@ -77,9 +77,21 @@ describe("AnalysisDetailPage", () => {
     expect(await screen.findByRole("heading", { name: "My throw" })).toBeInTheDocument();
     expect(screen.getByText(/Skeleton replay/)).toBeInTheDocument();
     expect(screen.getByText("Attach video file")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Forward 10 frames" }));
+    // Video-first layout: phase strip (fallback chips from events), tabs with Summary selected.
+    const phases = screen.getByRole("navigation", { name: "Throw phases" });
+    expect(phases).toHaveTextContent("Plant");
+    expect(screen.getByRole("tab", { name: "Summary" })).toHaveAttribute("aria-selected", "true");
+    // Phase chip seeks to the plant frame.
+    fireEvent.click(within(phases).getByRole("button", { name: /go to frame 100/ }));
+    expect(screen.getAllByText(/Frame 100 \//).length).toBeGreaterThan(0);
+    for (let i = 0; i < 9; i++) fireEvent.click(screen.getByRole("button", { name: "Back 10 frames" }));
     expect(screen.getAllByText(/Frame 10 \//).length).toBeGreaterThan(0);
-    const setButtons = screen.getAllByRole("button", { name: /Set to current frame \(10\)/ });
+    // Event marking lives in the Advanced tab, with the tempo bar and timing intervals.
+    fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
+    const panel = screen.getByRole("tabpanel");
+    expect(within(panel).getByRole("figure", { name: "Throw tempo" })).toBeInTheDocument();
+    expect(within(panel).getByRole("heading", { name: "Timing intervals" })).toBeInTheDocument();
+    const setButtons = within(panel).getAllByRole("button", { name: /Set to current frame \(10\)/ });
     fireEvent.click(setButtons[1]!); // release (second key event)
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
   });
@@ -89,6 +101,8 @@ describe("AnalysisDetailPage", () => {
     renderAt("/analyze/detail-2");
     fireEvent.click(await screen.findByRole("button", { name: /Delete this analysis/ }));
     expect(screen.getByRole("button", { name: "Yes, delete" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("button", { name: "Yes, delete" })).toBeNull();
   });
 });
 
@@ -112,11 +126,30 @@ describe("AnalyzePage new-analysis flow", () => {
     fireEvent.click(screen.getByRole("button", { name: "240 fps" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm 240 fps" }));
     expect(screen.getAllByText(/Timing analysis enabled/).length).toBeGreaterThan(0);
+    // Setup steps collapse into a one-line summary bar once fps is confirmed.
+    const summary = screen.getByRole("region", { name: "Setup summary" });
+    expect(summary).toHaveTextContent(/throw.mp4.*Backhand.*Right hand.*Side view.*240 fps/);
+    expect(screen.queryByText(/Confirm the frame rate the clip was recorded at/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "2. Throw setup" })).toBeNull();
+    const edit = within(summary).getByRole("button", { name: "Edit setup" });
+    fireEvent.click(edit);
+    expect(edit).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("heading", { name: "2. Throw setup" })).toBeInTheDocument();
+    fireEvent.click(edit);
+    expect(screen.queryByRole("heading", { name: "2. Throw setup" })).toBeNull();
     expect(screen.getByText(/Skeleton replay/)).toBeInTheDocument(); // no object URLs in jsdom
+    // Pose button stays visible (not collapsed) until pose is done.
     fireEvent.click(screen.getByRole("button", { name: "Analyse movement" }));
     expect(await screen.findByText(/can still/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Forward 1 frame" }));
-    fireEvent.click(screen.getAllByRole("button", { name: /Set to current frame \(1\)/ })[0]!);
+    fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
+    fireEvent.click(within(screen.getByRole("tabpanel")).getAllByRole("button", { name: /Set to current frame \(1\)/ })[0]!);
     expect(screen.getAllByText("Manual").length).toBeGreaterThan(0);
+    // Measurements tab never lists timing intervals.
+    fireEvent.click(screen.getByRole("tab", { name: "Measurements" }));
+    expect(screen.getByRole("tabpanel")).not.toHaveTextContent(/→/);
+    // Compact save bar under the tabs.
+    expect(screen.getByRole("button", { name: "Save analysis" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Save" })).toBeInTheDocument();
   });
 });

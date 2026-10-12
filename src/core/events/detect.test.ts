@@ -1,5 +1,5 @@
 // These tests validate SOFTWARE CORRECTNESS on synthetic data only — not biomechanical validity.
-import { detectEvents, detectEventsWithOptions, suggestReleaseWindow } from "./detect";
+import { detectEvents, detectEventsWithOptions, reachBackWindow, suggestReleaseWindow } from "./detect";
 import { THROW_EVENT_TYPES, type DetectedEvent, type ThrowEventType } from "./types";
 import { makeSyntheticThrow, type SyntheticOptions } from "./testing/syntheticThrow";
 import { LM, type PoseFrame } from "../pose/types";
@@ -237,5 +237,111 @@ describe("other events", () => {
   it("suggestReleaseWindow returns null without wrist data", () => {
     const clip = makeSyntheticThrow({ visibility: (_i, k) => (k === LM.rightWrist ? 0 : 0.95) });
     expect(suggestReleaseWindow(clip.frames, clip.setup, clip.fps, { aspect: clip.aspect })).toBeNull();
+  });
+});
+
+describe("full reach-back (reach-back-max-v1)", () => {
+  const manualEv = (type: ThrowEventType, frame: number, fps = 120): DetectedEvent => ({
+    type, status: "manual", frame, timeMs: (frame * 1000) / fps, uncertaintyMs: 500 / fps, confidence: "high", note: "manual", detectorVersion: "manual",
+  });
+
+  it("the synthetic throw reaches full reach-back just after plant", () => {
+    const { truth } = makeSyntheticThrow();
+    expect(truth.reachBackFrame).toBeGreaterThan(truth.plantFrame);
+    expect(truth.reachBackFrame).toBeLessThan(truth.plantFrame + 0.1 * 120);
+  });
+
+  it.each([
+    ["backhand", "right", "image-right"],
+    ["backhand", "left", "image-right"],
+    ["forehand", "right", "image-right"],
+    ["forehand", "left", "image-left"],
+  ] as const)("%s %s-handed (%s): estimated within ±1 frame of the true full reach-back", (style, handedness, targetDirection) => {
+    const { clip, get } = run({ style, handedness, targetDirection });
+    const e = get("max-reach-back");
+    expect(e.status).toBe("estimated");
+    expect(e.detectorVersion).toBe("reach-back-max-v1");
+    expect(e.confidence).toBe("moderate");
+    expect(Math.abs((e.frame as number) - clip.truth.reachBackFrame)).toBeLessThanOrEqual(1);
+    expect(e.note).toMatch(/0\.25 s before plant/);
+  });
+
+  it("is ordered right after plant in the event list", () => {
+    const i = THROW_EVENT_TYPES.indexOf("max-reach-back");
+    expect(THROW_EVENT_TYPES[i - 1]).toBe("plant-foot-contact");
+    expect(THROW_EVENT_TYPES[i + 1]).toBe("brace-established");
+  });
+
+  it("is not estimated without a plant, or from the rear view", () => {
+    const plant = sideLandmarks("right");
+    const noPlant = run({ visibility: (_i, k) => (k === plant.ankle || k === plant.heel ? 0.1 : 0.95) }).get("max-reach-back");
+    expect(noPlant.status).toBe("not-detected");
+    expect(noPlant.note).toMatch(/plant/i);
+    const rear = run({ view: "rear" }).get("max-reach-back");
+    expect(rear.status).toBe("not-detected");
+    expect(rear.frame).toBeNull();
+  });
+
+  it("lowers confidence and says so when the furthest-back point is on the window's end", () => {
+    const clip = makeSyntheticThrow();
+    const p = clip.truth.plantFrame - 20;
+    const manualEvents = [manualEv("plant-foot-contact", p), manualEv("release", p + 5)];
+    const e = detectEventsWithOptions(clip.frames, clip.setup, clip.fps, { aspect: clip.aspect, manualEvents }).find((x) => x.type === "max-reach-back")!;
+    expect(e.status).toBe("estimated");
+    expect(e.frame).toBe(p + 5);
+    expect(e.confidence).toBe("low");
+    expect(e.note).toMatch(/very end of the search window/);
+    expect(e.note).toMatch(/may be later/);
+  });
+
+  it("lowers confidence and says so when the furthest-back point is on the window's start", () => {
+    const clip = makeSyntheticThrow();
+    const p = clip.truth.reachBackFrame + Math.round(0.25 * 120) + 6;
+    const e = detectEventsWithOptions(clip.frames, clip.setup, clip.fps, { aspect: clip.aspect, manualEvents: [manualEv("plant-foot-contact", p)] }).find(
+      (x) => x.type === "max-reach-back",
+    )!;
+    expect(e.frame).toBe(p - 30);
+    expect(e.confidence).toBe("low");
+    expect(e.note).toMatch(/may be earlier/);
+  });
+
+  it("returns the automatic estimate even when the user has marked it (so 'Reset to automatic' has something to go back to)", () => {
+    const clip = makeSyntheticThrow();
+    const manualEvents = [manualEv("max-reach-back", 100)];
+    const e = detectEventsWithOptions(clip.frames, clip.setup, clip.fps, { aspect: clip.aspect, manualEvents }).find((x) => x.type === "max-reach-back")!;
+    expect(e.status).toBe("estimated");
+    expect(Math.abs((e.frame as number) - clip.truth.reachBackFrame)).toBeLessThanOrEqual(1);
+  });
+
+  it("a hand-marked arm acceleration ends the search window", () => {
+    const clip = makeSyntheticThrow();
+    const P = clip.truth.plantFrame;
+    const manualEvents = [manualEv("arm-acceleration", P - 3)]; // before plant: ignored
+    const a = detectEventsWithOptions(clip.frames, clip.setup, clip.fps, { aspect: clip.aspect, manualEvents }).find((x) => x.type === "max-reach-back")!;
+    expect(Math.abs((a.frame as number) - clip.truth.reachBackFrame)).toBeLessThanOrEqual(1);
+    const cut = detectEventsWithOptions(clip.frames, clip.setup, clip.fps, { aspect: clip.aspect, manualEvents: [manualEv("arm-acceleration", P + 1)] }).find(
+      (x) => x.type === "max-reach-back",
+    )!;
+    expect(cut.frame as number).toBeLessThanOrEqual(P + 1);
+  });
+});
+
+describe("reachBackWindow", () => {
+  it("runs from plant − 0.25 s to plant + 0.35 s by default", () => {
+    expect(reachBackWindow(1000, 100, 500, null, null)).toEqual({ from: 475, to: 535, startClipped: false, endReason: "after-plant-limit" });
+  });
+  it("ends at the earliest of arm acceleration, plant + 0.35 s and release", () => {
+    expect(reachBackWindow(1000, 100, 500, 520, 530)).toMatchObject({ to: 520, endReason: "arm-acceleration" });
+    expect(reachBackWindow(1000, 100, 500, 520, 510)).toMatchObject({ to: 510, endReason: "release" });
+    expect(reachBackWindow(1000, 100, 500, 600, 700)).toMatchObject({ to: 535, endReason: "after-plant-limit" });
+  });
+  it("ignores arm acceleration / release before the plant, and clips to the clip", () => {
+    expect(reachBackWindow(1000, 100, 500, 490, 480)).toMatchObject({ to: 535, endReason: "after-plant-limit" });
+    expect(reachBackWindow(520, 100, 10, null, null)).toEqual({ from: 0, to: 45, startClipped: true, endReason: "after-plant-limit" });
+    expect(reachBackWindow(520, 100, 500, null, null)).toMatchObject({ to: 519, endReason: "clip-end" });
+  });
+  it("is null without a usable fps or plant", () => {
+    expect(reachBackWindow(100, 0, 50, null, null)).toBeNull();
+    expect(reachBackWindow(100, 100, 150, null, null)).toBeNull();
   });
 });

@@ -100,10 +100,12 @@ describe("referential integrity", () => {
 
   it("rules reference existing measurements, events and drills, and direct rules have 'supported' wording", () => {
     for (const rule of COACHING_RULES) {
-      for (const m of [...rule.requiredMeasurements, ...rule.triggers.map((t) => t.measurementId)]) {
+      for (const m of [...rule.requiredMeasurements, ...(rule.optionalMeasurements ?? []), ...rule.triggers.map((t) => t.measurementId)]) {
         expect(measurementIds.has(m), `${rule.id} → ${m}`).toBe(true);
       }
-      for (const t of rule.triggers) expect(rule.requiredMeasurements).toContain(t.measurementId);
+      for (const t of rule.triggers) expect([...rule.requiredMeasurements, ...(rule.optionalMeasurements ?? [])]).toContain(t.measurementId);
+      // "any" rules still need a required measurement, so the rule has something it always checks.
+      expect(rule.requiredMeasurements.length, rule.id).toBeGreaterThan(0);
       for (const e of rule.requiredEvents) expect(eventTypes.has(e), `${rule.id} → ${e}`).toBe(true);
       expect(rule.drillIds.length).toBeGreaterThan(0);
       for (const d of rule.drillIds) expect(getDrill(d), `${rule.id} → drill ${d}`).toBeDefined();
@@ -119,7 +121,7 @@ describe("referential integrity", () => {
   it("wording never asserts a universal diagnosis", () => {
     const forbidden = /\b(always|never|you must|is wrong|the cause|caused by|proves?)\b/i;
     for (const rule of COACHING_RULES) {
-      for (const w of [rule.wording.supported, rule.wording.possible, rule.wording.insufficient, rule.caveat]) {
+      for (const w of [rule.wording.supported, rule.wording.possible, rule.wording.insufficient, rule.caveat, ...Object.values(rule.viewCaveats ?? {})]) {
         if (w) expect(w, rule.id).not.toMatch(forbidden);
       }
     }

@@ -6,10 +6,12 @@ import { notDetected } from "./common";
 import { detectPlantFoot } from "./plantFoot";
 import { detectArmAcceleration, detectElbowExtension } from "./armEvents";
 import { detectRotationEvents } from "./rotationEvents";
+import { detectMaxReachBack } from "./reachBack";
 
 export type { DetectOptions } from "./context";
 export { suggestReleaseWindow, type ReleaseWindowHint } from "./release";
 export { PLANT_PARAMS } from "./plantFoot";
+export { REACH_BACK_PARAMS, reachBackWindow } from "./reachBack";
 
 const NOT_IMPLEMENTED_VERSION = "none-v1";
 
@@ -59,8 +61,15 @@ export function detectEventsWithOptions(frames: PoseFrame[], setup: ThrowSetup, 
   const manualPlant = ctx.manualEvents.find((e) => e.type === "plant-foot-contact" && e.status === "manual" && e.frame !== null);
   const anchor = manualPlant ? indexOfFrame(ctx.frames, manualPlant.frame as number) : plant.index;
 
-  result.set("arm-acceleration", detectArmAcceleration(ctx, anchor));
+  const armAccel = detectArmAcceleration(ctx, anchor);
+  result.set("arm-acceleration", armAccel);
   result.set("elbow-extension", detectElbowExtension(ctx, anchor));
+  // Full reach-back: searched around the plant anchor, ending at the arm acceleration in use
+  // (a hand-marked one wins) or a hand-marked release. A hand-marked full reach-back itself is
+  // kept by the caller (user-owned events are never overwritten); the estimate returned here is
+  // what "Reset to automatic" goes back to.
+  const manualArm = ctx.manualEvents.find((e) => e.type === "arm-acceleration" && e.status === "manual" && e.frame !== null);
+  result.set("max-reach-back", detectMaxReachBack(ctx, anchor, manualArm ?? armAccel));
   for (const e of detectRotationEvents(ctx, anchor)) result.set(e.type, e);
 
   return THROW_EVENT_TYPES.map((t) => result.get(t) ?? notDetected(t, safeFps, "Not detected.", NOT_IMPLEMENTED_VERSION));

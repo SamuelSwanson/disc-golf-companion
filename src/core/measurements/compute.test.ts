@@ -1,5 +1,5 @@
 // These tests validate SOFTWARE CORRECTNESS on synthetic data only — not biomechanical validity.
-import { computeIntervals, computeIntervalsWithOptions, computeMeasurements, computeMeasurementsWithOptions } from "./compute";
+import { computeIntervals, computeIntervalsWithOptions, computeMeasurements, computeMeasurementsWithOptions, REACH_BACK_CLEARED_REASON, SIDE_VIEW_ARM_ANGLE_REASON } from "./compute";
 import { MEASUREMENT_CATALOG, type MeasurementId } from "./catalog";
 import type { Measurement } from "./types";
 import type { DetectedEvent, ThrowEventType } from "../events/types";
@@ -244,5 +244,200 @@ describe("computeIntervals", () => {
     expect(ids).not.toContain("interval-plant-to-pelvis-start");
     expect(ids).toContain("interval-plant-to-release");
     expect(computeIntervals([], 120)).toHaveLength(7);
+  });
+});
+
+describe("reach-back-wrist-distance and the full reach-back event", () => {
+  const base = (c: ReturnType<typeof makeSyntheticThrow>) => [manual("plant-foot-contact", c.truth.plantFrame, c.fps), manual("release", c.truth.releaseFrame, c.fps)];
+
+  it("without the event, searches around the plant and finds the true full reach-back (just after plant)", () => {
+    const { clip, get } = measure();
+    const m = get("reach-back-wrist-distance");
+    expect(Math.abs(m.frameRange![0] - clip.truth.reachBackFrame)).toBeLessThanOrEqual(1);
+    expect(m.frameRange![0]).toBeGreaterThanOrEqual(clip.truth.plantFrame);
+    expect(m.qualityReasons.join(" ")).toMatch(/0\.25 s before plant/);
+    expect(m.quality).toBe("high");
+  });
+
+  it("uses the detected (estimated) event's frame without the estimate cap", () => {
+    const { clip, get } = measure({}, (c) => {
+      const auto = detectEventsWithOptions(c.frames, c.setup, c.fps, { aspect: c.aspect }).find((e) => e.type === "max-reach-back")!;
+      return [...base(c), auto];
+    });
+    const m = get("reach-back-wrist-distance");
+    expect(Math.abs(m.frameRange![0] - clip.truth.reachBackFrame)).toBeLessThanOrEqual(1);
+    expect(m.quality).toBe("high");
+  });
+
+  it("a hand-marked full reach-back wins over the estimate", () => {
+    const { clip, get } = measure({}, (c) => {
+      const auto = detectEventsWithOptions(c.frames, c.setup, c.fps, { aspect: c.aspect }).find((e) => e.type === "max-reach-back")!;
+      return [...base(c), auto, manual("max-reach-back", c.truth.plantFrame - 10, c.fps)];
+    });
+    const m = get("reach-back-wrist-distance");
+    expect(m.frameRange).toEqual([clip.truth.plantFrame - 10, clip.truth.plantFrame - 10]);
+    expect(m.qualityReasons.join(" ")).toMatch(/marked as full reach-back/);
+    const searched = measure().get("reach-back-wrist-distance");
+    expect(m.value as number).toBeLessThan(searched.value as number);
+  });
+
+  it("caps quality and says why when the furthest point is on the search window's edge", () => {
+    const { get } = measure({}, (c) => [manual("plant-foot-contact", c.truth.plantFrame - 20, c.fps), manual("release", c.truth.plantFrame - 15, c.fps)]);
+    const m = get("reach-back-wrist-distance");
+    expect(m.quality).toBe("moderate");
+    expect(m.qualityReasons.join(" ")).toMatch(/true full reach-back may be later/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Upper-arm angles in the power pocket (shoulder collapse / elbow hugging). Synthetic cartoons
+// only: the truth is the 2D picture angle the generator drew, which is what the app can measure.
+// ---------------------------------------------------------------------------------------------
+describe("upper-arm angles in the power pocket", () => {
+  const POCKET_AFTER_PLANT = 5;
+  function armClip(o: SyntheticOptions = {}, withRelease = true) {
+    return measure(o, (c) => {
+      const P = c.truth.plantFrame;
+      return [
+        manual("plant-foot-contact", P, c.fps),
+        manual("arm-acceleration", P + POCKET_AFTER_PLANT, c.fps),
+        ...(withRelease ? [manual("release", c.truth.releaseFrame, c.fps)] : []),
+      ];
+    });
+  }
+  const minMed3 = (a: number[], from: number, to: number) => {
+    let best = Infinity;
+    for (let i = from; i <= to; i++) best = Math.min(best, med3(a, i));
+    return best;
+  };
+  const ARM_IDS = ["shoulder-arm-angle-power-pocket", "arm-torso-angle-power-pocket", "min-shoulder-arm-angle-pull", "min-arm-torso-angle-pull"] as const;
+
+  const combos = [
+    ["backhand", "right"],
+    ["backhand", "left"],
+    ["forehand", "right"],
+    ["forehand", "left"],
+  ] as const;
+
+  for (const view of ["rear", "side"] as const) {
+    it.each(combos)(`${view} view, %s %s-handed: known shoulder-arm and arm-torso angles`, (style, handedness) => {
+      const { clip, get } = armClip({ style, handedness, view });
+      const A = clip.truth.plantFrame + POCKET_AFTER_PLANT, R = clip.truth.releaseFrame;
+      const sa = get("shoulder-arm-angle-power-pocket"), at = get("arm-torso-angle-power-pocket");
+      expect(sa.value).toBeCloseTo(med3(clip.truth.shoulderArmDeg, A), 1);
+      expect(at.value).toBeCloseTo(med3(clip.truth.armTorsoDeg, A), 1);
+      expect(get("min-shoulder-arm-angle-pull").value).toBeCloseTo(minMed3(clip.truth.shoulderArmDeg, A, R), 1);
+      expect(get("min-arm-torso-angle-pull").value).toBeCloseTo(minMed3(clip.truth.armTorsoDeg, A, R), 1);
+      for (const m of [sa, at]) {
+        expect(m.kind).toBe("estimate");
+        expect(m.frameRange).toEqual([A, A]);
+      }
+      // Same motion carried by the opposite-side landmarks: identical values (labels are never mirrored).
+      const other = armClip({ style, handedness: handedness === "right" ? "left" : "right", view });
+      for (const id of ARM_IDS) expect(other.get(id).value).toBeCloseTo(get(id).value as number, 6);
+      // Facing the other way in the image changes nothing either.
+      const flipped = armClip({ style, handedness, view, targetDirection: "image-left" });
+      for (const id of ARM_IDS) expect(flipped.get(id).value).toBeCloseTo(get(id).value as number, 6);
+    });
+  }
+
+  it("rear / front-oblique views are rated moderate at best; side view is capped at low with the plain reason", () => {
+    const rear = armClip({ view: "rear" });
+    for (const id of ARM_IDS) {
+      expect(rear.get(id).quality).toBe("moderate");
+      expect(rear.get(id).qualityReasons.join(" ")).toMatch(/never rated above moderate/);
+    }
+    const fo = armClip({ view: "front-oblique" });
+    expect(fo.get("arm-torso-angle-power-pocket").quality).toBe("moderate");
+    const side = armClip({ view: "side" });
+    for (const id of ARM_IDS) {
+      expect(side.get(id).quality).toBe("low");
+      expect(side.get(id).qualityReasons).toContain(SIDE_VIEW_ARM_ANGLE_REASON);
+    }
+  });
+
+  it("side view: arm-torso may be moderate when the chest faces the camera (wide shoulder line); shoulder-arm stays low", () => {
+    const { get } = armClip({ view: "side", sideShoulderWidth: 0.2 });
+    const at = get("arm-torso-angle-power-pocket");
+    expect(at.quality).toBe("moderate");
+    expect(at.qualityReasons).not.toContain(SIDE_VIEW_ARM_ANGLE_REASON);
+    expect(at.qualityReasons.join(" ")).toMatch(/chest was facing the camera fairly squarely/);
+    expect(get("shoulder-arm-angle-power-pocket").quality).toBe("low");
+  });
+
+  it("caps shoulder-arm at low when the lead shoulder is poorly visible (arm-torso is unaffected)", () => {
+    // Right-handed backhand: the lead (non-throwing) shoulder is the LEFT one.
+    const { get } = armClip({ view: "rear", visibility: (_f, lmk) => (lmk === LM.leftShoulder ? 0.55 : 0.95) });
+    const sa = get("shoulder-arm-angle-power-pocket");
+    expect(sa.quality).toBe("low");
+    expect(sa.qualityReasons.join(" ")).toMatch(/lead \(non-throwing\) shoulder was often hidden/);
+    expect(get("arm-torso-angle-power-pocket").quality).toBe("moderate");
+  });
+
+  it("uses the setup's throwing arm: analysing a left-handed clip as right-handed gives a different angle", () => {
+    const clip = makeSyntheticThrow({ handedness: "left", view: "rear" });
+    const A = clip.truth.plantFrame + POCKET_AFTER_PLANT;
+    const ev = [manual("plant-foot-contact", clip.truth.plantFrame, clip.fps), manual("arm-acceleration", A, clip.fps)];
+    const val = (setup: typeof clip.setup) =>
+      computeMeasurementsWithOptions(clip.frames, setup, clip.fps, ev, { aspect: clip.aspect }).find((m) => m.id === "arm-torso-angle-power-pocket")!.value as number;
+    expect(val(clip.setup)).toBeCloseTo(med3(clip.truth.armTorsoDeg, A), 1);
+    expect(Math.abs(val({ ...clip.setup, handedness: "right" }) - val(clip.setup))).toBeGreaterThan(5);
+  });
+
+  it("elbowLagDeg rotates the elbow about the shoulder and changes the shoulder-arm angle by that much", () => {
+    const base = armClip({ view: "rear" }), turned = armClip({ view: "rear", elbowLagDeg: () => 40 });
+    const A = base.clip.truth.plantFrame + POCKET_AFTER_PLANT;
+    const b = base.get("shoulder-arm-angle-power-pocket").value as number, t = turned.get("shoulder-arm-angle-power-pocket").value as number;
+    expect(t).toBeCloseTo(med3(turned.clip.truth.shoulderArmDeg, A), 1);
+    // Here the elbow sits above and behind the shoulder line, so turning it 40° further round the swing opens the angle by 40°.
+    expect(t - b).toBeCloseTo(40, 0);
+  });
+
+  it("falls back to elbow extension for the pocket, and to pocket + 0.15 s for the pull when release isn't marked", () => {
+    const clip = makeSyntheticThrow({ view: "rear" });
+    const E = clip.truth.plantFrame + 8;
+    const ev = [manual("plant-foot-contact", clip.truth.plantFrame, clip.fps), manual("elbow-extension", E, clip.fps)];
+    const ms = computeMeasurementsWithOptions(clip.frames, clip.setup, clip.fps, ev, { aspect: clip.aspect });
+    const sa = ms.find((m) => m.id === "shoulder-arm-angle-power-pocket")!;
+    expect(sa.value).toBeCloseTo(med3(clip.truth.shoulderArmDeg, E), 1);
+    expect(sa.qualityReasons.join(" ")).toMatch(/placed at elbow extension/);
+    const mn = ms.find((m) => m.id === "min-shoulder-arm-angle-pull")!;
+    const end = E + Math.round(0.15 * clip.fps);
+    let want = Infinity;
+    for (let i = E; i <= end; i++) want = Math.min(want, med3(clip.truth.shoulderArmDeg, i));
+    expect(mn.value).toBeCloseTo(want, 1);
+    expect(mn.qualityReasons.join(" ")).toMatch(/Release isn't marked/);
+  });
+
+  it("is insufficient without a power-pocket event, and skips hidden frames in the pull", () => {
+    const none = measure({ view: "rear" }); // plant + release only
+    expect(none.get("shoulder-arm-angle-power-pocket")).toMatchObject({ value: null, quality: "insufficient" });
+    expect(none.get("shoulder-arm-angle-power-pocket").qualityReasons.join(" ")).toMatch(/power pocket .* not marked/);
+    const hidden = armClip({ view: "rear", visibility: (f, lmk) => (lmk === LM.rightElbow && f % 2 === 0 && f > 114 ? 0.1 : 0.95) });
+    const mn = hidden.get("min-arm-torso-angle-pull");
+    expect(mn.value).not.toBeNull();
+    expect(mn.quality).toBe("low");
+    expect(mn.qualityReasons.join(" ")).toMatch(/clearly visible in \d+ of \d+ frames of the pull/);
+  });
+});
+
+describe("reach-back-wrist-distance when full reach-back is cleared by hand", () => {
+  const notDetected = (detectorVersion: string): DetectedEvent => ({
+    type: "max-reach-back", status: "not-detected", frame: null, timeMs: null, uncertaintyMs: 0, confidence: "low", note: "", detectorVersion,
+  });
+  const run = (extra: DetectedEvent[]) =>
+    measure({}, (c) => [manual("plant-foot-contact", c.truth.plantFrame, c.fps), manual("release", c.truth.releaseFrame, c.fps), ...extra]).get("reach-back-wrist-distance");
+
+  it("a user-cleared event gives no value and runs no search of its own", () => {
+    const m = run([notDetected("manual")]);
+    expect(m).toMatchObject({ value: null, quality: "insufficient", frameRange: null });
+    expect(m.qualityReasons[0]).toBe(REACH_BACK_CLEARED_REASON);
+  });
+
+  it("an automatic not-detected event (or none at all) still falls back to the search", () => {
+    const m = run([notDetected("reach-back-max-v1")]);
+    expect(m.value).not.toBeNull();
+    expect(m.qualityReasons.join(" ")).toMatch(/searched/);
+    expect(run([]).value).toBeCloseTo(m.value as number, 9);
   });
 });

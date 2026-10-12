@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DetectedEvent } from "../../../core/events/types";
+import { THROW_EVENT_TYPES, type DetectedEvent } from "../../../core/events/types";
 import type { PoseFrame } from "../../../core/pose/types";
 
 const detectEvents = vi.fn();
@@ -34,7 +34,7 @@ function confirmed(fps = 30) {
 describe("analysisReducer", () => {
   it("always holds one event per type", () => {
     const s = initialAnalysisState();
-    expect(s.events).toHaveLength(10);
+    expect(s.events).toHaveLength(THROW_EVENT_TYPES.length);
     expect(s.events.every((e) => e.status === "not-detected")).toBe(true);
   });
 
@@ -118,7 +118,7 @@ describe("analysisReducer", () => {
       events: [{ ...autoPlant, status: "manual", detectorVersion: "manual" }],
       modelUsed: "full",
     });
-    expect(s.events).toHaveLength(10);
+    expect(s.events).toHaveLength(THROW_EVENT_TYPES.length);
     expect(s.fps).toBe(120);
     expect(s.dirty).toBe(false);
     expect(s.events[1]).toMatchObject({ type: "plant-foot-contact", status: "manual" });

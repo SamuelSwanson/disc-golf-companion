@@ -3,17 +3,18 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { deleteAnalysis, getAnalysis, saveAnalysis } from "../../data/repositories/analyses";
 import type { VideoAnalysisRecord } from "../../data/types";
-import { Button, Card, Notice } from "../../ui/components";
+import { Button, Notice } from "../../ui/components";
 import { AnalysisWorkspace } from "./components/AnalysisWorkspace";
 import { FileDrop } from "./components/FileDrop";
 import { PrecisionBadge } from "./components/MetadataPanel";
-import { SavePanel } from "./components/SavePanel";
+import { SaveBar } from "./components/SaveBar";
+import { SummaryBar } from "./components/SummaryBar";
 import s from "./components/va.module.css";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { usePlayback } from "./hooks/usePlayback";
 import { safeCreateObjectURL, safeRevokeObjectURL } from "./lib/browser";
 import { frameCountFor, formatMs } from "./lib/frameMath";
-import { formatDate, setupSummary, TARGET_TEXT } from "./lib/format";
+import { formatDate, setupParts, TARGET_TEXT } from "./lib/format";
 import { poseFrameCount } from "./lib/poseFrames";
 import { loadMetadata } from "./lib/videoProbe";
 
@@ -109,6 +110,7 @@ function LoadedAnalysis({
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   useEffect(() => () => safeRevokeObjectURL(videoUrl), [videoUrl]);
 
@@ -168,8 +170,17 @@ function LoadedAnalysis({
     }
   };
 
+  const summaryItems = [
+    <strong key="file">{record.video.fileName}</strong>,
+    ...setupParts(record.setup),
+    <span key="fps">
+      {fps} fps <PrecisionBadge fps={fps} />
+    </span>,
+    `Saved ${formatDate(record.createdAt)}`,
+  ];
+
   return (
-    <div className={s.page}>
+    <div className={`${s.page} ${s.narrow}`}>
       <div className={s.pageHeader}>
         <h1>{record.title || "Untitled throw"}</h1>
         <div className={s.row}>
@@ -177,31 +188,39 @@ function LoadedAnalysis({
           <Link to="/analyze">All analyses</Link>
         </div>
       </div>
-      <Card>
-        <div className={s.stack}>
+
+      <SummaryBar label="Analysis details" items={summaryItems} expanded={detailsOpen} onToggle={() => setDetailsOpen((v) => !v)} editLabel="Details">
+        <dl className={s.metaList} style={{ margin: 0 }}>
+          <dt>Target</dt>
+          <dd>{TARGET_TEXT[record.setup.targetDirection]}</dd>
+          <dt>Video</dt>
+          <dd>
+            {record.video.fileName} ({formatMs(record.video.durationMs)}
+            {record.video.width > 0 ? `, ${record.video.width} × ${record.video.height}` : ""})
+          </dd>
+          <dt>Pose model</dt>
+          <dd>{record.modelUsed ?? "None (events marked by hand)"}</dd>
+        </dl>
+      </SummaryBar>
+
+      {!videoUrl ? (
+        <div className={s.stack} style={{ gap: "var(--space-2)" }}>
           <p className={s.small} style={{ margin: 0 }}>
-            {setupSummary(record.setup)} · {TARGET_TEXT[record.setup.targetDirection]} · {fps} fps <PrecisionBadge fps={fps} /> · saved{" "}
-            {formatDate(record.createdAt)} · {record.video.fileName} ({formatMs(record.video.durationMs)})
+            The video file isn't stored, so you're seeing the skeleton only. Attach the original file <strong>{record.video.fileName}</strong> to
+            see the video again.
           </p>
-          {!videoUrl ? (
-            <>
-              <p className={s.small} style={{ margin: 0 }}>
-                The video file isn't stored — you're seeing a skeleton replay. To see the video again, attach the original file{" "}
-                <strong>{record.video.fileName}</strong>.
-              </p>
-              <FileDrop onFile={attach} label="Attach video file" />
-            </>
-          ) : (
-            <div className={s.row}>
-              <Button size="small" onClick={() => setVideoUrl(null)}>
-                Detach video (skeleton only)
-              </Button>
-            </div>
-          )}
-          {attachNote && videoUrl && <Notice tone={attachNote.tone}>{attachNote.text}</Notice>}
-          {videoError && <Notice tone="error">{videoError}</Notice>}
+          <FileDrop onFile={attach} label="Attach video file" compact />
         </div>
-      </Card>
+      ) : (
+        <div className={s.row}>
+          <Button size="small" onClick={() => setVideoUrl(null)}>
+            Detach video (skeleton only)
+          </Button>
+          {attachNote && <span className={s.small}>{attachNote.tone === "info" ? attachNote.text : null}</span>}
+        </div>
+      )}
+      {attachNote && videoUrl && attachNote.tone === "warning" && <Notice tone="warning">{attachNote.text}</Notice>}
+      {videoError && <Notice tone="error">{videoError}</Notice>}
 
       <AnalysisWorkspace
         state={state}
@@ -211,9 +230,9 @@ function LoadedAnalysis({
         mediaWidth={record.video.width}
         mediaHeight={record.video.height}
         onVideoError={setVideoError}
-        sideBottom={
+        belowTabs={
           <>
-            <SavePanel
+            <SaveBar
               title={title}
               notes={notes}
               onTitle={setTitle}
@@ -224,14 +243,15 @@ function LoadedAnalysis({
               saveLabel="Save changes"
               disabled={!dirty}
               status={dirty ? "Unsaved changes" : savedMsg}
-            />
-            <Card>
-              <h2>Delete</h2>
-              {!confirmDelete ? (
-                <Button variant="danger" onClick={() => setConfirmDelete(true)}>
+            >
+              {!confirmDelete && (
+                <Button variant="danger" size="small" onClick={() => setConfirmDelete(true)} style={{ marginLeft: "auto" }}>
                   Delete this analysis…
                 </Button>
-              ) : (
+              )}
+            </SaveBar>
+            {confirmDelete && (
+              <Notice tone="warning">
                 <div className={s.stack} role="group" aria-label="Confirm delete">
                   <p className={s.small} style={{ margin: 0 }}>
                     Delete “{record.title}” permanently from this device? This can't be undone.
@@ -243,9 +263,9 @@ function LoadedAnalysis({
                     <Button onClick={() => setConfirmDelete(false)}>Cancel</Button>
                   </div>
                 </div>
-              )}
-              {deleteError && <Notice tone="error">{deleteError}</Notice>}
-            </Card>
+              </Notice>
+            )}
+            {deleteError && <Notice tone="error">{deleteError}</Notice>}
           </>
         }
       />

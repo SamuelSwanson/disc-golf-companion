@@ -1,13 +1,16 @@
 import { useMemo, type MouseEvent } from "react";
 import { THROW_EVENT_LABELS, type DetectedEvent, type ThrowEventType } from "../../../core/events/types";
+import type { Measurement } from "../../../core/measurements/types";
 import type { PoseFrame } from "../../../core/pose/types";
 import { STATUS_COLOR, STATUS_TEXT } from "../lib/events";
 import { qualityRuns } from "../lib/poseFrames";
+import { spanItems, timelineSpans } from "../lib/spans";
 import s from "./va.module.css";
 
 export const EVENT_SHORT: Record<ThrowEventType, string> = {
   "approach-start": "Ap",
   "plant-foot-contact": "Pl",
+  "max-reach-back": "Rb",
   "brace-established": "Br",
   "pelvis-rotation-start": "Ps",
   "pelvis-rotation-peak": "Pp",
@@ -24,7 +27,12 @@ export function framePercent(frame: number, frameCount: number): number {
   return ((frame + 0.5) / frameCount) * 100;
 }
 
-/** Scrubber with event markers and a pose-quality strip. */
+const SPAN_LANE_PX = 18;
+
+/**
+ * Scrubber with event markers, a pose-quality strip and — when measurements are given — a row of
+ * labelled shaded spans for span measurements (catalog `span: true`, e.g. the reach-back hold).
+ */
 export function Timeline({
   frameCount,
   frame,
@@ -32,6 +40,8 @@ export function Timeline({
   events,
   frames,
   label = "Frame",
+  measurements,
+  fps = null,
 }: {
   frameCount: number;
   frame: number;
@@ -39,8 +49,11 @@ export function Timeline({
   events: DetectedEvent[];
   frames: PoseFrame[];
   label?: string;
+  measurements?: Measurement[];
+  fps?: number | null;
 }) {
   const runs = useMemo(() => (frames.length ? qualityRuns(frames, frameCount) : []), [frames, frameCount]);
+  const spans = useMemo(() => (measurements ? timelineSpans(spanItems(measurements, fps), frameCount) : []), [measurements, fps, frameCount]);
   const markers = events.filter((e) => e.status !== "not-detected" && e.frame != null);
 
   const onTrackClick = (e: MouseEvent<HTMLDivElement>) => {
@@ -82,6 +95,24 @@ export function Timeline({
           </button>
         ))}
       </div>
+      {spans.length > 0 && (
+        <div className={s.spanRow} style={{ height: Math.max(...spans.map((p) => p.lane + 1)) * SPAN_LANE_PX }}>
+          {spans.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={s.spanBox}
+              data-span={p.id}
+              style={{ left: `${p.leftPct}%`, width: `${p.widthPct}%`, top: p.lane * SPAN_LANE_PX }}
+              onClick={() => onSeek(p.start)}
+              aria-label={`${p.title} — jump to frame ${p.start}`}
+              title={p.title}
+            >
+              <span className={s.spanText}>{p.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <input
         className={s.range}
         type="range"
@@ -95,6 +126,12 @@ export function Timeline({
       />
       <div className={s.timelineLegend}>
         <span>Markers: solid round = auto, square = manual, dashed = estimated</span>
+        {spans.length > 0 && (
+          <span>
+            <span className={`${s.legendBox} ${s.spanLegend}`} aria-hidden />
+            shaded = a measured span of frames
+          </span>
+        )}
         {runs.length > 0 && (
           <>
             <span>

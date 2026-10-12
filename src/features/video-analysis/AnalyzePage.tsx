@@ -7,12 +7,13 @@ import { DEFAULT_SETTINGS, type SettingsRecord, type VideoAnalysisRecord } from 
 import { Button, Card, Notice } from "../../ui/components";
 import { AnalysisWorkspace } from "./components/AnalysisWorkspace";
 import { FileDrop } from "./components/FileDrop";
-import { MetadataPanel } from "./components/MetadataPanel";
+import { MetadataPanel, PrecisionBadge } from "./components/MetadataPanel";
 import type { VideoElementInfo } from "./components/Player";
 import { PoseRunPanel } from "./components/PoseRunPanel";
 import { RecordingGuide } from "./components/RecordingGuide";
 import { SavedAnalysesList } from "./components/SavedAnalysesList";
-import { SavePanel } from "./components/SavePanel";
+import { SaveBar } from "./components/SaveBar";
+import { SummaryBar } from "./components/SummaryBar";
 import { SetupForm } from "./components/SetupForm";
 import s from "./components/va.module.css";
 import { useAnalysis } from "./hooks/useAnalysis";
@@ -23,6 +24,7 @@ import { frameCountFor } from "./lib/frameMath";
 import { frameAt, poseFrameCount } from "./lib/poseFrames";
 import { newId, safeCreateObjectURL, safeRevokeObjectURL } from "./lib/browser";
 import { captureThumbnail } from "./lib/thumbnail";
+import { setupParts } from "./lib/format";
 import { loadMetadata, type MetadataResult } from "./lib/videoProbe";
 
 function defaultTitle(file: File): string {
@@ -48,6 +50,8 @@ export default function AnalyzePage() {
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** Setup steps are collapsed into a summary bar once done; this re-opens them. */
+  const [setupOpen, setSetupOpen] = useState(false);
 
   // Defaults (hand, style, model) from settings, unless the user already changed the setup.
   useEffect(() => {
@@ -86,6 +90,7 @@ export default function AnalyzePage() {
       setTitle(defaultTitle(f));
       setNotes("");
       setSaveError(null);
+      setSetupOpen(false);
       const res = await loadMetadata(f, url);
       if (loadToken.current === token) setMeta(res);
     },
@@ -168,9 +173,69 @@ export default function AnalyzePage() {
   };
 
   const running = pose.status.state === "running";
+  const setupComplete = !!file && !!meta && fps != null;
+  const poseDone = state.frames.length > 0 && !running;
+
+  const metadataCard = meta ? (
+    <Card>
+      <h2>1. Video & frame rate</h2>
+      <MetadataPanel
+        key={meta.metadata.fingerprint}
+        metadata={meta.metadata}
+        warning={meta.warning}
+        confirmedFps={fps}
+        onConfirmFps={actions.setFps}
+        poseWillReset={state.frames.length > 0}
+        locked={running}
+      />
+    </Card>
+  ) : (
+    <Card>
+      <h2>1. Video & frame rate</h2>
+      <p className={s.small} aria-live="polite">
+        Reading video details…
+      </p>
+    </Card>
+  );
+  const setupCard = (
+    <Card>
+      <h2>2. Throw setup</h2>
+      <SetupForm
+        setup={state.setup}
+        disabled={running}
+        onChange={(patch) => {
+          setupTouched.current = true;
+          actions.setSetup(patch);
+        }}
+      />
+    </Card>
+  );
+  const setupGrid = (
+    <div className={s.formGrid} style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))", alignItems: "start" }}>
+      {metadataCard}
+      {setupCard}
+    </div>
+  );
+  const posePanel = (
+    <PoseRunPanel status={pose.status} disabled={running} hasPose={state.frames.length > 0} onStart={runPose} onCancel={pose.cancel} />
+  );
+
+  const summaryItems =
+    file && fps != null
+    ? [
+        <strong key="file">{file.name}</strong>,
+        ...setupParts(state.setup),
+        <span key="fps">
+          {fps} fps <PrecisionBadge fps={fps} />
+        </span>,
+        ...(poseDone
+          ? [pose.status.state === "done" ? `Body found in ${Math.round(pose.status.detectionRate * 100)} % of frames` : "Movement analysed"]
+          : []),
+      ]
+    : [];
 
   return (
-    <div className={s.page}>
+    <div className={`${s.page} ${s.narrow}`}>
       <div className={s.pageHeader}>
         <h1>Video analysis</h1>
         {file && (
@@ -180,7 +245,7 @@ export default function AnalyzePage() {
         )}
       </div>
 
-      <RecordingGuide defaultOpen={!file} />
+      {!setupComplete && <RecordingGuide defaultOpen={!file} />}
 
       {!file && (
         <Card>
@@ -191,48 +256,31 @@ export default function AnalyzePage() {
         </Card>
       )}
 
-      {file && (
-        <div className={s.formGrid} style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))", alignItems: "start" }}>
-          <Card>
-            <h2>1. Video & frame rate</h2>
-            {meta ? (
-              <MetadataPanel
-                key={meta.metadata.fingerprint}
-                metadata={meta.metadata}
-                warning={meta.warning}
-                confirmedFps={fps}
-                onConfirmFps={actions.setFps}
-                poseWillReset={state.frames.length > 0}
-                locked={running}
-              />
-            ) : (
-              <p className={s.small} aria-live="polite">
-                Reading video details…
-              </p>
-            )}
-          </Card>
-          <Card>
-            <h2>2. Throw setup</h2>
-            <SetupForm
-              setup={state.setup}
-              disabled={running}
-              onChange={(patch) => {
-                setupTouched.current = true;
-                actions.setSetup(patch);
-              }}
-            />
-          </Card>
-        </div>
+      {file && !setupComplete && setupGrid}
+
+      {setupComplete && (
+        <SummaryBar label="Setup summary" items={summaryItems} expanded={setupOpen} onToggle={() => setSetupOpen((v) => !v)} editLabel="Edit setup">
+          <RecordingGuide defaultOpen={false} />
+          {setupGrid}
+          {poseDone && (
+            <Card>
+              <h2>3. Movement analysis</h2>
+              {posePanel}
+            </Card>
+          )}
+        </SummaryBar>
       )}
 
       {videoError && <Notice tone="error">{videoError}</Notice>}
 
-      {file && fps != null && meta && (
+      {setupComplete && meta && (
         <>
-          <Card>
-            <h2>3. Movement analysis</h2>
-            <PoseRunPanel status={pose.status} disabled={running} hasPose={state.frames.length > 0} onStart={runPose} onCancel={pose.cancel} />
-          </Card>
+          {!poseDone && (
+            <Card>
+              <h2>3. Movement analysis</h2>
+              {posePanel}
+            </Card>
+          )}
           <AnalysisWorkspace
             state={state}
             actions={actions}
@@ -242,8 +290,8 @@ export default function AnalyzePage() {
             mediaHeight={meta.metadata.height}
             onVideoInfo={onVideoInfo}
             onVideoError={setVideoError}
-            sideBottom={
-              <SavePanel
+            belowTabs={
+              <SaveBar
                 title={title}
                 notes={notes}
                 onTitle={setTitle}

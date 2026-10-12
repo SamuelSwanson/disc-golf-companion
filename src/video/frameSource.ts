@@ -197,11 +197,20 @@ export async function seekAndGrab(
     markPresented = r;
   });
   if (v.requestVideoFrameCallback) {
-    handle = v.requestVideoFrameCallback((_now, meta) => {
+    const register = v.requestVideoFrameCallback.bind(v);
+    const onFrame = (_now: number, meta: RvfcMeta) => {
+      // A callback while the seek is still in progress is for the PREVIOUS picture (composited
+      // late); recording its time would label this frame's pose with the wrong timestamp, which
+      // the player's time-based lookup would then trust. Wait for the next one.
+      if (video.seeking) {
+        handle = register(onFrame);
+        return;
+      }
       presentedSec = meta.mediaTime;
       handle = null;
       markPresented();
-    });
+    };
+    handle = register(onFrame);
   }
   const seeked = waitForEvent(video, "seeked", SEEK_TIMEOUT_MS, () => new VideoDecodeError("timeout", "seeking timed out"));
   const maxTime = Number.isFinite(video.duration) ? Math.max(0, video.duration - 1e-3) : seekTimeSec;

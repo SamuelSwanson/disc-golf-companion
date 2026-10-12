@@ -23,4 +23,7 @@ export const router = createBrowserRouter([
       { path: "*", lazy: async () => ({ Component: (await import("./NotFound")).default }) },
     ],
   },
-]);
+], {
+  // Matches Vite's base path so links work when the site is hosted under a sub-path (GitHub Pages).
+  basename: import.meta.env.BASE_URL.replace(/\/$/, "") || "/",
+});
