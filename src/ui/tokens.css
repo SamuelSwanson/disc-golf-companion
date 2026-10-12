@@ -1,0 +1,79 @@
+/* Design tokens. Use these variables everywhere instead of hard-coded colours/sizes. */
+:root {
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #eef1f4;
+  --border: #d9dee4;
+  --text: #0f1720;
+  --text-muted: #5b6673;
+  --accent: #15803d;        /* fairway green */
+  --accent-strong: #166534;
+  --accent-contrast: #ffffff;
+  --focus: #2563eb;
+
+  /* Status / confidence */
+  --q-high: #15803d;
+  --q-moderate: #b45309;
+  --q-low: #b91c1c;
+  --q-insufficient: #6b7280;
+  --info: #1d4ed8;
+
+  /* Event-status colours */
+  --ev-auto: #2563eb;
+  --ev-manual: #7c3aed;
+  --ev-estimated: #b45309;
+
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-lg: 16px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+  --shadow: 0 1px 2px rgb(15 23 32 / 0.06), 0 2px 8px rgb(15 23 32 / 0.06);
+  --nav-width: 232px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1117;
+    --surface: #121a23;
+    --surface-2: #19232e;
+    --border: #263241;
+    --text: #e6edf3;
+    --text-muted: #93a1b0;
+    --accent: #22c55e;
+    --accent-strong: #4ade80;
+    --accent-contrast: #052e16;
+    --focus: #60a5fa;
+    --q-high: #4ade80;
+    --q-moderate: #fbbf24;
+    --q-low: #f87171;
+    --q-insufficient: #9ca3af;
+    --info: #60a5fa;
+    --ev-auto: #60a5fa;
+    --ev-manual: #c4b5fd;
+    --ev-estimated: #fbbf24;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { line-height: 1.2; margin: 0 0 var(--space-3); }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.2rem; }
+h3 { font-size: 1rem; }
+p { margin: 0 0 var(--space-3); }
+a { color: var(--accent-strong); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.muted { color: var(--text-muted); }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }

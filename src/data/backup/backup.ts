@@ -1,0 +1,371 @@
+/**
+ * Backup export / import.
+ *
+ * Typical flow (see SettingsPage for the UI):
+ *
+ *   EXPORT:  const backup = await createBackup();
+ *            downloadBackup(backup);          // ./download.ts
+ *            await markBackupDone();          // ../storage.ts
+ *
+ *   IMPORT:  const parsed = parseBackup(fileText);           // 1. validate (no database writes)
+ *            if (!parsed.ok) show(parsed.error);
+ *            const plan = await planImport(parsed.backup);    // 2. preview: new / identical / conflicting
+ *            const result = await applyImport(plan, { conflict: "skip" });  // 3. write
+ *
+ * Safety rules:
+ * - Nothing is ever overwritten silently. Records whose id already exists with different
+ *   content are "conflicting" and the caller must choose a policy.
+ * - With the "replace" policy, a full backup of the current data is created FIRST and returned
+ *   as `result.preImportBackup`, so the UI can offer it as a download (an undo).
+ * - If the database changed between preview and apply, applyImport refuses (StalePlanError)
+ *   instead of guessing.
+ */
+import { db, SCHEMA_VERSION } from "../db";
+import { DEFAULT_SETTINGS, type SettingsRecord, type VideoAnalysisRecord } from "../types";
+import {
+  analysisRecordSchema,
+  BACKUP_APP_ID,
+  BACKUP_FORMAT_VERSION,
+  envelopeSchema,
+  settingsRecordSchema,
+  type Backup,
+} from "./schema";
+
+export type { Backup } from "./schema";
+
+// ---------- Export ----------
+
+/** Reads everything from the local database into a backup object. */
+export async function createBackup(now: Date = new Date()): Promise<Backup> {
+  const [analyses, settings] = await Promise.all([db.analyses.orderBy("createdAt").toArray(), db.settings.get("settings")]);
+  return {
+    app: BACKUP_APP_ID,
+    formatVersion: BACKUP_FORMAT_VERSION,
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: now.toISOString(),
+    analyses,
+    settings: settings ?? null,
+  };
+}
+
+/** Compact JSON (pose frames make pretty-printing several times larger). */
+export function serializeBackup(backup: Backup): string {
+  return JSON.stringify(backup);
+}
+
+/** e.g. "disc-golf-companion-backup-2026-10-11.json" (local date). */
+export function backupFileName(date: Date = new Date(), suffix = ""): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  return `disc-golf-companion-backup-${day}${suffix}.json`;
+}
+
+// ---------- Parse / validate ----------
+
+export type BackupErrorCode =
+  | "invalid-json"
+  | "not-a-backup"
+  | "wrong-app"
+  | "future-format"
+  | "invalid-records"
+  | "duplicate-ids";
+
+export interface BackupError {
+  code: BackupErrorCode;
+  /** One plain-language sentence suitable for showing to the user. */
+  message: string;
+  /** Extra lines, e.g. "Analysis #3: frames[12].timeMs must be a number". At most MAX_DETAILS. */
+  details: string[];
+}
+
+export type ParseBackupResult =
+  | { ok: true; backup: Backup; warnings: string[] }
+  | { ok: false; error: BackupError };
+
+const MAX_DETAILS = 10;
+
+function fail(code: BackupErrorCode, message: string, details: string[] = []): ParseBackupResult {
+  return { ok: false, error: { code, message, details: details.slice(0, MAX_DETAILS) } };
+}
+
+function describeIssues(error: { issues: ReadonlyArray<{ path: PropertyKey[]; message: string }> }): string {
+  return error.issues
+    .slice(0, 3)
+    .map((i) => (i.path.length ? `${i.path.map(String).join(".")}: ${i.message}` : i.message))
+    .join("; ");
+}
+
+/**
+ * Validates the text of a backup file. Does not touch the database.
+ * The whole file is rejected if any record is invalid — a partly corrupted file is not
+ * trustworthy, and importing "most of it" would hide the problem.
+ */
+export function parseBackup(text: string): ParseBackupResult {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return fail("invalid-json", "This file is not valid JSON. It may be damaged or not a backup file.");
+  }
+
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return fail("not-a-backup", "This file does not look like a Disc Golf Companion backup.");
+  }
+  const app = (raw as Record<string, unknown>).app;
+  if (app !== undefined && app !== BACKUP_APP_ID) {
+    return fail("wrong-app", `This backup was made by a different app ("${String(app)}"), so it can't be imported here.`);
+  }
+
+  const envelope = envelopeSchema.safeParse(raw);
+  if (!envelope.success) {
+    return fail("not-a-backup", "This file does not look like a Disc Golf Companion backup.", [describeIssues(envelope.error)]);
+  }
+  const env = envelope.data;
+  if (env.app !== BACKUP_APP_ID) {
+    return fail("wrong-app", `This backup was made by a different app ("${env.app}"), so it can't be imported here.`);
+  }
+  if (env.formatVersion > BACKUP_FORMAT_VERSION) {
+    return fail(
+      "future-format",
+      `This backup uses a newer file format (version ${env.formatVersion}) than this version of the app understands (version ${BACKUP_FORMAT_VERSION}). Update the app and try again.`,
+    );
+  }
+
+  const analyses: VideoAnalysisRecord[] = [];
+  const details: string[] = [];
+  let badCount = 0;
+  env.analyses.forEach((rec, index) => {
+    const r = analysisRecordSchema.safeParse(rec);
+    if (r.success) {
+      analyses.push(r.data as VideoAnalysisRecord);
+    } else {
+      badCount++;
+      const title = typeof (rec as { title?: unknown })?.title === "string" ? ` ("${(rec as { title: string }).title}")` : "";
+      details.push(`Analysis #${index + 1}${title}: ${describeIssues(r.error)}`);
+    }
+  });
+
+  let settings: SettingsRecord | null = null;
+  if (env.settings !== undefined && env.settings !== null) {
+    const s = settingsRecordSchema.safeParse(env.settings);
+    if (s.success) settings = s.data as SettingsRecord;
+    else {
+      badCount++;
+      details.push(`Settings: ${describeIssues(s.error)}`);
+    }
+  }
+
+  if (badCount > 0) {
+    return fail(
+      "invalid-records",
+      `${badCount} item${badCount === 1 ? " in this backup is" : "s in this backup are"} damaged or in an unexpected format, so nothing was imported.`,
+      details,
+    );
+  }
+
+  const seen = new Set<string>();
+  const dupes = new Set<string>();
+  for (const a of analyses) {
+    if (seen.has(a.id)) dupes.add(a.id);
+    seen.add(a.id);
+  }
+  if (dupes.size > 0) {
+    return fail("duplicate-ids", "This backup contains the same analysis more than once, so it may be damaged.", [...dupes].map((id) => `Repeated id: ${id}`));
+  }
+
+  const warnings: string[] = [];
+  if (env.schemaVersion > SCHEMA_VERSION) {
+    warnings.push(
+      "This backup was made by a newer version of the app. It passed all checks, but some newer information may not be shown until you update.",
+    );
+  }
+
+  return {
+    ok: true,
+    warnings,
+    backup: {
+      app: BACKUP_APP_ID,
+      formatVersion: BACKUP_FORMAT_VERSION,
+      schemaVersion: env.schemaVersion,
+      exportedAt: env.exportedAt,
+      analyses,
+      settings,
+    },
+  };
+}
+
+// ---------- Plan (preview) ----------
+
+export interface ImportConflict {
+  incoming: VideoAnalysisRecord;
+  existing: VideoAnalysisRecord;
+  /** true if the backup's copy was edited more recently; null if the dates are equal. */
+  incomingIsNewer: boolean | null;
+}
+
+export interface ImportPlan {
+  backup: Backup;
+  /** Not on this device yet — will be added. */
+  newRecords: VideoAnalysisRecord[];
+  /** Already on this device with exactly the same content — nothing to do. */
+  identical: VideoAnalysisRecord[];
+  /** Same id exists on this device but the content differs — needs a decision. */
+  conflicting: ImportConflict[];
+}
+
+/** Compares the backup against the database without changing anything. */
+export async function planImport(backup: Backup): Promise<ImportPlan> {
+  const existing = await db.analyses.bulkGet(backup.analyses.map((a) => a.id));
+  const plan: ImportPlan = { backup, newRecords: [], identical: [], conflicting: [] };
+  backup.analyses.forEach((incoming, i) => {
+    const current = existing[i];
+    if (!current) plan.newRecords.push(incoming);
+    else if (deepEqual(current, incoming)) plan.identical.push(incoming);
+    else {
+      const a = Date.parse(incoming.updatedAt);
+      const b = Date.parse(current.updatedAt);
+      plan.conflicting.push({ incoming, existing: current, incomingIsNewer: a === b ? null : a > b });
+    }
+  });
+  return plan;
+}
+
+// ---------- Apply ----------
+
+/**
+ * What to do with conflicting records:
+ * - "skip":      keep the version on this device, ignore the backup's version (safest).
+ * - "replace":   overwrite with the backup's version. A pre-import backup is made first.
+ * - "keep-both": keep this device's version AND add the backup's version as a copy with a new id.
+ */
+export type ConflictPolicy = "skip" | "replace" | "keep-both";
+
+export interface ApplyImportOptions {
+  conflict: ConflictPolicy;
+  /** Also restore preferences (handedness, style, units, pose model). Default false. */
+  restoreSettings?: boolean;
+}
+
+export interface ImportResult {
+  added: number;
+  replaced: number;
+  keptBoth: number;
+  skipped: number;
+  identical: number;
+  settingsRestored: boolean;
+  /** Snapshot of the data as it was just before a "replace" import. Offer it as a download. */
+  preImportBackup: Backup | null;
+}
+
+export class StalePlanError extends Error {
+  constructor() {
+    super("Your data changed after the preview was made. Please choose the file again to get a fresh preview.");
+    this.name = "StalePlanError";
+  }
+}
+
+export const KEEP_BOTH_TITLE_SUFFIX = " (imported copy)";
+
+export async function applyImport(plan: ImportPlan, options: ApplyImportOptions): Promise<ImportResult> {
+  const { conflict, restoreSettings = false } = options;
+  const result: ImportResult = {
+    added: 0,
+    replaced: 0,
+    keptBoth: 0,
+    skipped: 0,
+    identical: plan.identical.length,
+    settingsRestored: false,
+    preImportBackup: null,
+  };
+
+  if (conflict === "replace" && plan.conflicting.length > 0) {
+    result.preImportBackup = await createBackup();
+  }
+
+  await db.transaction("rw", db.analyses, db.settings, async () => {
+    // Re-check inside the transaction so nothing is overwritten based on an outdated preview.
+    const fresh = await planImport(plan.backup);
+    if (!samePlan(plan, fresh)) throw new StalePlanError();
+
+    const toWrite: VideoAnalysisRecord[] = [...plan.newRecords];
+    result.added = plan.newRecords.length;
+
+    for (const c of plan.conflicting) {
+      if (conflict === "skip") result.skipped++;
+      else if (conflict === "replace") {
+        toWrite.push(c.incoming);
+        result.replaced++;
+      } else {
+        toWrite.push({ ...c.incoming, id: newId(), title: c.incoming.title + KEEP_BOTH_TITLE_SUFFIX });
+        result.keptBoth++;
+      }
+    }
+    // put (not saveAnalysis) so the original updatedAt dates are preserved.
+    if (toWrite.length) await db.analyses.bulkPut(toWrite);
+
+    if (restoreSettings && plan.backup.settings) {
+      const current = (await db.settings.get("settings")) ?? DEFAULT_SETTINGS;
+      await db.settings.put(mergeImportedSettings(current, plan.backup.settings));
+      result.settingsRestored = true;
+    }
+  });
+
+  return result;
+}
+
+/**
+ * Settings from a backup, with two things kept from THIS device:
+ * - lastBackupAt (it describes this device's backups, not the file's),
+ * - heavy-model consent (consent to contact Google's servers is given per device, in person).
+ */
+export function mergeImportedSettings(current: SettingsRecord, imported: SettingsRecord): SettingsRecord {
+  const merged: SettingsRecord = {
+    ...DEFAULT_SETTINGS,
+    ...imported,
+    id: "settings",
+    lastBackupAt: current.lastBackupAt,
+    heavyModelConsent: current.heavyModelConsent,
+  };
+  if (merged.poseModel === "heavy" && !merged.heavyModelConsent) merged.poseModel = "full";
+  return merged;
+}
+
+// ---------- helpers ----------
+
+function samePlan(a: ImportPlan, b: ImportPlan): boolean {
+  const ids = (list: { id: string }[]) => list.map((r) => r.id).join("\n");
+  return (
+    ids(a.newRecords) === ids(b.newRecords) &&
+    ids(a.identical) === ids(b.identical) &&
+    ids(a.conflicting.map((c) => c.incoming)) === ids(b.conflicting.map((c) => c.incoming)) &&
+    a.conflicting.every((c, i) => deepEqual(c.existing, b.conflicting[i]?.existing))
+  );
+}
+
+export function newId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  return `id-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Structural equality for JSON-like data. Object key order is ignored; keys whose value is
+ * `undefined` count as absent (that is how they look after a JSON round-trip). */
+export function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) {
+    return typeof a === "number" && typeof b === "number" && Number.isNaN(a) && Number.isNaN(b);
+  }
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const bb = b as unknown[];
+    if (a.length !== bb.length) return false;
+    for (let i = 0; i < a.length; i++) if (!deepEqual(a[i], bb[i])) return false;
+    return true;
+  }
+  const ao = a as Record<string, unknown>;
+  const bo = b as Record<string, unknown>;
+  const ak = Object.keys(ao).filter((k) => ao[k] !== undefined);
+  const bk = Object.keys(bo).filter((k) => bo[k] !== undefined);
+  if (ak.length !== bk.length) return false;
+  for (const k of ak) if (!deepEqual(ao[k], bo[k])) return false;
+  return true;
+}

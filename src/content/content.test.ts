@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+import { ALL_DRILLS, getDrill, type DrillSummary } from "./drills";
+import { ALL_CREATORS, getCreator } from "./creators";
+import { ALL_RESOURCES, getResource } from "./resources";
+import { COACHING_RULES } from "./rules";
+import { creatorSchema, drillSchema, resourceSchema } from "./schema";
+import { MEASUREMENT_CATALOG } from "../core/measurements/catalog";
+import { THROW_EVENT_TYPES } from "../core/events/types";
+
+const measurementIds = new Set(Object.keys(MEASUREMENT_CATALOG));
+const eventTypes = new Set<string>(THROW_EVENT_TYPES);
+
+function expectUnique(ids: string[]) {
+  const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
+  expect(dupes).toEqual([]);
+}
+
+describe("content schemas", () => {
+  it.each(ALL_DRILLS.map((d) => [d.id, d] as const))("drill %s is valid", (_id, d) => {
+    const r = drillSchema.safeParse(d);
+    expect(r.success, r.error?.message).toBe(true);
+  });
+  it.each(ALL_RESOURCES.map((r) => [r.id, r] as const))("resource %s is valid", (_id, res) => {
+    const r = resourceSchema.safeParse(res);
+    expect(r.success, r.error?.message).toBe(true);
+  });
+  it.each(ALL_CREATORS.map((c) => [c.id, c] as const))("creator %s is valid", (_id, c) => {
+    const r = creatorSchema.safeParse(c);
+    expect(r.success, r.error?.message).toBe(true);
+  });
+
+  it("rejects an evidence note that claims validation", () => {
+    const bad = { ...ALL_DRILLS[0]!, evidenceNote: "Scientifically proven to add 50 ft." };
+    expect(drillSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("rejects links on an unverified creator", () => {
+    const bad = { ...getCreator("dg-spin-doctor")!, verificationStatus: "unverified", officialUrls: [{ label: "x", url: "https://example.com" }] };
+    expect(creatorSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("ids are unique", () => {
+    expectUnique(ALL_DRILLS.map((d) => d.id));
+    expectUnique(ALL_RESOURCES.map((r) => r.id));
+    expectUnique(ALL_CREATORS.map((c) => c.id));
+    expectUnique(COACHING_RULES.map((r) => r.id));
+  });
+});
+
+describe("drill library", () => {
+  it("has 12–20 drills, all app-original, covering every skill level and both styles", () => {
+    expect(ALL_DRILLS.length).toBeGreaterThanOrEqual(12);
+    expect(ALL_DRILLS.length).toBeLessThanOrEqual(20);
+    expect(ALL_DRILLS.every((d) => d.origin === "app-original")).toBe(true);
+    expect(new Set(ALL_DRILLS.map((d) => d.skillLevel))).toEqual(new Set(["beginner", "intermediate", "advanced"]));
+    expect(ALL_DRILLS.filter((d) => d.styles.includes("forehand") && !d.styles.includes("backhand")).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("every drill mentions pain/stop safety guidance", () => {
+    for (const d of ALL_DRILLS) {
+      expect(d.safety.join(" "), d.id).toMatch(/pain|range|camera/i);
+    }
+  });
+
+  it("getDrill resolves and Drill stays assignable to DrillSummary", () => {
+    const summary: DrillSummary | undefined = getDrill("plant-and-freeze");
+    expect(summary?.name).toBe("Plant-and-Freeze");
+    expect(getDrill("nope")).toBeUndefined();
+  });
+});
+
+describe("referential integrity", () => {
+  it("drills reference existing measurements, events and resources", () => {
+    for (const d of ALL_DRILLS) {
+      for (const m of d.relatedMeasurementIds) expect(measurementIds.has(m), `${d.id} → ${m}`).toBe(true);
+      for (const e of d.relatedEvents) expect(eventTypes.has(e), `${d.id} → ${e}`).toBe(true);
+      for (const r of d.relatedResourceIds) expect(getResource(r), `${d.id} → resource ${r}`).toBeDefined();
+    }
+  });
+
+  it("resources reference existing creators, measurements and drills; only verified-ish creators have resources", () => {
+    for (const r of ALL_RESOURCES) {
+      const c = getCreator(r.creatorId);
+      expect(c, `${r.id} → creator ${r.creatorId}`).toBeDefined();
+      expect(c!.verificationStatus, r.id).not.toBe("unverified");
+      for (const m of r.relatedMeasurementIds) expect(measurementIds.has(m), `${r.id} → ${m}`).toBe(true);
+      for (const d of r.relatedDrillIds) expect(getDrill(d), `${r.id} → drill ${d}`).toBeDefined();
+      expect(r.lastVerified).toBe("2026-10-11");
+    }
+  });
+
+  it("resource URLs live on the creator's official domains or YouTube", () => {
+    for (const r of ALL_RESOURCES) {
+      const c = getCreator(r.creatorId)!;
+      const hosts = new Set(c.officialUrls.map((u) => new URL(u.url).hostname));
+      const host = new URL(r.url).hostname;
+      expect(hosts.has(host) || host === "www.youtube.com", `${r.id}: ${host}`).toBe(true);
+    }
+  });
+
+  it("rules reference existing measurements, events and drills, and direct rules have 'supported' wording", () => {
+    for (const rule of COACHING_RULES) {
+      for (const m of [...rule.requiredMeasurements, ...rule.triggers.map((t) => t.measurementId)]) {
+        expect(measurementIds.has(m), `${rule.id} → ${m}`).toBe(true);
+      }
+      for (const t of rule.triggers) expect(rule.requiredMeasurements).toContain(t.measurementId);
+      for (const e of rule.requiredEvents) expect(eventTypes.has(e), `${rule.id} → ${e}`).toBe(true);
+      expect(rule.drillIds.length).toBeGreaterThan(0);
+      for (const d of rule.drillIds) expect(getDrill(d), `${rule.id} → drill ${d}`).toBeDefined();
+      // At least one drill must match each style the rule applies to.
+      for (const style of rule.styles) {
+        expect(rule.drillIds.some((d) => getDrill(d)!.styles.includes(style)), `${rule.id} has no ${style} drill`).toBe(true);
+      }
+      if (rule.claimType === "direct") expect(rule.wording.supported, rule.id).toBeTruthy();
+      for (const t of rule.triggers) expect(t.above !== undefined || t.below !== undefined).toBe(true);
+    }
+  });
+
+  it("wording never asserts a universal diagnosis", () => {
+    const forbidden = /\b(always|never|you must|is wrong|the cause|caused by|proves?)\b/i;
+    for (const rule of COACHING_RULES) {
+      for (const w of [rule.wording.supported, rule.wording.possible, rule.wording.insufficient, rule.caveat]) {
+        if (w) expect(w, rule.id).not.toMatch(forbidden);
+      }
+    }
+  });
+});

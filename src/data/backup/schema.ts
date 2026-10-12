@@ -1,0 +1,182 @@
+/**
+ * Backup file format (version 1) and its validation rules.
+ *
+ * A backup is a single JSON file:
+ *
+ * {
+ *   "app": "disc-golf-companion",
+ *   "formatVersion": 1,          // shape of THIS envelope; bump only if the envelope changes
+ *   "schemaVersion": 1,          // database schema version the records were exported from
+ *   "exportedAt": "2026-10-11T12:00:00.000Z",
+ *   "analyses": [ VideoAnalysisRecord, ... ],
+ *   "settings": SettingsRecord | null
+ * }
+ *
+ * Design notes:
+ * - Records use `z.looseObject`, so fields added by a newer version of the app are KEPT
+ *   rather than silently dropped when a backup is imported.
+ * - Pose frames can be very large (hundreds of frames x 33 landmarks). They are checked by a
+ *   hand-written loop (`validateFrames`) instead of a zod schema, which is much faster and
+ *   allocates nothing for valid data.
+ */
+import { z } from "zod";
+import { THROW_EVENT_TYPES } from "../../core/events/types";
+import type { MeasurementUnit } from "../../core/measurements/types";
+import type { PoseFrame } from "../../core/pose/types";
+import type { SettingsRecord, VideoAnalysisRecord } from "../types";
+
+export const BACKUP_APP_ID = "disc-golf-companion";
+export const BACKUP_FORMAT_VERSION = 1;
+
+const isoDate = z.string().refine((s) => !Number.isNaN(Date.parse(s)), { message: "Expected a date (ISO 8601 text)" });
+const finite = z.number().refine(Number.isFinite, { message: "Expected a finite number" });
+
+// ---------- Pose frames (fast path) ----------
+
+const LANDMARK_KEYS = ["x", "y", "z", "visibility", "presence"] as const;
+
+function isFiniteNumber(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+/** Returns a readable error for the first problem found, or null when the frames are valid. */
+export function validateFrames(value: unknown): string | null {
+  if (!Array.isArray(value)) return "frames must be a list";
+  for (let i = 0; i < value.length; i++) {
+    const f = value[i] as Record<string, unknown> | null;
+    if (typeof f !== "object" || f === null) return `frames[${i}] is not an object`;
+    if (!isFiniteNumber(f.frameIndex) || !Number.isInteger(f.frameIndex) || f.frameIndex < 0) {
+      return `frames[${i}].frameIndex must be a whole number ≥ 0`;
+    }
+    if (!isFiniteNumber(f.timeMs)) return `frames[${i}].timeMs must be a number`;
+    const lms = f.landmarks;
+    if (lms === null) continue;
+    if (!Array.isArray(lms)) return `frames[${i}].landmarks must be a list or null`;
+    if (lms.length !== 33) return `frames[${i}].landmarks must contain 33 points (found ${lms.length})`;
+    for (let j = 0; j < lms.length; j++) {
+      const lm = lms[j] as Record<string, unknown> | null;
+      if (typeof lm !== "object" || lm === null) return `frames[${i}].landmarks[${j}] is not an object`;
+      for (const k of LANDMARK_KEYS) {
+        if (!isFiniteNumber(lm[k])) return `frames[${i}].landmarks[${j}].${k} must be a number`;
+      }
+    }
+  }
+  return null;
+}
+
+const framesSchema = z.custom<PoseFrame[]>().superRefine((value, ctx) => {
+  const err = validateFrames(value);
+  if (err) ctx.addIssue({ code: "custom", message: err });
+});
+
+// ---------- Events & measurements ----------
+
+const MEASUREMENT_UNITS = ["deg", "ms", "ratio", "px", "bodyHeights", "normalized"] as const satisfies readonly MeasurementUnit[];
+// Compile-time check that the list above covers every MeasurementUnit. If this line errors,
+// a unit was added in core/measurements/types.ts — add it to MEASUREMENT_UNITS too.
+const _allUnitsCovered: MeasurementUnit extends (typeof MEASUREMENT_UNITS)[number] ? true : never = true;
+void _allUnitsCovered;
+
+const eventSchema = z.looseObject({
+  type: z.enum(THROW_EVENT_TYPES),
+  status: z.enum(["auto", "manual", "estimated", "not-detected"]),
+  frame: z.number().int().nullable(),
+  timeMs: finite.nullable(),
+  uncertaintyMs: finite,
+  confidence: z.enum(["high", "moderate", "low"]),
+  note: z.string(),
+  detectorVersion: z.string(),
+});
+
+const measurementSchema = z.looseObject({
+  id: z.string().min(1),
+  label: z.string(),
+  value: finite.nullable(),
+  unit: z.enum(MEASUREMENT_UNITS),
+  kind: z.enum(["measured-2d", "estimate", "manual", "imported"]),
+  quality: z.enum(["high", "moderate", "low", "insufficient"]),
+  qualityReasons: z.array(z.string()),
+  methodId: z.string(),
+  view: z.enum(["side", "rear", "front-oblique", "other"]),
+  frameRange: z.tuple([z.number(), z.number()]).nullable(),
+});
+
+// ---------- Analysis record ----------
+
+export const analysisRecordSchema = z.looseObject({
+  id: z.string().min(1).max(200),
+  createdAt: isoDate,
+  updatedAt: isoDate,
+  title: z.string(),
+  setup: z.looseObject({
+    style: z.enum(["backhand", "forehand"]),
+    handedness: z.enum(["right", "left"]),
+    view: z.enum(["side", "rear", "front-oblique", "other"]),
+    targetDirection: z.enum(["image-left", "image-right", "away-from-camera", "toward-camera"]),
+  }),
+  video: z.looseObject({
+    fileName: z.string(),
+    fileSizeBytes: finite,
+    mimeType: z.string(),
+    durationMs: finite,
+    width: finite,
+    height: finite,
+    estimatedFps: finite.nullable(),
+    fingerprint: z.string(),
+  }),
+  fps: finite.refine((n) => n > 0, { message: "fps must be greater than 0" }),
+  frames: framesSchema,
+  modelUsed: z.enum(["full", "heavy"]).nullable(),
+  events: z.array(eventSchema),
+  measurements: z.array(measurementSchema),
+  notes: z.string(),
+  // Only embedded images are allowed: a web address here would make the browser contact
+  // another server when the list is shown, which would leak that you opened the app.
+  thumbnail: z
+    .string()
+    .refine((s) => s.startsWith("data:image/"), { message: "thumbnail must be an embedded image (data:image/...)" })
+    .nullable(),
+  isSample: z.boolean(),
+});
+
+// ---------- Settings ----------
+
+export const settingsRecordSchema = z.looseObject({
+  id: z.literal("settings"),
+  defaultHandedness: z.enum(["right", "left"]),
+  defaultStyle: z.enum(["backhand", "forehand"]),
+  units: z.enum(["mph", "kmh"]),
+  poseModel: z.enum(["full", "heavy"]),
+  heavyModelConsent: z.boolean(),
+  lastBackupAt: isoDate.nullable(),
+});
+
+// ---------- Envelope ----------
+
+/** First pass: checks the outer shape only. Records are validated one by one afterwards so
+ * errors can say WHICH record is broken. */
+export const envelopeSchema = z.object({
+  app: z.string(),
+  formatVersion: z.number().int().positive(),
+  schemaVersion: z.number().int().positive(),
+  exportedAt: isoDate,
+  analyses: z.array(z.unknown()),
+  settings: z.unknown().optional(),
+});
+
+export interface Backup {
+  app: typeof BACKUP_APP_ID;
+  formatVersion: typeof BACKUP_FORMAT_VERSION;
+  schemaVersion: number;
+  exportedAt: string;
+  analyses: VideoAnalysisRecord[];
+  settings: SettingsRecord | null;
+}
+
+// Compile-time check that the schema output still fits the stored record types.
+// If this errors, a field was added/changed in data/types.ts — update the schema above.
+type SchemaFits<S, T> = S extends T ? true : never;
+const _analysisFits: SchemaFits<z.infer<typeof analysisRecordSchema>, VideoAnalysisRecord> = true;
+const _settingsFits: SchemaFits<z.infer<typeof settingsRecordSchema>, SettingsRecord> = true;
+void _analysisFits;
+void _settingsFits;

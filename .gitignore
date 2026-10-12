@@ -1,0 +1,13 @@
+node_modules/
+dist/
+coverage/
+*.local
+.env
+.env.*
+.DS_Store
+Thumbs.db
+# never commit throw videos
+*.mp4
+*.mov
+*.MOV
+public/mediapipe-wasm/

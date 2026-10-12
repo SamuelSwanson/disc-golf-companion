@@ -1,0 +1,280 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { db, SCHEMA_VERSION } from "../db";
+import { saveAnalysis } from "../repositories/analyses";
+import { getSettings, updateSettings } from "../repositories/settings";
+import { makeAnalysis, makeFrames, resetDb } from "../testing/fixtures";
+import { DEFAULT_SETTINGS } from "../types";
+import {
+  applyImport,
+  backupFileName,
+  createBackup,
+  deepEqual,
+  KEEP_BOTH_TITLE_SUFFIX,
+  mergeImportedSettings,
+  parseBackup,
+  planImport,
+  serializeBackup,
+  StalePlanError,
+  validateFrames,
+  type Backup,
+} from "./index";
+
+beforeEach(resetDb);
+
+async function exportText(): Promise<string> {
+  return serializeBackup(await createBackup());
+}
+
+function parsedOrThrow(text: string): Backup {
+  const r = parseBackup(text);
+  if (!r.ok) throw new Error(`${r.error.message} ${r.error.details.join(" | ")}`);
+  return r.backup;
+}
+
+describe("createBackup / parseBackup round-trip", () => {
+  it("exports and re-imports into an empty database with identical content", async () => {
+    const a = makeAnalysis();
+    const b = makeAnalysis({ frames: makeFrames(10, 3), thumbnail: null, modelUsed: null });
+    await db.analyses.bulkPut([a, b]);
+    await updateSettings({ defaultHandedness: "left", units: "kmh" });
+
+    const text = await exportText();
+    const backup = parsedOrThrow(text);
+    expect(backup.app).toBe("disc-golf-companion");
+    expect(backup.formatVersion).toBe(1);
+    expect(backup.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(backup.analyses).toHaveLength(2);
+
+    await resetDb();
+    const plan = await planImport(backup);
+    expect(plan.newRecords).toHaveLength(2);
+    const result = await applyImport(plan, { conflict: "skip", restoreSettings: true });
+    expect(result).toMatchObject({ added: 2, replaced: 0, skipped: 0, keptBoth: 0, settingsRestored: true, preImportBackup: null });
+
+    expect(deepEqual(await db.analyses.get(a.id), a)).toBe(true);
+    expect(deepEqual(await db.analyses.get(b.id), b)).toBe(true);
+    const s = await getSettings();
+    expect(s.defaultHandedness).toBe("left");
+    expect(s.units).toBe("kmh");
+  });
+
+  it("re-importing the same backup finds everything identical and changes nothing", async () => {
+    await db.analyses.bulkPut([makeAnalysis(), makeAnalysis()]);
+    const backup = parsedOrThrow(await exportText());
+    const plan = await planImport(backup);
+    expect(plan.identical).toHaveLength(2);
+    expect(plan.newRecords).toHaveLength(0);
+    expect(plan.conflicting).toHaveLength(0);
+    const result = await applyImport(plan, { conflict: "replace" });
+    expect(result.identical).toBe(2);
+    expect(result.preImportBackup).toBeNull(); // nothing replaced, so no snapshot needed
+    expect(await db.analyses.count()).toBe(2);
+  });
+
+  it("keeps unknown extra fields (from a newer app version) instead of dropping them", async () => {
+    const rec = { ...makeAnalysis(), futureField: { a: 1 } };
+    const backup: Backup = { ...(await createBackup()), analyses: [rec] };
+    const parsed = parsedOrThrow(serializeBackup(backup));
+    expect((parsed.analyses[0] as unknown as { futureField: unknown }).futureField).toEqual({ a: 1 });
+  });
+
+  it("names the file with the date", () => {
+    expect(backupFileName(new Date(2026, 9, 5))).toBe("disc-golf-companion-backup-2026-10-05.json");
+    expect(backupFileName(new Date(2026, 9, 5), "-before-import")).toBe("disc-golf-companion-backup-2026-10-05-before-import.json");
+  });
+});
+
+describe("parseBackup rejects bad files with readable errors", () => {
+  const valid = (): Record<string, unknown> => ({
+    app: "disc-golf-companion",
+    formatVersion: 1,
+    schemaVersion: 1,
+    exportedAt: "2026-10-11T10:00:00.000Z",
+    analyses: [makeAnalysis()],
+    settings: DEFAULT_SETTINGS,
+  });
+
+  it("invalid JSON", () => {
+    const r = parseBackup("{ not json");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("invalid-json");
+  });
+
+  it("JSON that is not a backup", () => {
+    for (const text of ["[]", "42", '{"hello":"world"}']) {
+      const r = parseBackup(text);
+      expect(r.ok, text).toBe(false);
+      if (!r.ok) expect(r.error.code).toBe("not-a-backup");
+    }
+  });
+
+  it("a backup from another app", () => {
+    const r = parseBackup(JSON.stringify({ ...valid(), app: "some-other-app" }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("wrong-app");
+      expect(r.error.message).toContain("some-other-app");
+    }
+  });
+
+  it("a future file format", () => {
+    const r = parseBackup(JSON.stringify({ ...valid(), formatVersion: 2 }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("future-format");
+      expect(r.error.message).toMatch(/newer/);
+    }
+  });
+
+  it("a newer schemaVersion is accepted with a warning", () => {
+    const r = parseBackup(JSON.stringify({ ...valid(), schemaVersion: SCHEMA_VERSION + 1 }));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.warnings).toHaveLength(1);
+  });
+
+  it("reports which record is broken, by number and title", () => {
+    const good = makeAnalysis();
+    const badFrames = makeAnalysis({ title: "Broken one" });
+    (badFrames.frames[1]!.landmarks![5] as unknown as Record<string, unknown>).x = "oops";
+    const missingField = { ...makeAnalysis() } as Record<string, unknown>;
+    delete missingField.setup;
+    const r = parseBackup(JSON.stringify({ ...valid(), analyses: [good, badFrames, missingField] }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("invalid-records");
+      expect(r.error.message).toMatch(/2 items/);
+      expect(r.error.details[0]).toContain("Analysis #2");
+      expect(r.error.details[0]).toContain("Broken one");
+      expect(r.error.details[0]).toContain("frames[1].landmarks[5].x");
+      expect(r.error.details[1]).toContain("Analysis #3");
+      expect(r.error.details[1]).toContain("setup");
+    }
+  });
+
+  it("rejects remote thumbnails (privacy) and invalid settings", () => {
+    const r1 = parseBackup(JSON.stringify({ ...valid(), analyses: [makeAnalysis({ thumbnail: "https://tracker.example/x.png" })] }));
+    expect(r1.ok).toBe(false);
+    const r2 = parseBackup(JSON.stringify({ ...valid(), settings: { ...DEFAULT_SETTINGS, units: "furlongs" } }));
+    expect(r2.ok).toBe(false);
+    if (!r2.ok) expect(r2.error.details[0]).toContain("Settings");
+  });
+
+  it("rejects duplicate ids", () => {
+    const a = makeAnalysis();
+    const r = parseBackup(JSON.stringify({ ...valid(), analyses: [a, { ...a }] }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("duplicate-ids");
+  });
+
+  it("accepts a backup without settings", () => {
+    const r = parseBackup(JSON.stringify({ ...valid(), settings: null }));
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.backup.settings).toBeNull();
+  });
+});
+
+describe("validateFrames", () => {
+  it("accepts frames with and without a detected person", () => {
+    expect(validateFrames(makeFrames(5, 2))).toBeNull();
+  });
+  it("rejects wrong landmark counts and non-numbers", () => {
+    const f = makeFrames(1);
+    f[0]!.landmarks!.pop();
+    expect(validateFrames(f)).toMatch(/33 points/);
+    expect(validateFrames([{ frameIndex: 0, timeMs: "x", landmarks: null }])).toMatch(/timeMs/);
+    expect(validateFrames("nope")).toMatch(/list/);
+  });
+  it("is fast enough for long clips (2,000 frames)", () => {
+    const frames = makeFrames(2000);
+    const t0 = performance.now();
+    expect(validateFrames(frames)).toBeNull();
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+});
+
+describe("conflicts", () => {
+  async function setupConflict() {
+    const original = makeAnalysis({ title: "On this device", updatedAt: "2026-09-01T00:00:00.000Z" });
+    await db.analyses.put(original);
+    const incoming = { ...original, title: "From backup", updatedAt: "2026-09-05T00:00:00.000Z" };
+    const fresh = makeAnalysis();
+    const backup: Backup = { ...(await createBackup()), analyses: [incoming, fresh] };
+    const plan = await planImport(parsedOrThrow(serializeBackup(backup)));
+    return { original, incoming, fresh, plan };
+  }
+
+  it("detects a conflict and which copy is newer", async () => {
+    const { plan } = await setupConflict();
+    expect(plan.newRecords).toHaveLength(1);
+    expect(plan.conflicting).toHaveLength(1);
+    expect(plan.conflicting[0]!.incomingIsNewer).toBe(true);
+    expect(plan.conflicting[0]!.existing.title).toBe("On this device");
+  });
+
+  it("skip keeps this device's version", async () => {
+    const { original, plan } = await setupConflict();
+    const r = await applyImport(plan, { conflict: "skip" });
+    expect(r).toMatchObject({ added: 1, skipped: 1, replaced: 0 });
+    expect((await db.analyses.get(original.id))!.title).toBe("On this device");
+    expect(await db.analyses.count()).toBe(2);
+  });
+
+  it("replace overwrites, preserves the backup's updatedAt, and returns a pre-import snapshot", async () => {
+    const { original, plan } = await setupConflict();
+    const r = await applyImport(plan, { conflict: "replace" });
+    expect(r).toMatchObject({ added: 1, replaced: 1 });
+    const stored = await db.analyses.get(original.id);
+    expect(stored!.title).toBe("From backup");
+    expect(stored!.updatedAt).toBe("2026-09-05T00:00:00.000Z");
+    expect(r.preImportBackup).not.toBeNull();
+    expect(r.preImportBackup!.analyses).toHaveLength(1);
+    expect(r.preImportBackup!.analyses[0]!.title).toBe("On this device");
+  });
+
+  it("keep-both adds the backup's copy under a new id", async () => {
+    const { original, incoming, plan } = await setupConflict();
+    const r = await applyImport(plan, { conflict: "keep-both" });
+    expect(r).toMatchObject({ added: 1, keptBoth: 1 });
+    expect(await db.analyses.count()).toBe(3);
+    expect((await db.analyses.get(original.id))!.title).toBe("On this device");
+    const copies = (await db.analyses.toArray()).filter((a) => a.title === incoming.title + KEEP_BOTH_TITLE_SUFFIX);
+    expect(copies).toHaveLength(1);
+    expect(copies[0]!.id).not.toBe(original.id);
+  });
+
+  it("refuses to apply an outdated preview", async () => {
+    const { original, plan } = await setupConflict();
+    await saveAnalysis({ ...original, title: "Edited after preview" });
+    await expect(applyImport(plan, { conflict: "replace" })).rejects.toBeInstanceOf(StalePlanError);
+    expect((await db.analyses.get(original.id))!.title).toBe("Edited after preview");
+  });
+});
+
+describe("settings import", () => {
+  it("keeps this device's lastBackupAt and heavy-model consent", () => {
+    const current = { ...DEFAULT_SETTINGS, lastBackupAt: "2026-10-01T00:00:00.000Z" };
+    const imported = { ...DEFAULT_SETTINGS, poseModel: "heavy" as const, heavyModelConsent: true, lastBackupAt: null, units: "kmh" as const };
+    const merged = mergeImportedSettings(current, imported);
+    expect(merged.lastBackupAt).toBe("2026-10-01T00:00:00.000Z");
+    expect(merged.heavyModelConsent).toBe(false);
+    expect(merged.poseModel).toBe("full");
+    expect(merged.units).toBe("kmh");
+  });
+
+  it("does not restore settings unless asked", async () => {
+    const backup: Backup = { ...(await createBackup()), settings: { ...DEFAULT_SETTINGS, units: "kmh" } };
+    const r = await applyImport(await planImport(backup), { conflict: "skip" });
+    expect(r.settingsRestored).toBe(false);
+    expect((await getSettings()).units).toBe("mph");
+  });
+});
+
+describe("deepEqual", () => {
+  it("ignores key order and undefined-valued keys", () => {
+    expect(deepEqual({ a: 1, b: [1, { c: 2 }] }, { b: [1, { c: 2 }], a: 1 })).toBe(true);
+    expect(deepEqual({ a: 1, x: undefined }, { a: 1 })).toBe(true);
+    expect(deepEqual({ a: 1 }, { a: 2 })).toBe(false);
+    expect(deepEqual([1, 2], [1, 2, 3])).toBe(false);
+    expect(deepEqual(null, {})).toBe(false);
+  });
+});

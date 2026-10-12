@@ -1,0 +1,76 @@
+/** Test-only helpers for building realistic records. Not used by the app itself. */
+import type { Landmark, PoseFrame } from "../../core/pose/types";
+import { db } from "../db";
+import type { VideoAnalysisRecord } from "../types";
+
+export function makeFrames(count: number, withPersonEvery = 1): PoseFrame[] {
+  return Array.from({ length: count }, (_, i) => ({
+    frameIndex: i,
+    timeMs: (i * 1000) / 60,
+    landmarks:
+      i % withPersonEvery === 0
+        ? Array.from({ length: 33 }, (_, j): Landmark => ({ x: 0.3 + j / 100, y: 0.2 + i / 1000, z: -0.1, visibility: 0.9, presence: 0.95 }))
+        : null,
+  }));
+}
+
+let counter = 0;
+
+export function makeAnalysis(overrides: Partial<VideoAnalysisRecord> = {}): VideoAnalysisRecord {
+  counter++;
+  return {
+    id: `analysis-${counter}`,
+    createdAt: new Date(Date.UTC(2026, 8, counter)).toISOString(),
+    updatedAt: new Date(Date.UTC(2026, 8, counter, 12)).toISOString(),
+    title: `Throw ${counter}`,
+    setup: { style: "backhand", handedness: "right", view: "side", targetDirection: "image-right" },
+    video: {
+      fileName: `throw-${counter}.mp4`,
+      fileSizeBytes: 12_345_678,
+      mimeType: "video/mp4",
+      durationMs: 3000,
+      width: 1920,
+      height: 1080,
+      estimatedFps: 60,
+      fingerprint: `fp-${counter}`,
+    },
+    fps: 60,
+    frames: makeFrames(4),
+    modelUsed: "full",
+    events: [
+      {
+        type: "plant-foot-contact",
+        status: "manual",
+        frame: 2,
+        timeMs: 33.3,
+        uncertaintyMs: 8.3,
+        confidence: "high",
+        note: "Marked by user",
+        detectorVersion: "manual",
+      },
+    ],
+    measurements: [
+      {
+        id: "elbow-angle-at-release",
+        label: "Elbow angle at release",
+        value: 150,
+        unit: "deg",
+        kind: "measured-2d",
+        quality: "moderate",
+        qualityReasons: ["test"],
+        methodId: "joint-angle-2d",
+        view: "side",
+        frameRange: [2, 2],
+      },
+    ],
+    notes: "",
+    thumbnail: "data:image/jpeg;base64,AAAA",
+    isSample: false,
+    ...overrides,
+  };
+}
+
+export async function resetDb(): Promise<void> {
+  await db.analyses.clear();
+  await db.settings.clear();
+}
