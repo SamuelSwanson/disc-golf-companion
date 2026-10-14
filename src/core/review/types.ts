@@ -9,14 +9,19 @@ import type { PoseFrame, ThrowSetup } from "../pose/types";
 
 /**
  * Phases shown in the phase strip, in throw order. Owner's model: the reach-back starts, the plant
- * foot lands and initiates the throw, FULL reach-back comes just after plant, then the pull through
- * (power pocket), release and follow-through. The strip re-sorts by actual frame when known.
+ * foot lands and initiates the throw, then the HIPS FIRE and FULL reach-back come at about the same
+ * moment just after plant, then the pull through (power pocket), release and follow-through.
+ *
+ * Hips fire and full reach-back are often only a frame or two apart and either can come first, so
+ * this list is only the default order: the phase strip, the Moments tab and the guided review all
+ * re-sort by each throw's actual frames when they are known (sortByKnownFrame / reviewStops).
  */
-export const THROW_PHASES = ["plant", "reach-back", "power-pocket", "release", "follow-through"] as const;
+export const THROW_PHASES = ["plant", "hips-fire", "reach-back", "power-pocket", "release", "follow-through"] as const;
 export type ThrowPhase = (typeof THROW_PHASES)[number];
 
 export const THROW_PHASE_LABELS: Record<ThrowPhase, string> = {
   plant: "Plant",
+  "hips-fire": "Hips fire",
   "reach-back": "Full reach-back",
   "power-pocket": "Power pocket",
   release: "Release",
@@ -25,14 +30,16 @@ export const THROW_PHASE_LABELS: Record<ThrowPhase, string> = {
 
 /**
  * The ONE place that says which event the user edits for each moment ("Set to current frame",
- * "Reset to automatic", "Clear"). Power pocket falls back to elbow-extension for display when
- * arm-acceleration is missing, but edits always go to arm-acceleration. Follow-through uses the
- * marked follow-through event when there is one, else an approximation shortly after release.
+ * "Reset to automatic", "Clear"). Power pocket is the "power-pocket" event; for display it falls
+ * back to arm acceleration, then elbow extension, when it is missing (pickPowerPocketEvent), but
+ * edits always go to "power-pocket". Hips fire is the "pelvis-rotation-start" event. Follow-through
+ * uses the marked follow-through event when there is one, else an approximation shortly after release.
  */
 export const MOMENT_EVENT: Record<ThrowPhase, ThrowEventType> = {
   plant: "plant-foot-contact",
+  "hips-fire": "pelvis-rotation-start",
   "reach-back": "max-reach-back",
-  "power-pocket": "arm-acceleration",
+  "power-pocket": "power-pocket",
   release: "release",
   "follow-through": "follow-through",
 };

@@ -7,11 +7,14 @@ import { detectPlantFoot } from "./plantFoot";
 import { detectArmAcceleration, detectElbowExtension } from "./armEvents";
 import { detectRotationEvents } from "./rotationEvents";
 import { detectMaxReachBack } from "./reachBack";
+import { detectPowerPocket } from "./powerPocket";
+import { effectiveCaptureFps, toRealTimeFrames } from "../timing";
 
 export type { DetectOptions } from "./context";
 export { suggestReleaseWindow, type ReleaseWindowHint } from "./release";
 export { PLANT_PARAMS } from "./plantFoot";
 export { REACH_BACK_PARAMS, reachBackWindow } from "./reachBack";
+export { POWER_POCKET_PARAMS, pickPowerPocketEvent } from "./powerPocket";
 
 const NOT_IMPLEMENTED_VERSION = "none-v1";
 
@@ -39,6 +42,15 @@ export function detectEvents(frames: PoseFrame[], setup: ThrowSetup, fps: number
   return detectEventsWithOptions(frames, setup, fps, {});
 }
 
+/**
+ * Detection on stored pose frames whose timeMs is FILE (playback) time, for a clip that may be slow
+ * motion: frames are put on the real-world clock and the capture ("filmed at") fps is used, so
+ * every time, uncertainty and confidence is in real time. Used by the app and the benchmark.
+ */
+export function detectEventsRealTime(frames: PoseFrame[], setup: ThrowSetup, playbackFps: number, captureFps: number | null | undefined, opts: DetectOptions): DetectedEvent[] {
+  return detectEventsWithOptions(toRealTimeFrames(frames, playbackFps, captureFps), setup, effectiveCaptureFps(playbackFps, captureFps), opts);
+}
+
 /** Same as detectEvents, with the video aspect ratio and any manually marked anchor events. */
 export function detectEventsWithOptions(frames: PoseFrame[], setup: ThrowSetup, fps: number, opts: DetectOptions): DetectedEvent[] {
   const result = new Map<ThrowEventType, DetectedEvent>();
@@ -63,13 +75,17 @@ export function detectEventsWithOptions(frames: PoseFrame[], setup: ThrowSetup, 
 
   const armAccel = detectArmAcceleration(ctx, anchor);
   result.set("arm-acceleration", armAccel);
-  result.set("elbow-extension", detectElbowExtension(ctx, anchor));
+  const elbowExt = detectElbowExtension(ctx, anchor);
+  result.set("elbow-extension", elbowExt);
   // Full reach-back: searched around the plant anchor, ending at the arm acceleration in use
   // (a hand-marked one wins) or a hand-marked release. A hand-marked full reach-back itself is
   // kept by the caller (user-owned events are never overwritten); the estimate returned here is
   // what "Reset to automatic" goes back to.
   const manualArm = ctx.manualEvents.find((e) => e.type === "arm-acceleration" && e.status === "manual" && e.frame !== null);
-  result.set("max-reach-back", detectMaxReachBack(ctx, anchor, manualArm ?? armAccel));
+  const reachBack = detectMaxReachBack(ctx, anchor, manualArm ?? armAccel);
+  result.set("max-reach-back", reachBack);
+  // Power pocket: after full reach-back, before elbow extension (hand-marked ones win inside).
+  result.set("power-pocket", detectPowerPocket(ctx, anchor, reachBack, elbowExt));
   for (const e of detectRotationEvents(ctx, anchor)) result.set(e.type, e);
 
   return THROW_EVENT_TYPES.map((t) => result.get(t) ?? notDetected(t, safeFps, "Not detected.", NOT_IMPLEMENTED_VERSION));

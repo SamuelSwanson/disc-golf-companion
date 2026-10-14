@@ -5,7 +5,8 @@ import { MEASUREMENT_CATALOG, type MeasurementId } from "../measurements/catalog
 import type { Measurement, Quality } from "../measurements/types";
 import { setupLandmarks } from "../pose/sides";
 import type { CameraView, ThrowSetup } from "../pose/types";
-import { annotationsAtFrame, buildReviewMoments, footAngleWords } from "./build";
+import { annotationsAtFrame, buildReviewMoments, footAngleWords, REACH_BACK_SPLIT_SECOND_MS, reachBackHoldWords } from "./build";
+import { IDEAL_RANGES } from "../measurements/idealRanges";
 import type { ReviewInput } from "./types";
 
 const VERDICT = /\b(good|bad|perfect|correct form)\b/i;
@@ -44,7 +45,9 @@ describe("plant card: foot angle", () => {
   it("states the angle in plain words and draws heel → toe plus a dashed perpendicular guide (rear view)", () => {
     const moments = buildReviewMoments(input("rear", [m("plant-foot-angle-at-plant", 85, "rear", [40, 52])]));
     const plant = moments.find((x) => x.phase === "plant")!;
-    expect(plant.details).toContain("Plant foot about 85° to the target line — roughly perpendicular (as seen by the camera). Medium confidence.");
+    expect(plant.details).toContain(
+      "Plant foot about 85° to the target line — roughly perpendicular (as seen by the camera). App target 80° to 115° — within the app's target range. Medium confidence.",
+    );
     expect(plant.flag).toBe("nothing-flagged");
     expect(plant.annotations).toContainEqual({ kind: "segment", from: lm.plant.heel, to: lm.plant.toe, label: "85°", tone: "nothing-flagged" });
     expect(plant.annotations.find((a) => a.kind === "guide-line")).toMatchObject({ through: lm.plant.heel, angleDeg: 0 });
@@ -67,9 +70,66 @@ describe("plant card: foot angle", () => {
   });
 
   it("plain words for the angle ranges", () => {
-    expect(footAngleWords(105)).toMatch(/closed/);
+    // From the plant-foot-angle range: target 80–115°, watch 70–130°.
+    expect(footAngleWords(105)).toBe("toe turned slightly away from the target (slightly closed)");
     expect(footAngleWords(90)).toBe("roughly perpendicular");
-    expect(footAngleWords(60)).toMatch(/open/);
+    expect(footAngleWords(80)).toBe("roughly perpendicular");
+    expect(footAngleWords(75)).toBe("toe turned a little toward the target (slightly open)");
+    expect(footAngleWords(60)).toBe("toe turned toward the target (open)");
+    expect(footAngleWords(120)).toBe("toe turned away from the target (closed)");
+    expect(footAngleWords(140)).toBe("toe turned well away from the target (very closed)");
+  });
+
+  it("the split-second hold limit comes from the ideal-positions table", () => {
+    expect(REACH_BACK_SPLIT_SECOND_MS).toBe(IDEAL_RANGES["reach-back-hold"].target.max);
+  });
+
+  it("hold words follow the same bands as the target sentence", () => {
+    const r = IDEAL_RANGES["reach-back-hold"];
+    expect(reachBackHoldWords(r.target.max!)).toBe(" — a split second");
+    expect(reachBackHoldWords(r.target.max! + 1)).toBe(" — a touch long");
+    expect(reachBackHoldWords(r.watch.max!)).toBe(" — a touch long");
+    expect(reachBackHoldWords(r.watch.max! + 1)).toBe(" — held too long");
+  });
+});
+
+describe("window (multi-frame) values on the cards", () => {
+  it("power pocket: shares as % of the late pull, with the target and band", () => {
+    const inp = input("side", [m("shoulder-arm-angle-pull-in-range", 0.82, "side", [50, 70]), m("elbow-ahead-share-pull", 0.4, "side", [50, 70])]);
+    const withPocket: ReviewInput = {
+      ...inp,
+      events: inp.events.map((e) => (e.type === "power-pocket" ? { ...e, status: "manual", frame: 62, timeMs: (62 * 1000) / 120, confidence: "high" } : e)),
+    };
+    const card = buildReviewMoments(withPocket).find((x) => x.phase === "power-pocket")!;
+    expect(card.measurementIds).toEqual(expect.arrayContaining(["shoulder-arm-angle-pull-in-range", "elbow-ahead-share-pull"]));
+    expect(card.details).toContain(
+      "Upper arm at or past 90° to the chest line for 82% of the late pull (as seen by the camera). App target 80% or more — within the app's target range. Medium confidence.",
+    );
+    expect(card.details).toContain(
+      "Throwing elbow ahead of your chest (toward the target) for 40% of the late pull. App target 80% or more — outside the app's watch range. Medium confidence.",
+    );
+  });
+
+  it("plant: the brace window values, with provisional targets in % of height", () => {
+    const card = buildReviewMoments(input("side", [m("plant-foot-slide-early", 0.04, "side", [41, 58]), m("plant-knee-give-early", -20, "side", [41, 58])])).find(
+      (x) => x.phase === "plant",
+    )!;
+    expect(card.details).toContain(
+      "Plant foot moved about 4% of your height in the first 150 ms after landing. App target 3% or less of your height (provisional) — just outside the target range (worth a look). Medium confidence.",
+    );
+    expect(card.details).toContain(
+      "Plant knee bent about 20° more in the first 150 ms after landing. App target -10° or more (provisional) — outside the app's watch range. Medium confidence.",
+    );
+  });
+
+  it("follow-through: shows the finish sway when measured, and stays 'nothing flagged' when it isn't", () => {
+    const measured = buildReviewMoments(input("side", [m("follow-through-sway", 0.03, "side", [100, 148])])).find((x) => x.phase === "follow-through")!;
+    expect(measured.details).toContain(
+      "While holding the finish your head swayed about 3% of your height. App target 5% or less of your height (provisional) — within the app's target range. Medium confidence.",
+    );
+    const none = buildReviewMoments(input("side", [])).find((x) => x.phase === "follow-through")!;
+    expect(none.flag).toBe("nothing-flagged");
+    expect(none.details.join(" ")).toMatch(/couldn't measure your finish/);
   });
 });
 
@@ -79,7 +139,7 @@ describe("full reach-back card: hold time span", () => {
   it("shows the hold time and span, and highlights the arm only within the span", () => {
     const moments = buildReviewMoments(input("side", rb(92, [42, 52])));
     const card = moments.find((x) => x.phase === "reach-back")!;
-    expect(card.details).toContain("Full reach-back held for about 92 ms — a split second (frames 42–52).");
+    expect(card.details).toContain("Full reach-back held for about 92 ms — a touch long (frames 42–52). App target 80 ms or less — just outside the target range (worth a look).");
     expect(card.measurementIds).toContain("reach-back-hold-time");
     const hl = card.annotations.find((a) => a.kind === "highlight")!;
     expect(hl).toMatchObject({ frames: [42, 52] });
@@ -96,7 +156,7 @@ describe("full reach-back card: hold time span", () => {
     const card = buildReviewMoments(input("side", rb(180, [40, 61]))).find((x) => x.phase === "reach-back")!;
     expect(card.flag).toBe("worth-a-look");
     expect(card.observationIds).toContain("reach-back-drag");
-    expect(card.details).toContain("Full reach-back held for about 180 ms (frames 40–61).");
+    expect(card.details).toContain("Full reach-back held for about 180 ms — held too long (frames 40–61). App target 80 ms or less — outside the app's watch range.");
     expect(card.drillIds).toEqual(["spring-back-rhythm"]);
     expect(card.annotations.some((a) => a.kind === "marker" && a.text === "Held back")).toBe(true);
   });

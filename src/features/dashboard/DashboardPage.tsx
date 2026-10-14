@@ -5,6 +5,7 @@ import { getSettings } from "../../data/repositories/settings";
 import { daysSince, isBackupDue } from "../../data/storage";
 import type { VideoAnalysisRecord } from "../../data/types";
 import { Badge, Card, Notice } from "../../ui/components";
+import { RecentLiveSessions } from "../live-coach/components/LiveHistory";
 import s from "./DashboardPage.module.css";
 
 const RECENT_LIMIT = 6;
@@ -176,6 +177,8 @@ export default function DashboardPage() {
           </>
         )}
       </section>
+
+      <RecentLiveSessions />
 
       <FilmingTips />
 

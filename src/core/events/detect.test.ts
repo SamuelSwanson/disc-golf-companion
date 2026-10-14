@@ -200,6 +200,32 @@ describe("rotation estimates", () => {
     }
   });
 
+  it("side view, backhand: hips fire is a LOW-confidence estimate from the hip line narrowing, when the hips start clearly closed", () => {
+    for (const handedness of ["right", "left"] as const) {
+      const { clip, get } = run({ view: "side", sideHipTurn: true, handedness });
+      const ps = get("pelvis-rotation-start"), pp = get("pelvis-rotation-peak");
+      for (const e of [ps, pp]) {
+        expect(e.status).toBe("estimated");
+        expect(e.confidence).toBe("low");
+        expect(e.detectorVersion).toBe("rotation-width-side-v1");
+        expect(e.note).toMatch(/rough hint/);
+      }
+      expect(ps.frame as number).toBeLessThan(pp.frame as number);
+      // fastest narrowing of the drawn hip width
+      const w = clip.truth.hipWidth;
+      let best = 1;
+      for (let i = 1; i < w.length - 1; i++) if ((w[best - 1] as number) - (w[best + 1] as number) < (w[i - 1] as number) - (w[i + 1] as number)) best = i;
+      expect(Math.abs((pp.frame as number) - best)).toBeLessThanOrEqual(2);
+      expect(get("torso-rotation-start").status).toBe("not-detected");
+    }
+  });
+
+  it("side view: not estimated for forehands", () => {
+    const { get } = run({ view: "side", sideHipTurn: true, style: "forehand" });
+    expect(get("pelvis-rotation-start").status).toBe("not-detected");
+    expect(get("pelvis-rotation-start").note).toMatch(/only estimated for backhands/);
+  });
+
   it("are estimated in rear view, pelvis before torso, peak near the true fastest hip-width change", () => {
     const { clip, get } = run({ view: "rear" });
     const ps = get("pelvis-rotation-start"), pp = get("pelvis-rotation-peak"), ts = get("torso-rotation-start");

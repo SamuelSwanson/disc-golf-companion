@@ -1,0 +1,18 @@
+.page { width: 100%; max-width: 1100px; display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.page h1 { margin: 0; }
+.intro { color: var(--text-muted); max-width: 75ch; margin: 0; }
+.stack { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.hint { font-size: 0.85rem; color: var(--text-muted); margin: 0; }
+.tableWrap { overflow-x: auto; max-width: 100%; }
+.table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.table th, .table td { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; white-space: nowrap; }
+.table th { font-weight: 600; color: var(--text-muted); }
+.table td.num, .table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.allRow td { font-weight: 600; }
+.missed { color: var(--q-low); }
+.big { color: var(--q-moderate); }
+.ok { color: var(--q-high); }
+.fileInput { font: inherit; max-width: 100%; }
+.segmented { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); }
+.count { font-weight: 600; margin: 0; }

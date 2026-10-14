@@ -60,6 +60,20 @@ export interface SyntheticOptions {
    * which truth.elbowDeg then reports from the drawn points) without moving the hand.
    */
   elbowLagDeg?: (frameIdx: number, tS: number) => number;
+  /**
+   * Opt-in, more throw-like pull for the power-pocket tests (default false keeps the original
+   * windmill arm). After full reach-back the throwing hand scoops down and forward and passes
+   * closest to the chest (shoulder midpoint) at truth.powerPocketFrame with the ELBOW AHEAD of the
+   * hand (toward the target) and the elbow bent; the elbow then extends to release. Positions are
+   * piecewise-linear between key poses, chosen so the closest-to-chest point is the pocket key pose.
+   */
+  pocketArm?: boolean;
+  /**
+   * Side view only, opt-in: the hip line looks wide before plant (hips closed, hip line along the
+   * target line) and narrows as the hips open (fastest change at plant + 0.03 s), like a side-on
+   * backhand. Default false keeps the near edge-on 0.03 width.
+   */
+  sideHipTurn?: boolean;
   /** Gaussian position noise SD in square units. */
   noiseSd?: number;
   seed?: number;
@@ -88,6 +102,8 @@ export interface SyntheticTruth {
   armSide: "left" | "right";
   /** Per frame: throwing wrist distance behind the hip midpoint (square units, + = behind). */
   wristBehind: number[];
+  /** Frame of the power-pocket key pose (pocketArm only), else null. */
+  powerPocketFrame: number | null;
   /** Plant heel → toe length (square units) when plantFootAngleDeg was given, else null. */
   footLength: number | null;
   /** Per frame plant-foot angle drawn (deg), when plantFootAngleDeg was given. */
@@ -165,6 +181,40 @@ function angleAt(a: P, b: P, c: P): number {
   return (Math.acos(Math.min(1, Math.max(-1, cos))) * 180) / Math.PI;
 }
 
+/** pocketArm: the power pocket comes this fraction of the way from leaving full reach-back to release. */
+export const POCKET_FRACTION = 0.6;
+/** pocketArm: wrist and elbow at the power pocket, relative to the chest (square units, X toward the target, Y down). */
+export const POCKET_KEY = { wrist: { X: 0, Y: 0.07 }, elbow: { X: 0.1, Y: 0.1 } } as const;
+
+/** The original windmill arm's wrist and elbow relative to the chest at time t (pocketArm start pose). */
+function windmillArm(t: number, o: { peakT: number; hold: number; P: number; R: number; Lu: number; Lf: number; shW: number }): { w: P; e: P } {
+  const theta = 90 + 80 * sig((t - (o.R - 0.03)) / 0.025);
+  const fromPeak = t < o.peakT ? t - o.peakT : t > o.peakT + o.hold ? t - o.peakT - o.hold : 0;
+  const back = 160 + 20 * Math.exp(-((fromPeak / 0.035) ** 2));
+  const psi = back * (sig((t - (o.P - 0.25)) / 0.06) - sig((t - o.R) / 0.03));
+  const d = Math.sqrt(o.Lu * o.Lu + o.Lf * o.Lf - 2 * o.Lu * o.Lf * Math.cos(rad(theta)));
+  const beta = Math.acos(Math.min(1, (o.Lu * o.Lu + d * d - o.Lf * o.Lf) / (2 * o.Lu * d)));
+  const sx = o.shW / 2;
+  return {
+    w: { X: sx + d * Math.cos(rad(psi)), Y: d * Math.sin(rad(psi)) },
+    e: { X: sx + o.Lu * Math.cos(rad(psi) + beta), Y: o.Lu * Math.sin(rad(psi) + beta) },
+  };
+}
+
+/** Piecewise-linear interpolation between key poses (held after the last one). */
+function interpKeys(keys: Array<{ t: number; w: P; e: P }>, t: number): { w: P; e: P } {
+  const last = keys[keys.length - 1]!;
+  for (let k = 0; k < keys.length - 1; k++) {
+    const a = keys[k]!, b = keys[k + 1]!;
+    if (t <= b.t) {
+      const u = b.t > a.t ? Math.max(0, (t - a.t) / (b.t - a.t)) : 1;
+      const lerp = (p: P, q: P): P => ({ X: p.X + (q.X - p.X) * u, Y: p.Y + (q.Y - p.Y) * u });
+      return { w: lerp(a.w, b.w), e: lerp(a.e, b.e) };
+    }
+  }
+  return { w: last.w, e: last.e };
+}
+
 export const SYNTH_DEFAULTS = { plantS: 0.9, releaseS: 1.05, durationS: 1.5 } as const;
 
 /** Full reach-back (wrist furthest behind the hips) comes this long after plant (s). */
@@ -199,10 +249,15 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     reachBackFrame: 0,
     elbowDeg: [], plantKneeDeg: [], torsoLeanDeg: [], hipWidth: [], shoulderWidth: [], shoulderArmDeg: [], armTorsoDeg: [],
     plantSide: sides.plant, armSide: sides.arm,
-    wristBehind: [], footLength: null, plantFootDeg: [],
+    wristBehind: [], footLength: null, plantFootDeg: [], powerPocketFrame: null,
   };
   const hold = Math.max(0, opts.reachBackHoldS ?? 0);
   const peakT = P + REACH_PEAK_AFTER_PLANT_S;
+  // pocketArm key times: leave full reach-back at pullT, mid-scoop, power pocket, release.
+  const pullT = peakT + hold;
+  const pocketT = pullT + POCKET_FRACTION * (R - pullT);
+  const midT = pullT + 0.5 * (pocketT - pullT);
+  if (opts.pocketArm) truth.powerPocketFrame = Math.round(pocketT * fps);
 
   let bestBehind = -Infinity;
   for (let i = 0; i < n; i++) {
@@ -229,7 +284,8 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
       hipW = 0.16 * Math.sin(rad(90 * sig((t - (P + 0.03)) / 0.04)));
       shW = 0.2 * Math.sin(rad(90 * sig((t - (P + 0.08)) / 0.04)));
     } else {
-      hipW = 0.03; shW = opts.sideShoulderWidth ?? 0.03;
+      hipW = opts.sideHipTurn && view === "side" ? 0.03 + 0.12 * (1 - sig((t - (P + 0.03)) / 0.04)) : 0.03;
+      shW = opts.sideShoulderWidth ?? 0.03;
     }
     truth.hipWidth.push(hipW);
     truth.shoulderWidth.push(shW);
@@ -264,14 +320,30 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     const back = 160 + 20 * Math.exp(-((fromPeak / 0.035) ** 2));
     const psi = back * (sig((t - (P - 0.25)) / 0.06) - sig((t - R) / 0.03));
     const d = Math.sqrt(Lu * Lu + Lf * Lf - 2 * Lu * Lf * Math.cos(rad(theta)));
-    const wrist = { X: armShoulder.X + d * Math.cos(rad(psi)) * fwd, Y: armShoulder.Y + d * Math.sin(rad(psi)) };
+    let wrist = { X: armShoulder.X + d * Math.cos(rad(psi)) * fwd, Y: armShoulder.Y + d * Math.sin(rad(psi)) };
+    const beta = Math.acos(Math.min(1, (Lu * Lu + d * d - Lf * Lf) / (2 * Lu * d)));
+    const lag = opts.elbowLagDeg?.(i, t) ?? 0;
+    let elbow = { X: armShoulder.X + Lu * Math.cos(rad(psi + lag) + beta) * fwd, Y: armShoulder.Y + Lu * Math.sin(rad(psi + lag) + beta) };
+    if (opts.pocketArm && t > pullT) {
+      // Key poses relative to the chest (shoulder midpoint), X toward the target, Y down.
+      const start = windmillArm(pullT, { peakT, hold, P, R, Lu, Lf, shW });
+      const rel = interpKeys(
+        [
+          { t: pullT, w: start.w, e: start.e },
+          { t: midT, w: { X: -0.1, Y: 0.12 }, e: { X: 0.0, Y: 0.12 } },
+          { t: pocketT, w: POCKET_KEY.wrist, e: POCKET_KEY.elbow },
+          { t: R, w: { X: 0.29, Y: 0.1 }, e: { X: 0.15, Y: 0.08 } },
+        ],
+        t,
+      );
+      wrist = { X: shMid.X + rel.w.X * fwd, Y: shMid.Y + rel.w.Y };
+      elbow = { X: shMid.X + rel.e.X * fwd, Y: shMid.Y + rel.e.Y };
+      truth.elbowDeg[i] = angleAt(armShoulder, elbow, wrist);
+    }
+    if (lag) truth.elbowDeg[i] = angleAt(armShoulder, elbow, wrist); // the lagged elbow changes the elbow angle too
     const behind = -(wrist.X - pelvisX) * fwd;
     truth.wristBehind.push(behind);
     if (behind > bestBehind) { bestBehind = behind; truth.reachBackFrame = i; }
-    const beta = Math.acos(Math.min(1, (Lu * Lu + d * d - Lf * Lf) / (2 * Lu * d)));
-    const lag = opts.elbowLagDeg?.(i, t) ?? 0;
-    const elbow = { X: armShoulder.X + Lu * Math.cos(rad(psi + lag) + beta) * fwd, Y: armShoulder.Y + Lu * Math.sin(rad(psi + lag) + beta) };
-    if (lag) truth.elbowDeg[i] = angleAt(armShoulder, elbow, wrist); // the lagged elbow changes the elbow angle too
     const fa = { X: (wrist.X - elbow.X) / Lf, Y: (wrist.Y - elbow.Y) / Lf };
 
     // Off arm: hangs and swings a little after plant

@@ -19,6 +19,11 @@
   --q-moderate: #b45309;
   --q-low: #b91c1c;
   --q-insufficient: #6b7280;
+
+  /* Ideal-position bands (target / watch / outside watch) */
+  --band-target: #15803d;
+  --band-watch: #b45309;
+  --band-fault: #b91c1c;
   --info: #1d4ed8;
 
   /* Event-status colours */
@@ -50,6 +55,9 @@
     --q-moderate: #fbbf24;
     --q-low: #f87171;
     --q-insufficient: #9ca3af;
+    --band-target: #4ade80;
+    --band-watch: #fbbf24;
+    --band-fault: #f87171;
     --info: #60a5fa;
     --ev-auto: #60a5fa;
     --ev-manual: #c4b5fd;

@@ -7,7 +7,7 @@ import { DEFAULT_SETTINGS, type SettingsRecord, type VideoAnalysisRecord } from 
 import { Button, Card, Notice } from "../../ui/components";
 import { AnalysisWorkspace } from "./components/AnalysisWorkspace";
 import { FileDrop } from "./components/FileDrop";
-import { MetadataPanel, PrecisionBadge } from "./components/MetadataPanel";
+import { MetadataPanel } from "./components/MetadataPanel";
 import type { VideoElementInfo } from "./components/Player";
 import { PoseRunPanel } from "./components/PoseRunPanel";
 import { RecordingGuide } from "./components/RecordingGuide";
@@ -19,7 +19,9 @@ import s from "./components/va.module.css";
 import { useAnalysis } from "./hooks/useAnalysis";
 import { usePlayback } from "./hooks/usePlayback";
 import { usePoseRun } from "./hooks/usePoseRun";
-import { DEFAULT_SETUP } from "./lib/analysisState";
+import { DEFAULT_SETUP, timingFpsOf } from "./lib/analysisState";
+import { CaptureFpsControl } from "./components/CaptureFpsControl";
+import { FpsSummary } from "./components/FpsSummary";
 import { frameCountFor } from "./lib/frameMath";
 import { frameAt, poseFrameCount } from "./lib/poseFrames";
 import { newId, safeCreateObjectURL, safeRevokeObjectURL } from "./lib/browser";
@@ -154,6 +156,8 @@ export default function AnalyzePage() {
         setup: state.setup,
         video: meta.metadata,
         fps,
+        captureFps: timingFpsOf(state) ?? fps,
+        ...(state.reference ? { reference: state.reference } : {}),
         frames: state.frames,
         modelUsed: state.modelUsed,
         events: state.events,
@@ -188,6 +192,11 @@ export default function AnalyzePage() {
         poseWillReset={state.frames.length > 0}
         locked={running}
       />
+      {fps != null && (
+        <div style={{ marginTop: "var(--space-3)" }}>
+          <CaptureFpsControl playbackFps={fps} captureFps={state.captureFps} onChange={actions.setCaptureFps} disabled={running} />
+        </div>
+      )}
     </Card>
   ) : (
     <Card>
@@ -225,9 +234,7 @@ export default function AnalyzePage() {
     ? [
         <strong key="file">{file.name}</strong>,
         ...setupParts(state.setup),
-        <span key="fps">
-          {fps} fps <PrecisionBadge fps={fps} />
-        </span>,
+        <FpsSummary key="fps" playbackFps={fps} captureFps={state.captureFps} />,
         ...(poseDone
           ? [pose.status.state === "done" ? `Body found in ${Math.round(pose.status.detectionRate * 100)} % of frames` : "Movement analysed"]
           : []),

@@ -1,7 +1,7 @@
 /** Test-only helpers for building realistic records. Not used by the app itself. */
 import type { Landmark, PoseFrame } from "../../core/pose/types";
 import { db } from "../db";
-import type { VideoAnalysisRecord } from "../types";
+import type { LiveSessionRecord, VideoAnalysisRecord } from "../types";
 
 export function makeFrames(count: number, withPersonEvery = 1): PoseFrame[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -70,7 +70,30 @@ export function makeAnalysis(overrides: Partial<VideoAnalysisRecord> = {}): Vide
   };
 }
 
+let liveCounter = 0;
+
+export function makeLiveSession(overrides: Partial<LiveSessionRecord> = {}): LiveSessionRecord {
+  liveCounter++;
+  return {
+    id: `live-${liveCounter}`,
+    drillId: "pocket-elbow-up-reps",
+    startedAt: new Date(Date.UTC(2026, 9, liveCounter, 10)).toISOString(),
+    endedAt: new Date(Date.UTC(2026, 9, liveCounter, 10, 12)).toISOString(),
+    totalReps: 8,
+    views: [{ view: "side", reps: 8, target: 8 }],
+    checks: [{ id: "elbow-ahead", label: "Elbow ahead of chest line", judged: 8, passed: 6, close: 1, failed: 1, unknown: 0, passRate: 0.75 }],
+    mostCommonFault: { id: "elbow-ahead", label: "Elbow ahead of chest line", count: 1 },
+    suggestedDrillId: null,
+    freeReps: false,
+    tempo: "slow",
+    ...overrides,
+  };
+}
+
 export async function resetDb(): Promise<void> {
+  await db.liveSessions.clear();
   await db.analyses.clear();
   await db.settings.clear();
+  await db.trainingItems.clear();
+  await db.appState.clear();
 }

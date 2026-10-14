@@ -94,13 +94,32 @@ describe("PhaseStrip — adjust any moment", () => {
     expect(screen.getByRole("button", { name: "Reset Plant to automatic" })).toBeInTheDocument();
   });
 
-  it("power pocket edits arm acceleration", () => {
+  // Changed when the dedicated "power-pocket" event was added: it used to edit "arm-acceleration".
+  it("power pocket edits the power-pocket event", () => {
     render(<Harness initial={loadedState()} />);
     act(() => holder.setFrame!(clip.truth.plantFrame + 5));
     fireEvent.click(screen.getByRole("button", { name: "Adjust Power pocket" }));
-    expect(screen.getByText(/Edits “Upper-arm acceleration”/)).toBeInTheDocument();
+    expect(screen.queryByText(/Edits “Upper-arm acceleration”/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /^Set Power pocket to the current frame/ }));
-    expect(ev("arm-acceleration")).toMatchObject({ status: "manual", frame: clip.truth.plantFrame + 5 });
+    expect(ev("power-pocket")).toMatchObject({ status: "manual", frame: clip.truth.plantFrame + 5 });
+    expect(ev("arm-acceleration").status).not.toBe("manual");
+  });
+
+  it("hips fire has its own chip that marks, resets and clears the pelvis-rotation-start event", () => {
+    render(<Harness initial={loadedState()} />);
+    const nav = screen.getByRole("navigation", { name: "Throw phases" });
+    expect(within(nav).getByRole("button", { name: /^Hips fire:/ })).toBeInTheDocument();
+    const f = clip.truth.plantFrame + 1;
+    act(() => holder.setFrame!(f));
+    fireEvent.click(within(nav).getByRole("button", { name: "Adjust Hips fire" }));
+    fireEvent.click(screen.getByRole("button", { name: `Set Hips fire to the current frame (${f})` }));
+    expect(ev("pelvis-rotation-start")).toMatchObject({ status: "manual", frame: f });
+    expect(within(nav).getByRole("button", { name: /^Hips fire:/ })).toHaveTextContent("You marked");
+    // Hip timing is recomputed from the hand mark.
+    expect(holder.state!.measurements.find((m) => m.id === "interval-plant-to-pelvis-start")!.value).not.toBeNull();
+    fireEvent.click(within(nav).getByRole("button", { name: "Adjust Hips fire" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear Hips fire" }));
+    expect(ev("pelvis-rotation-start")).toMatchObject({ status: "not-detected", frame: null });
   });
 
   it("shows chips in the order they happened in the video", () => {
@@ -122,7 +141,7 @@ describe("PhaseStrip — adjust any moment", () => {
     });
     render(
       <PhaseStrip
-        moments={[m("plant", 50), m("reach-back", 40), m("power-pocket", null), m("release", 70), m("follow-through", 80)]}
+        moments={[m("plant", 50), m("hips-fire", 44), m("reach-back", 40), m("power-pocket", null), m("release", 70), m("follow-through", 80)]}
         events={completeEvents([])}
         frame={0}
         onSeek={vi.fn()}
@@ -131,7 +150,8 @@ describe("PhaseStrip — adjust any moment", () => {
     const labels = within(screen.getByRole("navigation", { name: "Throw phases" }))
       .getAllByRole("button")
       .map((b) => b.querySelector("span")!.textContent);
-    expect(labels).toEqual(["Full reach-back", "Plant", "Power pocket", "Release", "Follow-through"]);
+    // Actual frames win over the default order (here hips fire came before plant).
+    expect(labels).toEqual(["Full reach-back", "Hips fire", "Plant", "Power pocket", "Release", "Follow-through"]);
   });
 
   it("has no Adjust controls without editing", () => {

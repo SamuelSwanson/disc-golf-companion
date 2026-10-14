@@ -5,7 +5,8 @@
  */
 import type { Landmark } from "../core/pose/types";
 
-export type PoseModel = "full" | "heavy";
+/** "lite" is used only by the Live Coach (live camera), where speed matters more than precision. */
+export type PoseModel = "lite" | "full" | "heavy";
 export type PoseDelegate = "GPU" | "CPU";
 
 export interface PoseDetectorConfig {
@@ -40,6 +41,7 @@ const BASE = import.meta.env.BASE_URL;
 export const MEDIAPIPE_WASM_BASE = `${BASE}mediapipe-wasm`;
 
 export const MODEL_URLS: Record<PoseModel, string> = {
+  lite: `${BASE}models/pose_landmarker_lite.task`,
   full: `${BASE}models/pose_landmarker_full.task`,
   // Too big for Cloudflare Pages' 25 MiB file limit; downloaded from Google's CDN (UI asks consent).
   heavy:

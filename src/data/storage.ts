@@ -79,23 +79,31 @@ export function formatBytes(bytes: number): string {
 
 export interface DeleteAllResult {
   analysesDeleted: number;
+  /** Saved Live Coach sessions removed. */
+  liveSessionsDeleted: number;
   /** Entries removed from the browser's private file storage (OPFS), if any were there. */
   filesDeleted: number;
 }
 
 /**
- * Permanently deletes everything this app stored on this device: all analyses, settings
- * (back to defaults) and any saved video files. Cannot be undone, so the UI must confirm first.
+ * Permanently deletes everything this app stored on this device: all analyses, Live Coach
+ * sessions, settings (back to defaults) and any saved video files. Cannot be undone, so the UI must confirm first.
  *
  * Tables are cleared rather than deleting the whole database, because other parts of the app
  * keep the database open; clearing takes effect immediately without a page reload.
  */
 export async function deleteAllData(): Promise<DeleteAllResult> {
   let analysesDeleted = 0;
-  await db.transaction("rw", db.analyses, db.settings, async () => {
+  let liveSessionsDeleted = 0;
+  await db.transaction("rw", [db.analyses, db.settings, db.trainingItems, db.appState, db.liveSessions], async () => {
     analysesDeleted = await db.analyses.count();
+    liveSessionsDeleted = await db.liveSessions.count();
     await db.analyses.clear();
+    await db.liveSessions.clear();
     await db.settings.clear();
+    // Training mode's batch and the remembered datasets folder go too ("delete everything").
+    await db.trainingItems.clear();
+    await db.appState.clear();
   });
 
   let filesDeleted = 0;
@@ -115,7 +123,7 @@ export async function deleteAllData(): Promise<DeleteAllResult> {
       // File storage unavailable (e.g. a private window), so nothing was stored there.
     }
   }
-  return { analysesDeleted, filesDeleted };
+  return { analysesDeleted, liveSessionsDeleted, filesDeleted };
 }
 
 /** Records that a backup was just exported. Drives the "back up your data" reminder. */

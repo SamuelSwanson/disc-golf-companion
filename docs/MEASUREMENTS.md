@@ -1,7 +1,9 @@
 # How every number is calculated
 
-Status: **first version (v1), untuned**, last updated 2026-10-12.
+Status: **first version (v1), untuned**, last updated 2026-10-13 (window measurements §5, ideal positions §6).
 Code: `src/core/signal`, `src/core/events`, `src/core/measurements`, `src/core/stats`.
+Targets (what "on target" means, phase by phase): §6 and `src/core/measurements/idealRanges.ts`.
+Multi-frame (window) measurements: §5.
 
 Every measurement the app shows has a `methodId`. This page has one section per `methodId`. It
 says what the number means, how it's calculated, which body points (landmarks) it uses, which camera
@@ -65,6 +67,24 @@ a frame or time. `uncertaintyMs` is never smaller than half a frame interval.
 Confidence follows the frame-rate policy: **≥ 120 fps can be high, 60 fps at most moderate, 30 fps
 low.** Visibility and camera view can lower it further.
 
+### Real-world time: "filmed at" vs the file's frame rate (`src/core/timing`)
+A slow-motion phone clip is often **captured** at 120/240 fps but **saved to play back** at 30 fps. Every
+frame in the file is a real camera frame, but the file's clock runs captureFps ÷ playbackFps times
+slower than real life (8× for 240 → 30). The app keeps two numbers:
+- **playback fps** (`VideoAnalysisRecord.fps`): used to seek the video and to sample pose frames.
+  Stored `PoseFrame.timeMs` is file time.
+- **capture fps** (`captureFps`, "Filmed at"; absent = same as playback): one frame = 1 / captureFps of
+  real time.
+
+Before detection and measurement, pose frames are put on the real-world clock (`toRealTimeFrames`:
+timeMs ÷ slow-motion factor) and **every "fps" above and below means the capture fps**: smoothing
+width, speeds (BH/s), event times, `uncertaintyMs`, the fps confidence/quality policy, interval values
+and their uncertainty, and spans like the reach-back hold. Hand marks get real-world times and
+± half a *capture* frame. Frame numbers are unchanged. Changing "Filmed at" re-times everything
+without re-running the pose model. Database version 2 sets `captureFps = fps` on older analyses, so
+their numbers don't change. Limitation: one constant speed per clip is assumed; clips whose speed
+ramps (normal → slow → normal) are only right in the slow part.
+
 ---
 
 ## 2. Event detectors
@@ -75,7 +95,9 @@ low.** Visibility and camera view can lower it further.
 | Full reach-back | estimated at most (side view best; not from the rear) | `reach-back-max-v1` |
 | Upper-arm acceleration | estimated at most | `arm-accel-wrist-v1` |
 | Elbow extension | estimated at most | `elbow-ext-rate-v1` |
-| Pelvis rotation start / peak, torso rotation start | estimated, rear & front-oblique views only | `rotation-width-v1` |
+| Power pocket | estimated at most (side view best) | `power-pocket-chest-v1` |
+| Hips fire (pelvis rotation start) / peak pelvis rotation, torso rotation start | estimated, rear & front-oblique views | `rotation-width-v1` |
+| Hips fire / peak pelvis rotation from the **side** (backhand only) | estimated, always *low* confidence | `rotation-width-side-v1` |
 | Release | **never automatic**, always mark it by hand | `none-v1` |
 | Approach start, brace established, follow-through | not detected in v1, mark by hand | `none-v1` |
 
@@ -148,8 +170,45 @@ they change (absolute value).
 - Search window: 300 ms before plant to the wrist peak (or 600 ms before the wrist peak if there's no
   plant). Minimum rate is 0.3 BH/s.
 - **Limitations:** a 2D width can't tell clockwise from anticlockwise. It depends strongly on where
-  the camera is, and it is meaningless from the side (the hips overlap). From the side view these
-  events are *not detected*, with that reason given.
+  the camera is. From the side view this method isn't used: the torso is not estimated, and the
+  pelvis uses the separate low-confidence `rotation-width-side-v1` below.
+
+### `rotation-width-side-v1` — hips fire from the side (rough estimate; backhand only)
+"Hips fire" is the `pelvis-rotation-start` event. Owner's model: plant → hips fire ≈ full reach-back
+(about the same moment, just after plant) → power pocket → release → follow-through.
+- **Idea:** a side-on backhand thrower's hip line starts roughly **along the target line**, which runs
+  across the picture, so it looks **wide**; as the hips open toward the target it turns toward the
+  camera and looks **narrower**. So the start of the fastest **narrowing** of the hip line is used.
+- **Method:** hip-line width (left hip ↔ right hip, smoothed, aspect-corrected) ÷ body-height proxy.
+  Search window plant − 300 ms → throwing-wrist peak (needs a plant anchor). The hip line must look
+  at least **0.08 body heights** wide (median from the window start to plant) — otherwise the hips were
+  already edge-on and nothing is estimated. Peak = fastest narrowing (≥ 0.3 BH/s); start = scanning
+  back, where the narrowing rate rises past 20% of that peak.
+- **Confidence:** always *low*. Torso rotation is not estimated from the side. Forehands are not
+  estimated from the side (their hips start more open, so the width change is ambiguous).
+- **Why only "low":** a left/right hip label swap doesn't change a width, but from the side the far
+  hip is mostly hidden and partly guessed by the pose model, loose clothing hides the hips, and a
+  camera that isn't square to the throwing line changes the widths. A rear or front-oblique view is
+  better; marking it by hand is best. Untested on real clips — the accuracy report will show.
+
+### `power-pocket-chest-v1` — power pocket (estimate)
+Owner's model: after full reach-back the body pulls through, fighting to keep the elbow and shoulder
+ahead of the body; the power pocket is the moment the throwing hand (disc) is closest to the chest
+with the elbow leading, just before the elbow extends.
+- **Window:** from full reach-back (a hand mark wins; without one, from the plant, at *low*
+  confidence) to the earliest of elbow extension (hand mark wins), a hand-marked release, the
+  throwing wrist's speed peak and start + 0.35 s.
+- **Per frame** (smoothed points, aspect-corrected): distance from the throwing **wrist** to the
+  **chest** (midpoint of the shoulders; the throwing shoulder if only it is seen) ÷ body-height proxy,
+  and — when the target is image-left/right — whether the throwing **elbow is ahead of the wrist**
+  toward the target.
+- **Frame:** the smallest wrist–chest distance among elbow-leading frames (first on ties). If the
+  elbow was never seen leading, the smallest distance overall, at *low* confidence with a note.
+- **Confidence:** at most *moderate* (side view), *low* from other views; also limited by fps,
+  visibility of wrist/elbow/shoulders, < 70% usable frames, and a result on the window edge (*low*,
+  the true pocket may be outside). Uncertainty ±max(2 frames, 25 ms).
+- **Limitations:** a 2D picture — a hand passing in front of or behind the body looks "close" from
+  the side. Window and choice rule are first guesses; check it frame by frame.
 
 ### Release (`none-v1`) — never automatic
 The moment the disc leaves the hand can't be seen from body points, and the **fastest hand movement
@@ -336,8 +395,9 @@ into toward/away from the target, so left- and right-facing clips give the same 
   dragging. This measures how long the throwing wrist stays **within 95% of its full reach-back
   distance** behind the hips (along the target direction).
 - **Formula:** take the full reach-back frame and value from `reach-back-v1` (a hand-marked frame
-  wins). On the **raw** per-frame wrist-behind-hips values, extend left and right from that frame while
-  the value is ≥ 95% of the full reach-back value. A **gap of 1 frame** (a dip below 95%, or a frame
+  wins), then move to the **local peak** (highest 3-frame running median within ± max(2 frames,
+  20 ms)) if it is higher — see §5. On the **raw** per-frame wrist-behind-hips values, extend left and
+  right from that frame while the value is ≥ 95% of the peak value. A **gap of 1 frame** (a dip below 95%, or a frame
   where the wrist or hips weren't seen) is bridged when the run continues straight after it; two in a
   row end the span. Duration = (last frame − first frame + 1) ÷ fps. The span is stored as the
   frameRange [first, last], marked `span: true` in the catalog, and drawn as a shaded, labelled span
@@ -377,9 +437,13 @@ into toward/away from the target, so left- and right-facing clips give the same 
   staying sped up.
 - **Formula:** interior angle lead shoulder – throwing shoulder – elbow (aspect-corrected), median of
   3 frames.
-  - *Power pocket* value: at the **upper-arm acceleration** event (a hand mark wins over the
-    estimate), or at **elbow extension** if that isn't available (a reason says so; it's usually a
-    little later than the pocket).
+  - *Power pocket* value: at the **power-pocket** moment, chosen in this order: a hand-marked
+    power pocket; a hand-marked upper-arm acceleration (older analyses used it as the pocket); the
+    power-pocket estimate; the upper-arm acceleration estimate; elbow extension (a reason says which
+    was used). **Changed in this version:** it used to be upper-arm acceleration (the *start* of the
+    pull). The owner defines shoulder collapse and elbow hugging *in the power pocket*, which is a
+    little later — hand close to the chest, elbow leading — so the dedicated event is the better
+    moment. The "smallest during the pull" window now starts there too.
   - *Smallest during the pull*: the smallest 3-frame median from the **power pocket to release**,
     or to pocket + 0.15 s if release isn't marked. Frames where the three points average under 60%
     visibility are skipped, and quality drops if many are skipped (≥ 70% usable → moderate, else
@@ -424,8 +488,9 @@ into toward/away from the target, so left- and right-facing clips give the same 
 
 ### `interval-v1`
 - **Ids:** all `interval-*` ids. Unit: ms.
-  plant→release, plant→brace, plant→pelvis start, pelvis start→torso start, torso start→arm
-  acceleration, arm acceleration→release, elbow extension→release.
+  plant→release, plant→brace, plant→full reach-back, plant→hips fire (pelvis start), full reach-back→hips fire, hips
+  fire→power pocket, pelvis start→torso start, torso start→arm acceleration, arm
+  acceleration→release, elbow extension→release.
 - **Formula:** end time − start time. **Uncertainty** = √(u₁² + u₂²), where each event's uncertainty
   is at least half a frame. It's written in the reasons, e.g. "±24 ms" for two manual marks at
   30 fps.
@@ -433,8 +498,37 @@ into toward/away from the target, so left- and right-facing clips give the same 
 - **Quality:** capped by frame rate (≥ 120 fps high, 60 moderate, 30 low). Also capped by each
   event: an automatic event at its confidence, an estimated event at *low*. It's *low* when the
   uncertainty is as big as the interval itself. **Negative intervals** (events out of order) are
-  kept, flagged *low*, and given a reason. They are never hidden. *Insufficient* (value null) when
+  kept, flagged *low*, and given a reason. They are never hidden. Exception: plant→full reach-back,
+  plant→hips fire and full reach-back→hips fire are **signed** — hips may normally fire just before or after either — so
+  a negative value is a finding and isn't downgraded for its sign. *Insufficient* (value null) when
   either event is missing or not detected.
+- **`uncertaintyMs`:** the combined ± uncertainty is also stored on the measurement, so rules can
+  check whether a value is past a threshold by more than its uncertainty.
+
+### Hip-fire timing check (rules `hips-fire-early`, `hips-fire-late`)
+Owner's model: **good** = hips fire at or just after plant, roughly together with full reach-back;
+**early** = hips fire clearly before plant (spinning / opening early, the brace is lost); **late** =
+hips fire well after full reach-back or around the power pocket (an arm-led throw).
+
+Thresholds now come from the §6 table (`plant-to-hips-fire`, `reach-back-to-hips-fire`,
+`hips-fire-to-pocket`); the values are unchanged.
+
+| Rule | Fires when | Starting threshold (PROVISIONAL) |
+|---|---|---|
+| `hips-fire-early` | plant → hips fire is below the limit | **< −40 ms** (hips more than 40 ms before plant) |
+| `hips-fire-late` | full reach-back → hips fire above the limit, **or** hips fire → power pocket below the limit | **> +60 ms**, or **< +20 ms** |
+
+- These thresholds are hand-picked placeholders, **not validated**. They will be tuned from labelled
+  throws (Labels & Accuracy page and `npm run benchmark`; plant, hips fire, full reach-back and power
+  pocket are all confirmable labels).
+- **Precision:** both rules only conclude when the value is past the limit by **more than its ±
+  uncertainty** (`needsMarginBeyondUncertainty`); otherwise the observation is "insufficient evidence"
+  and a limitation says the value is too close to call. Timing measurements are also capped by the
+  fps policy, so at **30 fps** the check normally says the precision is insufficient (hand marks are
+  ±17 ms each, an estimated hips-fire ±100 ms). At 60 fps it can be "possible"; at 120+ fps with hand
+  marks it is the most reliable. It is a technique interpretation, so never more than "possible".
+- From the side view hips fire is only a low-confidence estimate (above), which also keeps the check
+  at "insufficient evidence" unless you mark hips fire yourself.
 - **View:** `computeIntervals` has no view input, so it returns all intervals with view "other".
   `computeIntervalsWithOptions(events, fps, { view })` sets the view and leaves out intervals the
   catalog doesn't allow for that view.
@@ -459,3 +553,226 @@ into toward/away from the target, so left- and right-facing clips give the same 
   descriptive only. There is no significance test.
 - Values that aren't finite are ignored. Functions return `null` rather than make up a value when
   there's too little data.
+
+---
+
+## 5. Window (multi-frame) measurements
+
+Code: `src/core/measurements/windows.ts` (the maths) and `windowMeasures.ts` (the measurements).
+
+Most measurements above read **one moment** (an event frame ±1). Some movements only make sense
+over **several frames** — "does the elbow stay ahead of the chest through the pull?", "does the
+plant foot stay still?", "how long is the hand at the back?". And an automatic event can easily be a
+frame or two off, which moves a single-frame reading a lot when the body is moving fast. A **window
+measurement** summarises a span of frames instead. Every window measurement is drawn as a shaded
+span on the timeline (`span: true` in the catalog).
+
+### How windows are anchored (so a frame or two of event error barely matters)
+- **Event slack.** A window that starts at an event that may be early starts **max(2 frames, 20 ms)**
+  after it (2 frames at 30–120 fps, 5 at 240 fps). If the plant mark is 2 frames early, the window
+  still begins after the foot is really down.
+- **Fractional anchors.** The *late pull* starts **halfway** from full reach-back to release. An
+  error of k frames at either end moves its start by only about k/2 frames.
+- **Groups, not single frames.** "Start" and "end" positions are the **median of a small group of
+  frames** (3 frames at 120 fps, 2 below), never one raw frame.
+- **Robust statistics.** Medians, shares of frames, and ranges of a **3-frame running median** (so a
+  one-frame jump of a landmark doesn't count). A gap stays a gap: the running median is empty
+  wherever the frame itself is missing.
+- **Signal anchors.** Where a window describes a *peak* or a *delay between two curves*, the peak /
+  delay is found in the signal itself; the event only bounds the search.
+
+### Quality rules for windows
+Everything in §3 still applies (hidden points are never filled in, visibility, camera view, frame
+rate, aspect ratio, body size). On top of that:
+- **Usable frames:** fewer than 40% of the window's frames (or fewer than 3) → *insufficient*;
+  under 70% → *low*; under 90% → *moderate*; otherwise a note says how many were skipped.
+- **Anchor events — gentler than for a single frame.** A hand-marked anchor costs nothing. An
+  automatic one with moderate confidence caps at *moderate*. An **estimated** or **low-confidence**
+  anchor caps at ***moderate*** (not *low*, as it would for a single frame) **when its ± uncertainty
+  moves the window by at most a quarter of the window's length** — then a whole-window figure
+  changes only a little, and the reason says so. Otherwise it caps at *low*.
+
+### `pull-window-v1` — the late pull
+- **Window:** from halfway between full reach-back (a cleared or missing one → plant, with a note)
+  and release, through release. Without a marked release: through the power pocket + 0.15 s; without
+  either: *insufficient* ("mark release"). At least 3 frames are needed. The power pocket isn't used
+  at all when release is marked, so an estimated pocket can't move these values. *Why not the whole
+  pull from full reach-back?* Right after full reach-back the arm is naturally behind the chest
+  line, so the first half would always look "collapsed" and say nothing.
+- **`shoulder-arm-angle-pull-median`** (deg, estimate): the median of the per-frame shoulder–upper-arm
+  angle (§3, `shoulder-arm-angle-2d-v1`) over the late pull. Reasons also give the lowest 10% and the
+  highest value. Frames whose three points average under 60% visibility are skipped.
+- **`shoulder-arm-angle-pull-in-range`** (ratio, estimate): the share of usable late-pull frames at or
+  past the `shoulder-arm-angle` target (90°) — "how much of the pull the elbow stayed ahead".
+- **`arm-torso-angle-pull-median`** (deg, estimate): the same median for the upper arm vs torso angle.
+- **`elbow-ahead-share-pull`** (ratio, measured-2d, **side view** only, needs image-left/right
+  target): the share of usable late-pull frames where the throwing **elbow is ahead of the chest**
+  (the shoulder midpoint) along the target direction. Reasons give the longest stretch behind, in
+  frames and ms. Only the along-the-target position is seen.
+- **Quality:** the arm-angle medians follow the §3 arm-angle rules — never above *moderate*; side
+  view *low* (arm vs torso may be *moderate* when the chest faces the camera through the window);
+  lead shoulder hidden or shoulders edge-on → *low*; under 60 fps → *low*. The elbow share uses the
+  fast-phase frame-rate caps (under 60 fps *low*, under 120 fps *moderate*).
+
+### `plant-foot-window-v1` and `plant-knee-window-v1` — the brace (plant → 150 ms)
+- **Window:** from plant + slack to plant + 150 ms. The first and last groups of frames are compared
+  (groups of 3 at 120 fps, 2 below; at 30 fps the window is 4 frames and still works).
+- **`plant-foot-slide-early`** (bodyHeights, side/rear): distance between the plant ankle's median
+  position in the first and last groups ÷ body-height proxy. Doesn't need release.
+- **`plant-foot-turn-early`** (deg, estimate, rear/front-oblique): foot angle (§3,
+  `plant-foot-angle-v1`) in the first group − in the last group; **+ = the toe turned toward the
+  target**. Same caveats and caps as the foot angle (never above *moderate*).
+- **`plant-knee-give-early`** (deg, side): lowest plant-knee angle (3-frame running median) in the
+  window − the knee angle in the first group. **Negative = the knee bent more.** The first couple of
+  frames after contact (normal cushioning) are deliberately not counted — this is about the leg
+  *continuing* to fold, and it keeps the reference steady when the plant mark is a frame or two off.
+
+### `head-window-v1` — `head-sway-throw`
+Range (max − min) of the head's horizontal position (nose, 3-frame running median, ÷ body-height
+proxy) from plant to release (without release: plant + 0.35 s, with a note). Side view: toward/away
+from the target; rear view: sideways. Always at least as big as `head-drift`.
+
+### `follow-through-window-v1` — `follow-through-sway`
+Range of the head's horizontal position (3-frame running median) while **holding the finish**: from a
+hand-marked follow-through, or release + 0.25 s, for up to 0.4 s. *Insufficient* if less than 0.2 s
+of video is left after that start. A deliberate step-through reads as sway.
+
+### `rotation-lag-window-v1` — `hip-shoulder-separation-lag`
+Rear / front-oblique only. The hip-line and shoulder-line widths (÷ body-height proxy, smoothed as in
+§1) give two "turning speed" curves (how fast each width changes). Over **plant − 0.3 s → plant +
+0.4 s** the app finds the **delay that best lines up the shoulder curve with the hip curve**
+(correlation over the whole window, delays up to ±150 ms, refined to a fraction of a frame). **+ =
+the shoulders follow the hips.** It uses the whole turn, so it doesn't depend on exactly where the
+hips-fire or torso-start events were put. Quality: never above *moderate* (2D width proxy); timing
+frame-rate caps; *low* if the curves don't match well (correlation under 0.5) or the best match is at
+the ±150 ms edge; *insufficient* if neither line clearly turned (rate under 0.3 body heights/s).
+`uncertaintyMs` = one frame.
+
+### Reach-back hold, re-anchored
+`reach-back-hold-v1` (§3) now starts from the **local peak**: the highest 3-frame running median within
+± event slack of the full reach-back frame. A mark a frame or two off the true peak would otherwise
+lower the 95% bar and stretch the span. A reason says when the peak moved.
+
+### What the tests show (synthetic throws only)
+`windowMeasures.test.ts` shifts each anchor event by −2, −1, +1 and +2 frames at 120 fps:
+
+| Measurement | Change from ±2 frames of event error | Single-frame comparison |
+|---|---|---|
+| `hip-shoulder-separation-lag` | under 0.5 ms (plant shifted) | — |
+| `plant-foot-slide-early`, `plant-foot-turn-early` | none for a still or steadily moving foot | — |
+| `plant-knee-give-early` | under 2.5° | `plant-knee-flex-change` moves over 3× as much (about 9°) |
+| `shoulder-arm-angle-pull-median` | under 2° on a plateau-shaped pull; less than half the single-frame change on the cartoon's fast-sweeping arm; **none** when only the estimated power pocket is off | `shoulder-arm-angle-power-pocket` moves about 20° |
+| `shoulder-arm-angle-pull-in-range`, `elbow-ahead-share-pull` | none on the test throws | — |
+| `head-sway-throw` | under 15% (the head moves fastest right at plant and release) | — |
+| `follow-through-sway` | under 5% | — |
+| `reach-back-hold-time` | at most one frame | — |
+
+A value that sweeps quickly through a window still moves a little when the window moves — windows
+reduce the effect of event error; they can't remove it for a fast ramp.
+
+### Rules prefer windows when the event is weak
+A coaching rule can carry a **window variant** (`windowVariant` in `src/content/rules`). The engine
+uses the variant **instead of** the single-frame check when the window measurement is usable **and**
+either the single-frame value is unusable or an event it is read at is **missing, only estimated, or
+automatic with low confidence**. The observation then says so, e.g. "(Read over the late part of
+the pull rather than at one frame, because the power pocket was only estimated or uncertain.)".
+
+| Rule | Single-frame check (read at) | Window variant |
+|---|---|---|
+| `shoulder-collapse` | pocket angle, smallest in pull (power pocket) | late-pull median, share in range |
+| `elbow-hugging` | pocket angle, smallest in pull (power pocket) | late-pull median |
+| `plant-foot-slide` | plant → release drift (plant, release) | `plant-foot-slide-early` |
+| `plant-foot-spins-open` | plant → release turn (plant, release) | `plant-foot-turn-early` |
+| `plant-knee-folding` | plant → release knee change (plant, release) | `plant-knee-give-early` |
+| `head-drift-forward` | plant → release head drift (plant, release) | `head-sway-throw` |
+| `torso-before-pelvis` | hips fire → torso start (both rotation events) | `hip-shoulder-separation-lag` |
+
+New rules on window measurements: `elbow-trails-chest` (side view, `elbow-ahead-share-pull` below
+50%) and `finish-off-balance` (`follow-through-sway` above 0.1 body heights).
+
+---
+
+## 6. What the app aims for (ideal positions)
+
+Code: `src/core/measurements/idealRanges.ts` — the **single source** for every target. Coaching
+rules take their thresholds from it (`idealTrigger`), and evidence lines show "app target …" next to
+the value. A test checks every rule threshold against this table.
+
+**Three bands per value.** **Target** = where the owner's model (or, failing that, general
+reasoning) says you want to be. **Watch** = just outside the target: worth a look, not a finding on
+its own. **Fault** = outside the watch band. Most rules fire only in the fault band; where the
+owner's own definition *is* the target edge (shoulder collapse below ~90° in the power pocket), the
+rule fires as soon as the value leaves the target.
+
+**Where the numbers come from.** *Owner* = the owner's coaching model. *Biomechanics* = general
+reasoning about the direction of an effect (e.g. hips before shoulders), **not** a measured norm.
+*Provisional* = a hand-picked starting value, **to tune from labelled pro / own throws** (Labels &
+Accuracy page, `npm run benchmark`). No number here comes from a published study of disc golfers, and
+none is a pro statistic. Every value is a flat (2D) reading, so camera view matters — the "Views"
+column says how well each view shows it (best / usable / rough).
+
+### Plant
+| Range | Measurements | Target | Watch | Fault | Source (target / edges) | Views |
+|---|---|---|---|---|---|---|
+| `stride-length` | `stride-length` | ≥ 0.4 BH | 0.3–0.4 | < 0.3 | provisional / provisional | side |
+| `plant-foot-angle` (backhand) | `plant-foot-angle-at-plant` | 80–115° (perpendicular to slightly closed) | 70–80°, 115–130° | < 70° (open), > 130° | **owner** / provisional | rear best, front-oblique, side rough |
+| `plant-knee-at-plant` | `plant-knee-angle-at-plant` | 145–175° (soft bend) | 130–145°, 175–180° | < 130° | biomechanics / provisional | side |
+| `torso-lean-at-plant` | `torso-lean-at-plant` | −20° to +5° (upright or slightly back) | −30 to −20°, +5 to +15° | < −30°, > +15° | biomechanics / provisional | side |
+| `plant-foot-slide` | `plant-foot-drift`, `plant-foot-slide-early` | ≤ 0.03 BH | 0.03–0.05 | > 0.05 (~9 cm) | biomechanics / provisional | side best, rear |
+| `plant-foot-turn` (backhand) | `plant-foot-rotation-after-plant`, `plant-foot-turn-early` | −15° to +15° | ±15–30° | beyond ±30° | biomechanics / provisional | rear best, front-oblique |
+| `plant-knee-give` | `plant-knee-flex-change`, `plant-knee-give-early` | ≥ −10° | −15 to −10° | < −15° (folding) | biomechanics / provisional | side |
+| `plant-to-brace` | `interval-plant-to-brace` | ≤ 100 ms | 100–150 ms | > 150 ms | provisional / provisional | any (timing) |
+
+### Hips fire
+| Range | Measurements | Target | Watch | Fault | Source | Views |
+|---|---|---|---|---|---|---|
+| `plant-to-hips-fire` | `interval-plant-to-pelvis-start` | −20 to +60 ms (at or just after plant) | −40 to −20, +60 to +100 ms | < −40 (spinning out), > +100 ms | **owner** / provisional | rear best, front-oblique, side rough |
+| `reach-back-to-hips-fire` | `interval-reach-back-to-pelvis-start` | −50 to +30 ms (≈ same moment) | −100 to −50, +30 to +60 ms | > +60 (arm-led), < −100 ms | **owner** / provisional | all, mark events by hand |
+| `hips-fire-to-pocket` | `interval-pelvis-start-to-power-pocket` | ≥ 50 ms | 20–50 ms | < 20 ms | **owner** / provisional | all |
+| `hips-before-shoulders` | `interval-pelvis-to-torso-start`, `hip-shoulder-separation-lag` | 10–120 ms | 0–10, 120–200 ms | < 0 (shoulders first), > 200 ms | biomechanics / provisional | rear best, front-oblique |
+
+### Full reach-back
+| Range | Measurements | Target | Watch | Fault | Source | Views |
+|---|---|---|---|---|---|---|
+| `plant-to-reach-back` | `interval-plant-to-reach-back` | 0–60 ms (just after plant) | −40–0, 60–120 ms | < −40, > 120 ms | **owner** / provisional | side best |
+| `reach-back-distance` (backhand) | `reach-back-wrist-distance` | ≥ 0.25 BH | 0.15–0.25 | < 0.15 | provisional / provisional | side |
+| `reach-back-hold` (backhand) | `reach-back-hold-time` | ≤ 80 ms (a split second) | 80–120 ms | > 120 ms (dragging) | **owner** / provisional | side, 120 fps+ |
+
+### Power pocket (the pull) — backhand
+| Range | Measurements | Target | Watch | Fault | Source | Views |
+|---|---|---|---|---|---|---|
+| `shoulder-arm-angle` | `shoulder-arm-angle-power-pocket`, `min-shoulder-arm-angle-pull`, `shoulder-arm-angle-pull-median` | ≥ 90° | 80–90° | < 80° | **owner** (collapse below ~90°) / provisional | rear best (camera a little above shoulder height), front-oblique, side rough |
+| `shoulder-arm-in-range` | `shoulder-arm-angle-pull-in-range` | ≥ 80% of the late pull | 50–80% | < 50% | **owner** / provisional | as above |
+| `arm-torso-angle` | `arm-torso-angle-power-pocket`, `arm-torso-angle-pull-median` | ≥ 80° (owner's ~90° less 10° for 2D) | 70–80° | < 70° (hugging) | **owner** / provisional | rear best, front-oblique, side rough |
+| `arm-torso-pull-min` | `min-arm-torso-angle-pull` | ≥ 70° | 60–70° | < 60° | **owner** / provisional | as above |
+| `elbow-ahead-share` | `elbow-ahead-share-pull` | ≥ 80% of the late pull | 50–80% | < 50% | **owner** / provisional | side |
+| `torso-before-arm` | `interval-torso-to-arm` | ≥ 10 ms | 0–10 ms | < 0 (arm first) | biomechanics / provisional | rear best |
+
+### Release
+| Range | Measurements | Target | Watch | Fault | Source | Views |
+|---|---|---|---|---|---|---|
+| `elbow-at-release` (backhand) | `elbow-angle-at-release` | ≥ 155° | 140–155° | < 140° | biomechanics / provisional | side best, rear, front-oblique |
+| `elbow-at-release-forehand` | `elbow-angle-at-release` | ≥ 125° | 110–125° | < 110° | biomechanics / provisional | front-oblique best |
+| `torso-lean-at-release` | `torso-lean-at-release` | ≤ 25° | 25–35° | > 35° | provisional / provisional | side |
+| `head-drift` | `head-drift` | −0.05 to +0.08 BH | to ±0.12 | beyond ±0.12 BH | biomechanics / provisional | side |
+| `head-sway` | `head-sway-throw` | ≤ 0.10 BH | 0.10–0.15 | > 0.15 BH | biomechanics / provisional | side best, rear (sideways) |
+
+### Follow-through
+| Range | Measurements | Target | Watch | Fault | Source | Views |
+|---|---|---|---|---|---|---|
+| `follow-through-sway` | `follow-through-sway` | ≤ 0.05 BH | 0.05–0.10 | > 0.10 BH | biomechanics / provisional | side best, rear |
+
+### Clip quality
+| Range | Measurements | Target | Watch | Fault | Source | Views |
+|---|---|---|---|---|---|---|
+| `pose-detection` | `pose-detection-rate` | ≥ 90% of frames | 80–90% | < 80% | provisional / provisional | all |
+
+**No target (on purpose):** `max-elbow-extension` (camera-dependent, context only),
+`plant-knee-angle-at-release` (judged through the change since plant), `shoulder-width-ratio-at-plant`
+(camera-dependent proxy — compare your own clips), `interval-plant-to-release`,
+`interval-arm-to-release` and `interval-elbow-to-release` (no defensible target yet).
+
+**Which rule uses which edge.** Fault edge (outside watch) for every rule except
+`shoulder-collapse`'s power-pocket value and late-pull median, which fire on leaving the target
+(< 90°, the owner's definition). Rules that existed before the table kept **exactly** the same
+thresholds and scales (a regression test lists them).

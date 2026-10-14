@@ -84,7 +84,8 @@ describe("phaseChips", () => {
       completeEvents([]),
     );
     expect(chips.map((c) => c.label)).toEqual(["Plant", "Full reach-back", "Power pocket", "Release"]);
-    expect(chips.map((c) => c.eventType)).toEqual(["plant-foot-contact", "max-reach-back", "arm-acceleration", "release"]);
+    // Power pocket now has its own event (it used to edit "arm-acceleration").
+    expect(chips.map((c) => c.eventType)).toEqual(["plant-foot-contact", "max-reach-back", "power-pocket", "release"]);
     expect(chips.every((c) => c.status === "not-marked")).toBe(true);
   });
 

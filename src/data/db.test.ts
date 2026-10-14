@@ -24,10 +24,53 @@
 import Dexie from "dexie";
 import { describe, expect, it } from "vitest";
 import { AppDatabase, SCHEMA_VERSION } from "./db";
-import { makeAnalysis } from "./testing/fixtures";
+import { makeAnalysis, makeLiveSession } from "./testing/fixtures";
 import { DEFAULT_SETTINGS } from "./types";
 
 describe("AppDatabase", () => {
+  it("version 2 keeps an existing captureFps (e.g. a slow-motion clip) when upgrading", async () => {
+    const name = "migration-keeps-capture";
+    const record = { ...makeAnalysis({ fps: 30 }), captureFps: 240 };
+    const v1 = new Dexie(name);
+    v1.version(1).stores({ analyses: "id, createdAt, updatedAt, isSample", settings: "id" });
+    await v1.open();
+    await v1.table("analyses").put(record);
+    v1.close();
+    const current = new AppDatabase(name);
+    await current.open();
+    expect((await current.analyses.get(record.id))?.captureFps).toBe(240);
+    current.close();
+    await Dexie.delete(name);
+  });
+
+  it("version 4 adds an empty liveSessions table and keeps everything from version 3", async () => {
+    const name = "migration-v3-to-v4";
+    const record = { ...makeAnalysis({ title: "Before live history" }), captureFps: 60 };
+    const v3 = new Dexie(name);
+    v3.version(1).stores({ analyses: "id, createdAt, updatedAt, isSample", settings: "id" });
+    v3.version(2).stores({ analyses: "id, createdAt, updatedAt, isSample" });
+    v3.version(3).stores({ trainingItems: "id, createdAt, updatedAt, view", appState: "id" });
+    await v3.open();
+    await v3.table("analyses").put(record);
+    await v3.table("appState").put({ id: "datasets-folder", value: "kept" });
+    v3.close();
+
+    const current = new AppDatabase(name);
+    await current.open();
+    expect(current.verno).toBe(SCHEMA_VERSION);
+    expect(await current.analyses.get(record.id)).toEqual(record);
+    expect(await current.appState.get("datasets-folder")).toEqual({ id: "datasets-folder", value: "kept" });
+    expect(await current.liveSessions.count()).toBe(0);
+    // The new table works and is indexed by end time and drill.
+    const a = makeLiveSession({ drillId: "drill-a", endedAt: "2026-10-01T10:00:00.000Z" });
+    const b = makeLiveSession({ drillId: "drill-b", endedAt: "2026-10-02T10:00:00.000Z" });
+    await current.liveSessions.bulkPut([a, b]);
+    expect((await current.liveSessions.orderBy("endedAt").reverse().first())?.id).toBe(b.id);
+    expect(await current.liveSessions.where("drillId").equals("drill-a").count()).toBe(1);
+    current.close();
+    await Dexie.delete(name);
+  });
+
   it("SCHEMA_VERSION matches the latest Dexie version", async () => {
     const d = new AppDatabase("schema-version-check");
     await d.open();
@@ -53,10 +96,10 @@ describe("AppDatabase", () => {
     await current.open();
     expect(current.verno).toBe(SCHEMA_VERSION);
     const stored = await current.analyses.get(record.id);
-    expect(stored).toEqual(record);
+    // Version 2 adds captureFps (= the old confirmed fps, so timings don't change); nothing else changes.
+    expect(stored).toEqual({ ...record, captureFps: record.fps });
+    expect(stored?.reference).toBeUndefined();
     expect((await current.settings.get("settings"))?.units).toBe("kmh");
-    // When version 2 exists, also assert the upgraded fields here, e.g.:
-    // expect(stored?.tags).toEqual([]);
     current.close();
     await Dexie.delete(name);
   });

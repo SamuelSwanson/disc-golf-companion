@@ -243,7 +243,10 @@ describe("computeIntervals", () => {
     const ids = computeIntervalsWithOptions([], 120, { view: "other" }).map((m) => m.id);
     expect(ids).not.toContain("interval-plant-to-pelvis-start");
     expect(ids).toContain("interval-plant-to-release");
-    expect(computeIntervals([], 120)).toHaveLength(7);
+    // 10 = the original 7, the two hip-fire timing intervals (reach-back → hips fire, hips fire →
+    // power pocket) and plant → full reach-back.
+    expect(computeIntervals([], 120)).toHaveLength(10);
+    expect(ids).not.toContain("interval-reach-back-to-pelvis-start");
   });
 });
 

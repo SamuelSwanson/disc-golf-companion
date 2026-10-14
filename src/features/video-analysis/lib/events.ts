@@ -1,5 +1,6 @@
 import { MANUAL_DETECTOR_VERSION, THROW_EVENT_TYPES, type DetectedEvent, type ThrowEventType } from "../../../core/events/types";
 import type { PoseFrame } from "../../../core/pose/types";
+import { effectiveCaptureFps, playbackToRealMs } from "../../../core/timing";
 import { frameToMs, halfFrameMs } from "./frameMath";
 import { frameAt } from "./poseFrames";
 
@@ -24,18 +25,23 @@ export function completeEvents(events: readonly DetectedEvent[]): DetectedEvent[
   return THROW_EVENT_TYPES.map((t) => byType.get(t) ?? emptyEvent(t));
 }
 
-/** Presentation time for a frame: the pose frame's recorded time if available, else frame/fps. */
-export function eventTimeMs(frame: number, fps: number, frames: readonly PoseFrame[]): number {
-  return frameAt(frames, frame)?.timeMs ?? frameToMs(frame, fps);
+/**
+ * REAL-WORLD time of a frame, in ms: the pose frame's recorded (file) time if available, else
+ * frame / fps, divided by the slow-motion factor when the clip was filmed at a higher rate
+ * (`captureFps`) than it plays back (`fps`).
+ */
+export function eventTimeMs(frame: number, fps: number, frames: readonly PoseFrame[], captureFps: number | null = null): number {
+  return playbackToRealMs(frameAt(frames, frame)?.timeMs ?? frameToMs(frame, fps), fps, captureFps);
 }
 
-export function manualEvent(type: ThrowEventType, frame: number, fps: number, frames: readonly PoseFrame[]): DetectedEvent {
+/** A hand mark at `frame`: real-world time, ± half a CAPTURE frame. */
+export function manualEvent(type: ThrowEventType, frame: number, fps: number, frames: readonly PoseFrame[], captureFps: number | null = null): DetectedEvent {
   return {
     type,
     status: "manual",
     frame,
-    timeMs: eventTimeMs(frame, fps, frames),
-    uncertaintyMs: halfFrameMs(fps),
+    timeMs: eventTimeMs(frame, fps, frames, captureFps),
+    uncertaintyMs: halfFrameMs(effectiveCaptureFps(fps, captureFps)),
     confidence: "high",
     note: "Marked by you.",
     detectorVersion: MANUAL_DETECTOR,
@@ -62,12 +68,14 @@ export function retimeEvents(
   oldFps: number | null,
   newFps: number,
   frames: readonly PoseFrame[],
+  captureFps: number | null = null,
 ): DetectedEvent[] {
+  const cap = effectiveCaptureFps(newFps, captureFps);
   return events.map((e) => {
     if (e.frame == null) return e;
     const frame = oldFps ? Math.floor(((e.frame + 0.5) * newFps) / oldFps) : e.frame;
-    const timeMs = eventTimeMs(frame, newFps, frames);
-    const uncertaintyMs = e.status === "manual" ? halfFrameMs(newFps) : Math.max(e.uncertaintyMs, halfFrameMs(newFps));
+    const timeMs = eventTimeMs(frame, newFps, frames, captureFps);
+    const uncertaintyMs = e.status === "manual" ? halfFrameMs(cap) : Math.max(e.uncertaintyMs, halfFrameMs(cap));
     return { ...e, frame, timeMs, uncertaintyMs };
   });
 }
@@ -81,7 +89,10 @@ export const EVENT_GUIDANCE: Partial<Record<ThrowEventType, string>> = {
   "approach-start": "The first frame of the run-up or first step toward the target.",
   "brace-established": "The plant leg stops flexing and the front side is firm.",
   "max-reach-back": "Just after the plant foot lands: the frame where the throwing hand is furthest back, before the pull through.",
-  "arm-acceleration": "The start of the pull: the throwing arm begins to speed up toward the target (the power pocket).",
+  "pelvis-rotation-start": "Hips fire: the first frame the hips clearly start turning toward the target — usually at or just after plant, about together with full reach-back.",
+  "arm-acceleration": "The start of the pull: the throwing arm begins to speed up toward the target.",
+  "power-pocket":
+    "As the body pulls through after full reach-back: the frame where the throwing hand (disc) is closest to the chest with the elbow still leading, just before the elbow starts to straighten.",
   "elbow-extension": "The throwing elbow reaches its straightest point before release.",
   "follow-through": "The throwing arm has finished decelerating after release.",
 };

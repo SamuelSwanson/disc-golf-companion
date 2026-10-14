@@ -22,4 +22,9 @@ export interface Measurement {
   view: CameraView;
   /** Frame (or range) the value was taken from, for "jump to frame" in the UI. */
   frameRange: [number, number] | null;
+  /**
+   * ± uncertainty of the value in its own unit, when known (timing intervals: the combined
+   * uncertainty of both events in ms, from the capture frame rate and how each event was found).
+   */
+  uncertaintyMs?: number;
 }

@@ -45,6 +45,9 @@ Several modules depend on these. Changing a field's meaning or removing it break
 | `VideoAnalysisRecord`, `SettingsRecord` | `src/data/types.ts` | What's stored in the database **and in backup files**. |
 | Repository functions | `src/data/repositories/*.ts` | `saveAnalysis`, `getAnalysis`, `listAnalyses`, `deleteAnalysis`, `countAnalyses`, `getSettings`, `updateSettings`. |
 | Backup file format | `src/data/backup/schema.ts` | See [section 4](#4-backups). |
+| `KEY_LABEL_EVENTS`, `ReferenceInfo` | `src/core/events/types.ts`, `src/data/types.ts` | The key moments a person can confirm as labels, and the reference-throw metadata. |
+| Dataset file format | `src/data/dataset/schema.ts` | Labelled throws, skeleton only. See [datasets/README.md](../datasets/README.md). |
+| Real-world timing | `src/core/timing` | Playback fps vs capture ("filmed at") fps. Core code always receives real-time frames + capture fps. |
 
 If you add a field to `VideoAnalysisRecord` or `SettingsRecord`:
 1. Make it **optional** (`newField?: string`) — old databases and old backup files won't have it.
@@ -58,6 +61,11 @@ If you add a field to `VideoAnalysisRecord` or `SettingsRecord`:
 The database is IndexedDB, managed by Dexie, defined in `src/data/db.ts`. Dexie upgrades a user's database automatically the next time they open the app, **but only if each version is defined correctly**.
 
 **Golden rule: never edit an existing `.version(n)` block once it has been released.** Users' browsers already ran it. Always add a new version below.
+
+Current version: **3**. Version 2 added `captureFps` (the "filmed at" frame rate); version 3 added two new
+tables for Training mode, `trainingItems` and `appState` (see `db.ts`, `db.test.ts` and
+`data/training/training.test.ts`). The example below shows the pattern as it was written for version 2 —
+a new change would be version 4.
 
 Example — adding version 2 that indexes `setup.view` and gives every analysis an empty `tags` list:
 
@@ -123,6 +131,35 @@ Safety rules built in:
 **Only bump `formatVersion`** if the envelope itself changes shape (e.g. a new top-level section that old apps can't ignore). Adding new optional record fields does **not** need a new format version.
 
 Storage helpers (`src/data/storage.ts`): `requestPersistentStorage`, `getPersistenceStatus`, `getStorageEstimate`, `deleteAllData`, `markBackupDone`, `isBackupDue`. All return a fallback value instead of throwing when the browser lacks the API.
+
+---
+
+## 4b. Labelled throws, datasets and the detector benchmark
+
+- A saved analysis becomes a **labelled reference** in its **Label** tab (`ReferencePanel`). Pressing
+  Confirm stores `reference.labels[event] = { frame, confirmedAt }` *and* makes the event a hand mark.
+  Moving, clearing or resetting that event removes the confirmation (reducer: `dropLabelUnlessAt`).
+- `src/core/benchmark` is pure: `benchmarkThrows(throws, "blind" | "anchored")` runs the current
+  detectors (`detectEventsRealTime`) on stored landmarks and `accuracyTable()` summarises errors per
+  event × view. The in-app page (`src/features/accuracy`) and `npm run benchmark` (`scripts/benchmark.ts`,
+  run with vite-node, which comes with Vitest) both use it.
+- Dataset export/import: `src/data/dataset/`. Import adds new ids only (never overwrites).
+- To tune a detector: change it in `src/core/events`, run `npm run benchmark` (and `npm test`), compare.
+- **Training mode** (`src/features/training`, route `/training`) is the main way to label: a queue of
+  clips (pose runs up to two clips ahead in the background), sticky clip details, keyboard labelling.
+  Labelled throws go to `db.trainingItems` (`src/data/training`), **never** to `analyses`. Export:
+  `exportTrainingBatch()` splits public throws from `pro-no-permission` ones; `folderSave.ts` writes
+  them into the project's `datasets/` (and git-ignored `datasets/private/`) with the File System Access
+  API, merging with what's there (`mergeDatasetThrows`), or the page offers a download.
+- **Shipped training set:** `src/data/dataset/bundled.ts` lazy-loads every top-level `datasets/*.json`
+  with `import.meta.glob` (one small chunk per file, not in the main bundle). The Labels & Accuracy page
+  scores shipped + local batch + labelled analyses (one per id). `npm run benchmark -- --private` adds
+  `datasets/private`.
+- **Plug-in point for a future matcher/model:** `src/core/learning` — implement `EventGuesser`
+  (`guess(GuessInput) → EventGuess[]`: pose frames + setup + fps → a frame and 0–1 confidence per key
+  moment). Score it with `benchmarkGuesser()` + `accuracyTable()` against `currentDetectorsGuesser` on
+  the training set; switch the Training page's pre-placed guesses (and later the app) to it only when
+  it is measurably better. No template matching or learned model exists yet.
 
 ---
 

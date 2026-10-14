@@ -64,7 +64,26 @@ A video is a series of still pictures; fps is how many per second. A throw happe
 | 60 fps | OK. Timing is shown with a "moderate precision" warning. |
 | 30 fps (normal video) | Positions and posture still work, but timing between events is "low precision" (each event is uncertain by about ±33 ms). |
 
-The app tries to detect the frame rate and asks you to **confirm** it, because slow-motion files sometimes report a misleading value. If you filmed in slow-mo at 240 fps, enter 240.
+### Slow motion: two different frame rates
+
+A slow-motion clip has **two** frame rates, and the app asks for both:
+
+1. **The file's frame rate** — how fast the video plays back. The app guesses it and you confirm it (usually just press Confirm). Frame numbers use it.
+2. **Filmed at** — how many pictures per second the **camera** really took. **If you filmed in slow-mo, pick the slow-mo rate your phone used** (for example 240). For a normal video, leave it on "Same as the file".
+
+Why: phones often record slow-mo at 120 or 240 fps but save it to **play back at 30 fps**, so it looks slow. Every picture is still a real moment, but the file's clock runs 4× (120 → 30) or 8× (240 → 30) slower than real life. If the app only knew the file's 30 fps, every time it shows — when your plant lands, how long your reach-back lasts, the gap between events, and the ± uncertainty — would be 4–8× too long, and the precision rating would be wrong too. With "Filmed at" set, everything is shown in **real-world time** and rated by the real frame rate (240 fps = high precision).
+
+| You filmed | File plays at | Confirm file rate | Filmed at |
+|---|---|---|---|
+| Normal video, 30 fps | 30 | 30 | Same as the file |
+| Normal video, 60 fps | 60 | 60 | Same as the file |
+| Slow-mo 120 fps, saved as slow-motion video | 30 | 30 | **120** |
+| Slow-mo 240 fps, saved as slow-motion video | 30 | 30 | **240** |
+| Slow-mo 240 fps, original file that plays at 240 (rare) | 240 | 240 | Same as the file |
+
+Not sure which you have? Look at the app's guess for the file rate: if it says about 30 fps but the clip plays in slow motion, set "Filmed at" to your phone's slow-mo setting. You can change "Filmed at" later on a saved analysis (open it → **Details**); the skeleton doesn't need to be re-analysed.
+
+**Watch out for speed ramps.** Some phones (e.g. iPhone Photos) play the start and end of a slow-mo clip at normal speed and only the middle in slow motion. The app assumes one speed for the whole clip, so trim the clip to the slow-motion part (the throw itself), or send the original file.
 
 **Slow-mo needs light.** At 120–240 fps each picture gets less light, so indoor or evening slow-mo can look dark and grainy. Prefer daylight.
 
@@ -119,7 +138,7 @@ Menus differ between brands (Samsung, Google Pixel, others), so look for these e
 - [ ] Correct view (side or rear) and distance (5–8 m side, 4–6 m rear)
 - [ ] Phone still, at hip height, landscape
 - [ ] Whole body in frame for the whole throw
-- [ ] Slow-mo (120/240 fps) or at least 60 fps
+- [ ] Slow-mo (120/240 fps) or at least 60 fps — and in the app, set **Filmed at** to the slow-mo rate
 - [ ] iPhone: "Most Compatible" format · Android: high-efficiency/HEVC off
 - [ ] Good light, contrasting clothes, feet visible
 - [ ] Camera and people out of the flight path

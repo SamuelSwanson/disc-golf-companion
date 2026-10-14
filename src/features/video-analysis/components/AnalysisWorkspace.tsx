@@ -7,7 +7,8 @@ import { Button, Notice } from "../../../ui/components";
 import type { AnalysisActions } from "../hooks/useAnalysis";
 import type { PlaybackController } from "../hooks/usePlayback";
 import { usePlayerShortcuts } from "../hooks/usePlayerShortcuts";
-import { hasAutoAlternative, type AnalysisState } from "../lib/analysisState";
+import { hasAutoAlternative, timingFpsOf, type AnalysisState } from "../lib/analysisState";
+import { ReferencePanel } from "./ReferencePanel";
 import { ReviewPanel } from "../review/ReviewPanel";
 import { AdvancedTab } from "./AdvancedTab";
 import { MeasurementsTable } from "./MeasurementsTable";
@@ -19,7 +20,7 @@ import { SummaryTab } from "./SummaryTab";
 import { Timeline } from "./Timeline";
 import s from "./va.module.css";
 
-export type WorkspaceTab = "summary" | "moments" | "measurements" | "advanced";
+export type WorkspaceTab = "summary" | "moments" | "measurements" | "advanced" | "label";
 
 /** Small warning above the tabs listing derivation problems; dismissible until the errors change. */
 function DerivationNotice({ errors }: { errors: string[] }) {
@@ -74,15 +75,17 @@ export function AnalysisWorkspace({
   const videoRef = useRef<HTMLDivElement>(null);
 
   const { setup, fps, frames, events, measurements, coaching } = state;
+  // Real-world frame rate ("filmed at"): durations, spans and precision use it; seeking uses fps.
+  const timingFps = timingFpsOf(state);
   const moments = useMemo<ReviewMoment[]>(() => {
-    if (fps == null) return [];
+    if (timingFps == null) return [];
     try {
-      return buildReviewMoments({ setup, fps, frames, events, measurements, coaching });
+      return buildReviewMoments({ setup, fps: timingFps, frames, events, measurements, coaching });
     } catch {
       // A review problem must never take the whole analysis down.
       return [];
     }
-  }, [setup, fps, frames, events, measurements, coaching]);
+  }, [setup, timingFps, frames, events, measurements, coaching]);
   const annotations = useMemo(() => {
     try {
       return annotationsAtFrame(moments, controller.frame);
@@ -138,7 +141,7 @@ export function AnalysisWorkspace({
           events={events}
           frames={frames}
           measurements={measurements}
-          fps={fps}
+          fps={timingFps}
         />
       </div>
 
@@ -168,7 +171,7 @@ export function AnalysisWorkspace({
             content: <SummaryTab coaching={coaching} onJumpToFrame={jump} onOpenMarking={() => setTab("advanced")} />,
           },
           { id: "moments", label: "Moments", content: <MomentsTab moments={moments} onJumpToFrame={jump} editing={canEdit ? editing : undefined} /> },
-          { id: "measurements", label: "Measurements", content: <MeasurementsTable measurements={measurements} onJump={jump} /> },
+          { id: "measurements", label: "Measurements", content: <MeasurementsTable measurements={measurements} onJump={jump} style={setup.style} /> },
           {
             id: "advanced",
             label: "Advanced",
@@ -176,7 +179,7 @@ export function AnalysisWorkspace({
               <AdvancedTab
                 events={events}
                 measurements={measurements}
-                fps={fps}
+                fps={timingFps}
                 currentFrame={controller.frame}
                 canEdit={canEdit}
                 canRevert={(t) => hasAutoAlternative(state, t)}
@@ -184,6 +187,21 @@ export function AnalysisWorkspace({
                 onClear={actions.clearEvent}
                 onReset={actions.resetEvent}
                 onJump={jump}
+                style={setup.style}
+              />
+            ),
+          },
+          {
+            id: "label",
+            label: "Label",
+            content: (
+              <ReferencePanel
+                state={state}
+                actions={actions}
+                currentFrame={controller.frame}
+                onSeek={controller.seek}
+                moments={moments}
+                active={tab === "label"}
               />
             ),
           },

@@ -1,0 +1,91 @@
+/* Live Coach. Big, high-contrast text: the user is 5–8 m from the screen. */
+.page { max-width: 1100px; display: flex; flex-direction: column; gap: var(--space-4); }
+.intro { color: var(--text-muted); max-width: 70ch; }
+.grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.cardInner { display: flex; flex-direction: column; gap: var(--space-2); height: 100%; }
+.cardInner h2 { margin: 0; font-size: 1.1rem; }
+.cardInner p { margin: 0; color: var(--text-muted); }
+.views { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.bigButton { min-height: 56px; font-size: 1.15rem; padding: 0 var(--space-5); }
+.back { font-size: 0.9rem; }
+.list { margin: 0; padding-left: 1.3rem; }
+.list li { margin-bottom: var(--space-1); }
+.field { display: flex; flex-direction: column; gap: var(--space-1); font-size: 0.9rem; font-weight: 600; }
+.field select, .field input[type="range"] { font: inherit; min-height: 40px; }
+.field select { padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
+.check { display: flex; align-items: center; gap: var(--space-2); font-weight: 500; min-height: 40px; }
+.check input { width: 20px; height: 20px; }
+.prefs { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; }
+
+/* ---------- Session ---------- */
+.session { display: flex; flex-direction: column; gap: var(--space-3); }
+.session:fullscreen { background: #000; padding: var(--space-3); overflow: auto; }
+.stageWrap { display: flex; justify-content: center; }
+.stage {
+  position: relative; background: #000; border-radius: var(--radius); overflow: hidden;
+  max-width: 100%;
+}
+.hidden { display: none; }
+.video, .canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.video { object-fit: fill; }
+.mirror { transform: scaleX(-1); }
+
+/* HUD: the person stays visible. Status = edge glow; count + cue = one slim bar on the freer edge. */
+.edge { position: absolute; inset: 0; pointer-events: none; --edge-px: 8px; --edge-color: transparent;
+  box-shadow: inset 0 0 0 var(--edge-px) var(--edge-color), inset 0 0 calc(var(--edge-px) * 3) var(--edge-color);
+  transition: box-shadow 0.2s; }
+.edge_pass { --edge-color: rgba(34, 197, 94, 0.9); }
+.edge_warn { --edge-color: rgba(245, 158, 11, 0.9); }
+.edge_fail { --edge-color: rgba(239, 68, 68, 0.92); }
+.edge_unknown { --edge-color: rgba(156, 163, 175, 0.35); }
+.edge.flashGood { --edge-color: #22c55e; --edge-px: 16px; }
+.edge.flashFix { --edge-color: #ef4444; --edge-px: 16px; }
+.bar {
+  position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 12px;
+  padding: 0 18px; background: rgba(0, 0, 0, 0.45); color: #fff;
+  pointer-events: none; overflow: hidden;
+}
+.barCount { font-size: var(--count-px, 2.4rem); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; flex: none; text-shadow: 0 1px 3px #000; }
+.barCount small { font-size: 0.5em; font-weight: 700; opacity: 0.8; }
+.barCue {
+  font-size: var(--cue-px, 1.5rem); font-weight: 800; line-height: 1.1; flex: 1; min-width: 0; text-shadow: 0 1px 3px #000;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--cue-lines, 1); line-clamp: var(--cue-lines, 1); overflow: hidden;
+}
+.barSteps { display: flex; gap: 4px; flex: none; }
+.barSteps span { width: 12px; height: 12px; border-radius: 999px; border: 2px solid rgba(255, 255, 255, 0.8); }
+.barSteps .stepDone { background: rgba(255, 255, 255, 0.8); }
+.barSteps .stepNow { background: #facc15; border-color: #facc15; }
+.lostTag { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(0, 0, 0, 0.6); color: #fff; padding: 8px 16px; border-radius: 12px; font-size: clamp(1.1rem, 4vw, 2rem); font-weight: 800; pointer-events: none; }
+.pausedLayer { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: clamp(1.6rem, 6vw, 4rem); font-weight: 900; text-align: center; padding: 16px; }
+
+.setupBox { display: flex; flex-direction: column; gap: var(--space-2); }
+.setupIssue { font-size: clamp(1.4rem, 4.5vw, 2.4rem); font-weight: 800; margin: 0; }
+.progress { height: 14px; background: var(--surface-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+.progress > div { height: 100%; background: var(--accent); transition: width 0.15s; }
+.targetButtons { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.targetButtons button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+.controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.controls button { min-height: 52px; font-size: 1.05rem; }
+.meta { font-size: 0.8rem; color: var(--text-muted); }
+.checkRows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.checkRows li { display: flex; justify-content: space-between; gap: var(--space-2); font-weight: 600; }
+
+/* Summary */
+.summaryTable { width: 100%; border-collapse: collapse; }
+.summaryTable th, .summaryTable td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--border); }
+.big { font-size: 1.6rem; font-weight: 800; margin: 0; }
+
+/* "Free reps" switch (coached-sequence drills) */
+.switchRow { display: flex; align-items: flex-start; gap: var(--space-3); cursor: pointer; }
+.switchRow input { width: 1.6rem; height: 1.6rem; flex: none; margin-top: 0.15rem; accent-color: var(--accent); }
+
+/* Saved Live Coach sessions (dashboard + drill page) */
+.history { display: flex; flex-direction: column; gap: var(--space-3); }
+.historyList { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.historyItem { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
+.historyItem:last-child { border-bottom: none; }
+.historyMeta { font-size: 0.9rem; color: var(--text-muted); }
+.trendTable { width: 100%; border-collapse: collapse; }
+.trendTable th, .trendTable td { text-align: left; padding: var(--space-1) var(--space-2) var(--space-1) 0; vertical-align: top; }
+.trendRates { font-variant-numeric: tabular-nums; }

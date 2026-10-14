@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc -b",
     "lint": "eslint .",
+    "benchmark": "vite-node scripts/benchmark.ts",
     "postinstall": "node scripts/copy-mediapipe-wasm.mjs"
   },
   "dependencies": {

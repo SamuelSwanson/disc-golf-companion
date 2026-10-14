@@ -33,13 +33,29 @@ export const MEASUREMENT_CATALOG = {
   "min-shoulder-arm-angle-pull": { label: "Smallest upper arm vs shoulder line angle during the pull", unit: "deg", views: ["rear", "front-oblique", "side"] },
   "arm-torso-angle-power-pocket": { label: "Upper arm vs torso in the power pocket (elbow up and away)", unit: "deg", views: ["rear", "front-oblique", "side"] },
   "min-arm-torso-angle-pull": { label: "Smallest upper arm vs torso angle during the pull", unit: "deg", views: ["rear", "front-oblique", "side"] },
+  // WINDOW (multi-frame) measurements — statistics over a span of frames anchored on events, so an
+  // event that is a frame or two off barely changes them (docs/MEASUREMENTS.md §5, windows.ts).
+  "shoulder-arm-angle-pull-median": { label: "Upper arm vs shoulder line, typical value over the late pull (median)", unit: "deg", views: ["rear", "front-oblique", "side"], span: true, shortLabel: "Late pull" },
+  "shoulder-arm-angle-pull-in-range": { label: "Share of the late pull with the upper arm at or past the target angle to the shoulder line", unit: "ratio", views: ["rear", "front-oblique", "side"], span: true, shortLabel: "Late pull" },
+  "arm-torso-angle-pull-median": { label: "Upper arm vs torso, typical value over the late pull (median)", unit: "deg", views: ["rear", "front-oblique", "side"], span: true, shortLabel: "Late pull" },
+  "elbow-ahead-share-pull": { label: "Share of the late pull with the throwing elbow ahead of the chest (toward the target)", unit: "ratio", views: ["side"], span: true, shortLabel: "Elbow ahead?" },
+  "plant-foot-slide-early": { label: "Plant-foot slide in the 150 ms after landing", unit: "bodyHeights", views: ["side", "rear"], span: true, shortLabel: "Brace (foot)" },
+  "plant-foot-turn-early": { label: "Plant-foot turn toward the target in the 150 ms after landing (+ = toe turned toward the target)", unit: "deg", views: ["rear", "front-oblique"], span: true, shortLabel: "Brace (foot turn)" },
+  "plant-knee-give-early": { label: "Extra plant-knee bend in the 150 ms after landing (− = the knee bent more)", unit: "deg", views: ["side"], span: true, shortLabel: "Brace (knee)" },
+  "head-sway-throw": { label: "Head movement range across the throw (plant → release)", unit: "bodyHeights", views: ["side", "rear"], span: true, shortLabel: "Head range" },
+  "follow-through-sway": { label: "Head sway while holding the finish after release", unit: "bodyHeights", views: ["side", "rear"], span: true, shortLabel: "Finish hold" },
+  "hip-shoulder-separation-lag": { label: "Hips → shoulders turning delay, from the whole turn (+ = shoulders follow the hips)", unit: "ms", views: ["rear", "front-oblique"], span: true, shortLabel: "Hips → shoulders" },
   // Rotation proxies (estimates — rear/front views only)
   "shoulder-width-ratio-at-plant": { label: "Apparent shoulder width ÷ hip width at plant (rotation proxy)", unit: "ratio", views: ["rear", "front-oblique"] },
   // Timing intervals
   "interval-plant-to-release": { label: "Plant-foot contact → release", unit: "ms", views: ["side", "rear", "front-oblique", "other"] },
   "interval-plant-to-brace": { label: "Plant-foot contact → brace", unit: "ms", views: ["side", "rear", "front-oblique", "other"] },
-  "interval-plant-to-pelvis-start": { label: "Plant-foot contact → pelvis rotation start", unit: "ms", views: ["rear", "front-oblique", "side"] },
-  "interval-pelvis-to-torso-start": { label: "Pelvis rotation start → torso rotation start", unit: "ms", views: ["rear", "front-oblique", "side"] },
+  "interval-plant-to-reach-back": { label: "Plant-foot contact → full reach-back (+ = full reach-back after plant)", unit: "ms", views: ["side", "rear", "front-oblique", "other"] },
+  // Hips fire = pelvis rotation start. Owner's model: at or just after plant, together with full reach-back.
+  "interval-plant-to-pelvis-start": { label: "Plant-foot contact → hips fire (− = hips fired before plant)", unit: "ms", views: ["rear", "front-oblique", "side"] },
+  "interval-reach-back-to-pelvis-start": { label: "Full reach-back → hips fire (+ = hips fired after reach-back)", unit: "ms", views: ["side", "rear", "front-oblique"] },
+  "interval-pelvis-start-to-power-pocket": { label: "Hips fire → power pocket", unit: "ms", views: ["side", "rear", "front-oblique"] },
+  "interval-pelvis-to-torso-start": { label: "Hips fire (pelvis rotation start) → torso rotation start", unit: "ms", views: ["rear", "front-oblique", "side"] },
   "interval-torso-to-arm": { label: "Torso rotation start → upper-arm acceleration", unit: "ms", views: ["rear", "front-oblique", "side"] },
   "interval-arm-to-release": { label: "Upper-arm acceleration → release", unit: "ms", views: ["side", "rear", "front-oblique", "other"] },
   "interval-elbow-to-release": { label: "Elbow extension → release", unit: "ms", views: ["side", "rear", "front-oblique", "other"] },

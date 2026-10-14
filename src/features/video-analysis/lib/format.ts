@@ -1,7 +1,12 @@
+import { percentOfText } from "../../../core/measurements/idealWords";
 import type { Measurement, MeasurementKind, MeasurementUnit } from "../../../core/measurements/types";
 import type { CameraView, TargetDirection, ThrowSetup } from "../../../core/pose/types";
 
-export function formatValue(value: number | null, unit: MeasurementUnit, id?: string): string {
+/**
+ * A value with its unit. Share measurements read as a percentage of their window ("82% of the late
+ * pull"); with `bare` (e.g. for a difference) just "82%".
+ */
+export function formatValue(value: number | null, unit: MeasurementUnit, id?: string, bare = false): string {
   if (value == null || !Number.isFinite(value)) return "—";
   switch (unit) {
     case "deg":
@@ -9,7 +14,12 @@ export function formatValue(value: number | null, unit: MeasurementUnit, id?: st
     case "ms":
       return `${Math.round(value)} ms`;
     case "ratio":
-      return id === "pose-detection-rate" ? `${Math.round(value * 100)} %` : value.toFixed(2);
+      if (id === "pose-detection-rate") return `${Math.round(value * 100)} %`;
+      if (id) {
+        const share = percentOfText(id, value);
+        if (share) return bare ? `${Math.round(value * 100)}%` : share;
+      }
+      return value.toFixed(2);
     case "bodyHeights":
       return `${value.toFixed(2)} × body height`;
     case "px":

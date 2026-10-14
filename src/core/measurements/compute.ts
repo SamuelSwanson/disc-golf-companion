@@ -1,18 +1,42 @@
 // CONTRACT (owned by the events/measurements agent): signatures must stay as-is.
 import type { DetectedEvent, ThrowEventType } from "../events/types";
-import { isUserCleared, THROW_EVENT_LABELS } from "../events/types";
+import { isUserCleared } from "../events/types";
 import { describeReachBackWindow, edgeCaveat, reachBackAt, reachBackFrameValue, reachBackWindow, searchReachBack, type ReachBackGeometry } from "../events/reachBack";
-import { apparentFootLength, FOOT_ANGLE_PARAMS, footAngleFrame, rearToeSide, type FootAngleFrame, type FootAngleGeometry } from "./footAngle";
+import { FOOT_ANGLE_PARAMS } from "./footAngle";
 import { nearPeakSpan, spanDurationMs } from "./span";
-import { jointAngleDeg, leanFromVerticalDeg, type Point2 } from "../geometry/angles";
+import { leanFromVerticalDeg } from "../geometry/angles";
 import { setupLandmarks } from "../pose/sides";
-import { MIN_RELIABLE_VISIBILITY, LM, type CameraView, type Landmark, type PoseFrame, type ThrowSetup } from "../pose/types";
-import { bodyHeightScale, type BodyScale } from "../signal/bodyScale";
+import { LM, type CameraView, type Landmark, type PoseFrame, type ThrowSetup } from "../pose/types";
+import { bodyHeightScale } from "../signal/bodyScale";
 import { MEASUREMENT_CATALOG, type MeasurementId } from "./catalog";
 import { computeIntervalsWithOptions } from "./intervals";
 import { applyEventCap, applyVisibilityCap, fpsTimingCap, QualityTracker } from "./quality";
-import type { Measurement, MeasurementKind } from "./types";
+import type { Measurement } from "./types";
+import {
+  ARM_ANGLE_PARAMS,
+  Builder,
+  footMedian,
+  footSeries,
+  frameNo,
+  indexOfFrame,
+  joint,
+  maxShoulderWidth,
+  meanRawVisibility,
+  midAvailable,
+  powerPocket,
+  reliable,
+  sampleAround,
+  shoulderWidth,
+  SIDE_VIEW_ARM_ANGLE_REASON,
+  type Ctx,
+  type Sample,
+} from "./ctx";
+import { computeWindowMeasurements, WINDOW_METHOD_IDS } from "./windowMeasures";
+import { eventSlackFrames, rollingMedian3 } from "./windows";
 
+export { ARM_ANGLE_PARAMS, SIDE_VIEW_ARM_ANGLE_REASON } from "./ctx";
+export { WINDOW_PARAMS } from "./windows";
+export { WINDOW_METHOD_IDS } from "./windowMeasures";
 export { computeIntervalsWithOptions, INTERVAL_DEFINITIONS, INTERVAL_METHOD_ID, type IntervalOptions } from "./intervals";
 
 /** Method ids documented in docs/MEASUREMENTS.md. */
@@ -30,6 +54,7 @@ export const METHOD_IDS = {
   detectionRate: "pose-detection-rate-v1",
   footAngle: "plant-foot-angle-v1",
   reachBackHold: "reach-back-hold-v1",
+  ...WINDOW_METHOD_IDS,
 } as const;
 
 export interface MeasurementOptions {
@@ -52,152 +77,6 @@ export function computeIntervals(events: DetectedEvent[], fps: number): Measurem
 
 // ---------------------------------------------------------------------------------------------
 
-interface Ctx {
-  frames: PoseFrame[];
-  setup: ThrowSetup;
-  fps: number;
-  aspect: number;
-  aspectSupplied: boolean;
-  body: BodyScale | null;
-  lm: ReturnType<typeof setupLandmarks>;
-  events: Map<ThrowEventType, { event: DetectedEvent; idx: number }>;
-  /** +1 if the target is image-right, −1 image-left, null otherwise. */
-  dir: 1 | -1 | null;
-  /** Event types the user explicitly cleared (and did not mark again). */
-  cleared: Set<ThrowEventType>;
-}
-
-function reliable(l: Landmark | undefined): l is Landmark {
-  return !!l && l.visibility >= MIN_RELIABLE_VISIBILITY && Number.isFinite(l.x) && Number.isFinite(l.y);
-}
-
-function indexOfFrame(frames: PoseFrame[], frameIndex: number): number | null {
-  let best: number | null = null, bestD = Infinity;
-  frames.forEach((f, i) => {
-    const d = Math.abs(f.frameIndex - frameIndex);
-    if (d < bestD) { bestD = d; best = i; }
-  });
-  return bestD <= 1 ? best : null;
-}
-
-function medianOf(v: number[]): number {
-  const s = [...v].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
-}
-
-/** Midpoint of two landmarks, or the one that is reliable if only one is. */
-function midAvailable(l: Landmark[], a: number, b: number): (Point2 & { vis: number }) | null {
-  const la = l[a], lb = l[b];
-  const ra = reliable(la), rb = reliable(lb);
-  if (ra && rb) return { x: (la.x + lb.x) / 2, y: (la.y + lb.y) / 2, vis: (la.visibility + lb.visibility) / 2 };
-  if (ra) return { x: la.x, y: la.y, vis: la.visibility };
-  if (rb) return { x: lb.x, y: lb.y, vis: lb.visibility };
-  return null;
-}
-
-type PerFrame = (l: Landmark[]) => { value: number; vis: number } | null;
-
-interface Sample { value: number; vis: number; used: number; idx: number }
-
-/** Median of a per-frame quantity over idx−1..idx+1; needs ≥ 2 reliable frames (or all, at clip edges). */
-function sampleAround(ctx: Ctx, idx: number, fn: PerFrame): Sample | null {
-  const vals: number[] = [], vis: number[] = [];
-  let windowSize = 0;
-  for (let i = idx - 1; i <= idx + 1; i++) {
-    const f = ctx.frames[i];
-    if (!f) continue;
-    windowSize++;
-    if (!f.landmarks) continue;
-    const r = fn(f.landmarks);
-    if (r && Number.isFinite(r.value)) { vals.push(r.value); vis.push(r.vis); }
-  }
-  if (vals.length < Math.min(2, windowSize) || vals.length === 0) return null;
-  return { value: medianOf(vals), vis: vis.reduce((a, b) => a + b, 0) / vis.length, used: vals.length, idx };
-}
-
-function joint(ctx: Ctx, a: number, b: number, c: number): PerFrame {
-  return (l) => {
-    const pa = l[a], pb = l[b], pc = l[c];
-    if (!reliable(pa) || !reliable(pb) || !reliable(pc)) return null;
-    const v = jointAngleDeg(pa, pb, pc, ctx.aspect);
-    return Number.isFinite(v) ? { value: v, vis: Math.min(pa.visibility, pb.visibility, pc.visibility) } : null;
-  };
-}
-
-class Builder {
-  readonly q = new QualityTracker();
-  value: number | null = null;
-  frameRange: [number, number] | null = null;
-  constructor(readonly ctx: Ctx, readonly id: MeasurementId, readonly kind: MeasurementKind, readonly methodId: string) {
-    const views = MEASUREMENT_CATALOG[id].views as readonly CameraView[];
-    if (views[0] !== ctx.setup.view) this.q.cap("moderate", `Best measured from the ${views[0]} view (this clip: ${ctx.setup.view}).`);
-  }
-  geometry(): this {
-    if (!this.ctx.aspectSupplied) this.q.cap("low", "Video aspect ratio was not supplied, so angles and distances assume a square frame and may be distorted.");
-    return this;
-  }
-  needEvent(type: ThrowEventType): { event: DetectedEvent; idx: number } | null {
-    const e = this.ctx.events.get(type);
-    if (!e) {
-      this.q.cap("insufficient", `${THROW_EVENT_LABELS[type]} is not marked — mark it to get this value.`);
-      return null;
-    }
-    applyEventCap(this.q, e.event);
-    return e;
-  }
-  needBody(): BodyScale | null {
-    if (!this.ctx.body) {
-      this.q.cap("insufficient", "Body size could not be measured (nose and both ankles not reliably visible in enough frames).");
-      return null;
-    }
-    if (this.ctx.body.framesUsed < 10) this.q.cap("moderate", `Body size estimated from only ${this.ctx.body.framesUsed} frames.`);
-    return this.ctx.body;
-  }
-  needDirection(): 1 | -1 | null {
-    if (this.ctx.dir === null) this.q.cap("insufficient", "Target direction must be image-left or image-right for this measurement.");
-    return this.ctx.dir;
-  }
-  fastPhase(): this {
-    const fps = this.ctx.fps;
-    if (fps < 60) this.q.cap("low", `At ${fps} fps the arm moves a long way between frames near release, and blur is likely.`);
-    else if (fps < 120) this.q.cap("moderate", `At ${fps} fps the arm can move noticeably between frames near release.`);
-    return this;
-  }
-  slowPhase(): this {
-    if (this.ctx.fps < 24) this.q.cap("low", `Very low frame rate (${this.ctx.fps} fps).`);
-    return this;
-  }
-  sample(s: Sample | null, what: string): Sample | null {
-    if (!s) {
-      this.q.cap("insufficient", `${what} not reliably visible around this frame.`);
-      return null;
-    }
-    applyVisibilityCap(this.q, s.vis, what);
-    if (s.used < 3) this.q.note(`Based on ${s.used} of 3 frames around the event.`);
-    return s;
-  }
-  build(): Measurement {
-    const cat = MEASUREMENT_CATALOG[this.id];
-    const insufficient = this.q.insufficient || this.value === null || !Number.isFinite(this.value);
-    return {
-      id: this.id,
-      label: cat.label,
-      value: insufficient ? null : this.value,
-      unit: cat.unit,
-      kind: this.kind,
-      quality: insufficient ? "insufficient" : this.q.level,
-      qualityReasons: this.q.reasons,
-      methodId: this.methodId,
-      view: this.ctx.setup.view,
-      frameRange: this.frameRange,
-    };
-  }
-}
-
-function frameNo(ctx: Ctx, idx: number): number {
-  return (ctx.frames[idx] as PoseFrame).frameIndex;
-}
 
 // --- individual measurements ------------------------------------------------------------------
 
@@ -402,6 +281,17 @@ export const REACH_BACK_HOLD_PARAMS = {
   maxGapFrames: 1,
 } as const;
 
+/** Highest 3-frame running median within ± slack of idx, if it beats `atIdx`; else idx itself. */
+function localPeak(series: (number | null)[], idx: number, slack: number, atIdx: number): { idx: number; value: number } {
+  const med = rollingMedian3(series);
+  let best = { idx, value: atIdx };
+  for (let i = Math.max(0, idx - slack); i <= Math.min(series.length - 1, idx + slack); i++) {
+    const v = med[i];
+    if (v !== null && v !== undefined && v > best.value) best = { idx: i, value: v };
+  }
+  return best;
+}
+
 /**
  * How long the throwing wrist stays within 95% of its full reach-back distance (behind the hips,
  * along the target direction), as the contiguous span of frames containing the full reach-back
@@ -424,7 +314,13 @@ function reachBackHold(ctx: Ctx, rb: ReachBackResult): Measurement {
   // Raw per-frame values (not the 3-frame median), so one hidden frame is a one-frame gap.
   const series = ctx.frames.map((f) => (f.landmarks ? (reachBackFrameValue(f.landmarks, g)?.value ?? null) : null));
   const pct = Math.round(REACH_BACK_HOLD_PARAMS.nearPeakFraction * 100);
-  const span = nearPeakSpan(series, rb.bestIdx, REACH_BACK_HOLD_PARAMS.nearPeakFraction, REACH_BACK_HOLD_PARAMS.maxGapFrames, base.value);
+  // Anchor on the LOCAL PEAK of the 3-frame running median within ± event slack of the full
+  // reach-back frame, so a mark a frame or two off the true peak doesn't lower the 95% bar (which
+  // would stretch the span).
+  const peak = localPeak(series, rb.bestIdx, eventSlackFrames(ctx.fps), base.value);
+  if (peak.idx !== rb.bestIdx)
+    b.q.note(`Timed from the furthest-back moment nearby (frame ${frameNo(ctx, peak.idx)}, ${Math.abs(peak.idx - rb.bestIdx)} frame${Math.abs(peak.idx - rb.bestIdx) === 1 ? "" : "s"} from the full reach-back frame).`);
+  const span = nearPeakSpan(series, peak.idx, REACH_BACK_HOLD_PARAMS.nearPeakFraction, REACH_BACK_HOLD_PARAMS.maxGapFrames, peak.value);
   if (!span) {
     b.q.cap("insufficient", "The throwing wrist never got behind the hips (as seen by the camera), so there is no reach-back to time.");
     return b.build();
@@ -449,75 +345,6 @@ const FOOT_SIDE_VIEW_REASON =
 const FOOT_ESTIMATE_REASON = "This is a flat (2D) view of the foot's direction on the ground, so it is never rated above moderate.";
 const FOOT_MEANING = "90° = plant foot roughly perpendicular to the target line; more than 90° = toe turned away from the target (closed); less = toe turned toward the target (open).";
 
-interface FootSeries {
-  g: FootAngleGeometry;
-  /** Per array index: the per-frame reading, or null when heel/toe weren't reliably seen. */
-  at: Array<(FootAngleFrame & { vis: number }) | null>;
-  calibrated: boolean;
-}
-
-function footSeries(ctx: Ctx, b: Builder, body: BodyScale): FootSeries | null {
-  const { view, targetDirection } = ctx.setup;
-  let dir: 1 | -1 | null = null;
-  let depthUp: 1 | -1 = 1;
-  if (view === "side") {
-    dir = b.needDirection();
-    if (dir === null) return null;
-  } else if (targetDirection === "away-from-camera" || targetDirection === "toward-camera") {
-    depthUp = targetDirection === "away-from-camera" ? 1 : -1;
-  } else {
-    depthUp = view === "rear" ? 1 : -1;
-    b.q.note(view === "rear" ? "Assumed the target is straight away from the camera (rear view)." : "Assumed the target is roughly toward the camera (front-oblique view).");
-  }
-  const assumed = FOOT_ANGLE_PARAMS.footLengthBodyHeights * body.value;
-  // The feet's true-size component can't be longer than the foot: the longest seen raises the assumption.
-  const longest: number[] = [];
-  for (const f of ctx.frames) {
-    const l = f.landmarks;
-    if (!l) continue;
-    let best = 0;
-    for (const s of [ctx.lm.plant, ctx.lm.trailLeg]) {
-      const h = l[s.heel], t = l[s.toe];
-      if (reliable(h) && reliable(t)) best = Math.max(best, apparentFootLength(h, t, ctx.aspect));
-    }
-    if (best > 0) longest.push(best);
-  }
-  longest.sort((x, y) => x - y);
-  const observed = longest.length >= 5 ? (longest[Math.min(longest.length - 1, Math.floor(FOOT_ANGLE_PARAMS.calibrationPercentile * (longest.length - 1)))] as number) : 0;
-  const footLength = Math.max(assumed, observed);
-  const g: FootAngleGeometry = {
-    view,
-    dir,
-    depthUp,
-    toeSide: (depthUp * rearToeSide(ctx.setup.style, ctx.setup.handedness)) as 1 | -1,
-    aspect: ctx.aspect,
-    footLength,
-  };
-  const at = ctx.frames.map((f) => {
-    const l = f.landmarks;
-    const h = l?.[ctx.lm.plant.heel], t = l?.[ctx.lm.plant.toe];
-    if (!reliable(h) || !reliable(t)) return null;
-    const r = footAngleFrame(h, t, g);
-    return r ? { ...r, vis: Math.min(h.visibility, t.visibility) } : null;
-  });
-  return { g, at, calibrated: observed > assumed * 1.1 };
-}
-
-/** Median reading over array indices [from, to]; null with fewer than `minFrames` usable frames. */
-function footMedian(fs: FootSeries, from: number, to: number, minFrames: number) {
-  const rows = fs.at.slice(Math.max(0, from), to + 1).filter((x): x is NonNullable<typeof x> => x !== null);
-  if (rows.length < minFrames || rows.length === 0) return null;
-  const share = (p: (r: (typeof rows)[number]) => boolean) => rows.filter(p).length / rows.length;
-  return {
-    value: medianOf(rows.map((r) => r.value)),
-    vis: rows.reduce((a, r) => a + r.vis, 0) / rows.length,
-    used: rows.length,
-    total: Math.min(fs.at.length - 1, to) - Math.max(0, from) + 1,
-    signUnclear: share((r) => r.signUnclear) > 0.5,
-    wrongSide: share((r) => r.wrongSide) > 0.5,
-    tooLong: share((r) => r.ratio > FOOT_ANGLE_PARAMS.maxRatio) > 0.5,
-  };
-}
 
 function plantFootAngle(ctx: Ctx): { angle: Measurement; rotation: Measurement } {
   const make = (id: MeasurementId) => {
@@ -602,25 +429,6 @@ function widthRatio(ctx: Ctx): Measurement {
 
 // --- upper-arm angles in the power pocket (shoulder collapse / elbow hugging) -----------------
 
-/** Placeholder tuning for the upper-arm angle estimates (shoulder-arm-angle-2d-v1, arm-torso-angle-2d-v1). */
-export const ARM_ANGLE_PARAMS = {
-  /** Without a marked release, the pull window ends this long after the power pocket (s). */
-  pullAfterPocketS: 0.15,
-  /** Frames whose landmarks average below this visibility are ignored when looking for the minimum. */
-  minPullVisibility: 0.6,
-  /** Lead (non-throwing) shoulder visibility below this caps the shoulder-arm angle at "low". */
-  leadShoulderMinVisibility: 0.6,
-  /** Side view: shoulder line at least this fraction of its widest in the clip counts as "facing the camera"… */
-  wideShoulderFraction: 0.6,
-  /** …provided that widest apparent width is itself at least this many body heights (a real front/back-on view). */
-  wideShoulderMinBodyHeights: 0.12,
-  /** Shoulder line shorter than this (body heights) is nearly edge-on: its direction is unreliable. */
-  edgeOnShoulderBodyHeights: 0.08,
-} as const;
-
-/** Quality reason shown whenever one of these angles comes from a side-view clip. */
-export const SIDE_VIEW_ARM_ANGLE_REASON =
-  "From a side view this angle opens toward/away from the camera, so the app sees only part of it — a rear-view clip gives a better reading.";
 
 const ARM_ANGLE_ESTIMATE_REASON = "This is a flat (2D) view of a 3D angle, so it is never rated above moderate.";
 
@@ -645,49 +453,6 @@ const ARM_ANGLE_IDS: Record<ArmAngleKind, { pocket: MeasurementId; "pull-min": M
   },
 };
 
-/** Apparent shoulder width (aspect-corrected, image-height units). */
-function shoulderWidth(ctx: Ctx): PerFrame {
-  return (l) => {
-    const a = l[LM.leftShoulder], c = l[LM.rightShoulder];
-    if (!reliable(a) || !reliable(c)) return null;
-    return { value: Math.hypot((a.x - c.x) * ctx.aspect, a.y - c.y), vis: Math.min(a.visibility, c.visibility) };
-  };
-}
-
-/** Widest apparent shoulder width in the clip (median of 3 around each frame, so one noisy frame can't set it). */
-function maxShoulderWidth(ctx: Ctx): number | null {
-  const fn = shoulderWidth(ctx);
-  let best: number | null = null;
-  for (let i = 0; i < ctx.frames.length; i++) {
-    const s = sampleAround(ctx, i, fn);
-    if (s && (best === null || s.value > best)) best = s.value;
-  }
-  return best;
-}
-
-/** Mean RAW visibility of one landmark over array indices [from, to] (missing frames count as 0). */
-function meanRawVisibility(ctx: Ctx, lmIdx: number, from: number, to: number): number {
-  let sum = 0, n = 0;
-  for (let i = Math.max(0, from); i <= Math.min(ctx.frames.length - 1, to); i++) {
-    const l = ctx.frames[i]?.landmarks?.[lmIdx];
-    sum += l && Number.isFinite(l.visibility) ? l.visibility : 0;
-    n++;
-  }
-  return n ? sum / n : 0;
-}
-
-/** Power-pocket frame: upper-arm acceleration (a hand mark wins), else elbow extension. */
-function powerPocket(ctx: Ctx, b: Builder): { event: DetectedEvent; idx: number } | null {
-  const arm = ctx.events.get("arm-acceleration");
-  const e = arm ?? ctx.events.get("elbow-extension");
-  if (!e) {
-    b.q.cap("insufficient", "The power pocket (upper-arm acceleration) is not marked — mark it to get this value.");
-    return null;
-  }
-  applyEventCap(b.q, e.event);
-  if (!arm) b.q.note("Upper-arm acceleration isn't marked, so the power pocket was placed at elbow extension, which is usually a little later.");
-  return e;
-}
 
 function armAngle(ctx: Ctx, kind: ArmAngleKind, at: "pocket" | "pull-min"): Measurement {
   const def = ARM_ANGLE_IDS[kind];
@@ -871,5 +636,7 @@ export function computeMeasurementsWithOptions(frames: PoseFrame[], setup: Throw
   add("min-shoulder-arm-angle-pull", () => armAngle(ctx, "shoulder-arm", "pull-min"));
   add("arm-torso-angle-power-pocket", () => armAngle(ctx, "arm-torso", "pocket"));
   add("min-arm-torso-angle-pull", () => armAngle(ctx, "arm-torso", "pull-min"));
+  // Window (multi-frame) measurements: windowMeasures.ts (already filtered by view).
+  for (const m of computeWindowMeasurements(ctx)) add(m.id as MeasurementId, () => m);
   return out;
 }

@@ -3,7 +3,9 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../../data/db";
 import { updateSettings } from "../../data/repositories/settings";
-import { makeAnalysis, resetDb } from "../../data/testing/fixtures";
+import { makeAnalysis, makeLiveSession, resetDb } from "../../data/testing/fixtures";
+import { ALL_DRILLS } from "../../content/drills";
+import DrillDetailPage from "../drills/DrillDetailPage";
 import DashboardPage from "./DashboardPage";
 
 function renderDashboard() {
@@ -49,5 +51,35 @@ describe("DashboardPage", () => {
     await screen.findByRole("link", { name: /Only throw/ });
     expect(screen.queryByText(/Back up your analyses/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Compare two throws" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Live Coach history", () => {
+  it("the dashboard lists recent live sessions with pass rates; the drill page shows the trend", async () => {
+    const drill = ALL_DRILLS.find((d) => d.live)!;
+    const check = (rate: number) => [{ id: "c1", label: "Elbow ahead of chest line", judged: 10, passed: rate * 10, close: 0, failed: 10 - rate * 10, unknown: 0, passRate: rate }];
+    await db.liveSessions.bulkPut([
+      makeLiveSession({ drillId: drill.id, endedAt: "2026-10-01T10:00:00.000Z", checks: check(0.5) }),
+      makeLiveSession({ drillId: drill.id, endedAt: "2026-10-03T10:00:00.000Z", checks: check(0.9), freeReps: true, tempo: null, mostCommonFault: null }),
+    ]);
+    const { unmount } = renderDashboard();
+    expect(await screen.findByRole("heading", { name: "Recent Live Coach sessions" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: drill.name })[0]).toHaveAttribute("href", `/drills/${drill.id}#live-history`);
+    expect(screen.getByText(/Elbow ahead of chest line: 90%/)).toBeInTheDocument();
+    expect(screen.getByText(/Free reps/)).toBeInTheDocument();
+    unmount();
+
+    const router = createMemoryRouter([{ path: "/drills/:id", element: <DrillDetailPage /> }], { initialEntries: [`/drills/${drill.id}`] });
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("heading", { name: "Your Live Coach history" })).toBeInTheDocument();
+    const row = (await screen.findByText("50% → 90%")).closest("tr")!;
+    expect(row).toHaveTextContent("Elbow ahead of chest line");
+    expect(row).toHaveTextContent("Improving");
+  });
+
+  it("the dashboard shows no live section before any session is saved", async () => {
+    renderDashboard();
+    await screen.findByText("No analyses yet");
+    expect(screen.queryByText("Recent Live Coach sessions")).toBeNull();
   });
 });

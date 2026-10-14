@@ -113,6 +113,38 @@ describe("MeasurementsTable", () => {
   });
 });
 
+describe("MeasurementsTable — targets and bands", () => {
+  it("shows share measurements as % of the late pull, each value's band in words and its target, marking provisional ones", () => {
+    const ms = [
+      m({ id: "shoulder-arm-angle-pull-in-range", label: "Share in range", unit: "ratio", value: 0.82 }),
+      m({ id: "elbow-ahead-share-pull", label: "Elbow ahead", unit: "ratio", value: 0.6 }),
+      m({ id: "follow-through-sway", label: "Finish sway", unit: "bodyHeights", value: 0.2 }),
+      m({ id: "stride-length", label: "Stride", unit: "bodyHeights", value: 0.5, quality: "insufficient" }),
+    ];
+    render(<MeasurementsTable measurements={ms} onJump={() => {}} style="backhand" />);
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("82% of the late pull")).toBeInTheDocument();
+    expect(within(table).getByText("60% of the late pull")).toBeInTheDocument();
+    const rowOf = (name: RegExp) => screen.getByRole("button", { name }).closest("tr")!;
+    expect(within(rowOf(/Share in range/)).getByText("On target")).toBeInTheDocument();
+    expect(within(rowOf(/Share in range/)).getByText(/App target 80% or more/)).toBeInTheDocument();
+    expect(within(rowOf(/Share in range/)).queryByText(/provisional/)).toBeNull(); // the owner's own target
+    expect(within(rowOf(/Elbow ahead/)).getByText("Just outside target")).toBeInTheDocument();
+    expect(within(rowOf(/Finish sway/)).getByText("Outside watch range")).toBeInTheDocument();
+    expect(within(rowOf(/Finish sway/)).getByText(/provisional/)).toBeInTheDocument();
+    // A hidden value shows its target but no band.
+    expect(within(rowOf(/Stride/)).getByText(/App target 0.4 body heights or more/)).toBeInTheDocument();
+    expect(within(rowOf(/Stride/)).queryByText(/On target|Just outside|Outside watch/)).toBeNull();
+  });
+
+  it("an expanded row explains all three bands and where the numbers come from", () => {
+    render(<MeasurementsTable measurements={[m({ id: "follow-through-sway", label: "Finish sway", unit: "bodyHeights", value: 0.04 })]} onJump={() => {}} style="backhand" />);
+    fireEvent.click(screen.getByRole("button", { name: /Finish sway/ }));
+    expect(screen.getByText(/What the app aims for:/).closest("p")).toHaveTextContent(/target 0.05 body heights or less; watch 0.1 body heights or less; outside that = fault/);
+    expect(screen.getByText(/Provisional — the direction comes from general biomechanics reasoning/)).toBeInTheDocument();
+  });
+});
+
 describe("SummaryTab", () => {
   it("tells the user what to mark when there are no observations", () => {
     const onOpen = vi.fn();

@@ -1,7 +1,9 @@
 import { useId, useState } from "react";
 import type { Measurement } from "../../../core/measurements/types";
+import type { ThrowStyle } from "../../../core/pose/types";
 import { Button, QualityBadge } from "../../../ui/components";
 import { formatValue, GROUP_TEXT, groupMeasurements, KIND_TEXT, type MeasurementGroup } from "../lib/format";
+import { IdealBand, IdealDetails } from "./IdealBand";
 import s from "./va.module.css";
 
 /** True when a value must not be shown as a number (ARCHITECTURE Q5). */
@@ -12,7 +14,7 @@ export function isHiddenValue(m: Measurement): boolean {
 /** Groups shown in the table. Timing intervals live in the Advanced tab instead. */
 const TABLE_GROUPS: MeasurementGroup[] = ["posture", "quality"];
 
-function Row({ m, open, onToggle, onJump, rowId }: { m: Measurement; open: boolean; onToggle: () => void; onJump: (f: number) => void; rowId: string }) {
+function Row({ m, open, onToggle, onJump, rowId, style }: { m: Measurement; open: boolean; onToggle: () => void; onJump: (f: number) => void; rowId: string; style?: ThrowStyle }) {
   const hidden = isHiddenValue(m);
   const frame = m.frameRange?.[0];
   return (
@@ -26,15 +28,18 @@ function Row({ m, open, onToggle, onJump, rowId }: { m: Measurement; open: boole
             {m.label}
           </button>
         </th>
-        <td className={s.mono}>
-          {hidden ? (
-            <span className={s.hint}>
-              <span aria-hidden>—</span>
-              <span className={s.srOnly}>Not shown</span>
-            </span>
-          ) : (
-            formatValue(m.value, m.unit, m.id)
-          )}
+        <td>
+          <div className={s.valueCell}>
+            {hidden ? (
+              <span className={s.hint}>
+                <span aria-hidden>—</span>
+                <span className={s.srOnly}>Not shown</span>
+              </span>
+            ) : (
+              <span className={s.mono}>{formatValue(m.value, m.unit, m.id)}</span>
+            )}
+            <IdealBand id={m.id} value={m.value} style={style} usable={!hidden} />
+          </div>
         </td>
         <td>
           <QualityBadge quality={m.quality} reasons={m.qualityReasons} />
@@ -49,6 +54,7 @@ function Row({ m, open, onToggle, onJump, rowId }: { m: Measurement; open: boole
                   Not shown — {m.qualityReasons[0] ?? "not enough reliable data for a number"}.
                 </p>
               )}
+              <IdealDetails id={m.id} style={style} />
               <p className={s.small} style={{ margin: 0 }}>
                 <strong>{KIND_TEXT[m.kind]}</strong>
                 {m.kind === "estimate" ? " — an approximation from the 2D picture, not a direct measurement." : m.kind === "measured-2d" ? " — as it appears in the picture." : ""}
@@ -82,7 +88,7 @@ function Row({ m, open, onToggle, onJump, rowId }: { m: Measurement; open: boole
  * Rows expand to show the kind, quality reasons and a jump button. Values with insufficient
  * quality show "—". Timing intervals are deliberately excluded (see the Advanced tab).
  */
-export function MeasurementsTable({ measurements, onJump }: { measurements: Measurement[]; onJump: (frame: number) => void }) {
+export function MeasurementsTable({ measurements, onJump, style }: { measurements: Measurement[]; onJump: (frame: number) => void; style?: ThrowStyle }) {
   const id = useId();
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const groups = groupMeasurements(measurements);
@@ -125,14 +131,18 @@ export function MeasurementsTable({ measurements, onJump }: { measurements: Meas
                   </th>
                 </tr>
                 {groups[g].map((m) => (
-                  <Row key={m.id} m={m} open={open.has(m.id)} onToggle={() => toggle(m.id)} onJump={onJump} rowId={`${id}-${m.id}`} />
+                  <Row key={m.id} m={m} open={open.has(m.id)} onToggle={() => toggle(m.id)} onJump={onJump} rowId={`${id}-${m.id}`} style={style} />
                 ))}
               </tbody>
             ),
           )}
         </table>
       </div>
-      <p className={s.hint}>Tap a row for details. Angles and positions are as they appear in the 2D picture.</p>
+      <p className={s.hint}>
+        Tap a row for details. Angles and positions are as they appear in the 2D picture. The coloured chip shows where a value sits against the
+        app&apos;s target: green = on target, amber = just outside it (worth a look), red = outside the watch range. Targets marked
+        &ldquo;provisional&rdquo; are hand-picked starting values, still to be tuned from labelled throws.
+      </p>
     </div>
   );
 }

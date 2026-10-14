@@ -165,7 +165,8 @@ function ImportPreview(props: {
   const nSame = plan.identical.length;
   const nConf = plan.conflicting.length;
   const hasSettings = plan.backup.settings !== null;
-  const nothingToDo = nNew === 0 && nConf === 0 && !(hasSettings && props.restoreSettings);
+  const nLive = plan.newLiveSessions.length;
+  const nothingToDo = nNew === 0 && nConf === 0 && nLive === 0 && !(hasSettings && props.restoreSettings);
 
   return (
     <div className={s.section} aria-live="polite">
@@ -192,6 +193,12 @@ function ImportPreview(props: {
           <dd>{nConf}</dd>
         </div>
       </dl>
+      {(nLive > 0 || plan.existingLiveSessions > 0) && (
+        <p style={{ margin: 0 }}>
+          Live Coach sessions: {nLive} new
+          {plan.existingLiveSessions > 0 ? `, ${plan.existingLiveSessions} already on this device (left as they are)` : ""}.
+        </p>
+      )}
 
       {nConf > 0 && (
         <>
@@ -264,6 +271,7 @@ function ImportSummary({ result, fileName, onClose }: { result: ImportResult; fi
     result.keptBoth > 0 && `${result.keptBoth} added as copies`,
     result.skipped > 0 && `${result.skipped} kept as they were on this device`,
     result.identical > 0 && `${result.identical} already up to date`,
+    result.liveSessionsAdded > 0 && `${plural(result.liveSessionsAdded, "Live Coach session", "Live Coach sessions")} added`,
     result.settingsRestored && "Preferences restored",
   ].filter(Boolean) as string[];
 

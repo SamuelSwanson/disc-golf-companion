@@ -5,7 +5,10 @@ const NAV = [
   { to: "/", label: "Dashboard", end: true },
   { to: "/analyze", label: "Video Analysis" },
   { to: "/compare", label: "Compare" },
+  { to: "/training", label: "Training" },
+  { to: "/accuracy", label: "Labels & Accuracy" },
   { to: "/drills", label: "Drills" },
+  { to: "/live", label: "Live Coach" },
   { to: "/resources", label: "Resources" },
   { to: "/settings", label: "Settings & Data" },
 ];

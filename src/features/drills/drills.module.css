@@ -58,3 +58,11 @@
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
 }
+
+/* "Coach me live" link styled as a primary button */
+.liveButton {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-4);
+  border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-contrast);
+  font-weight: 700; text-decoration: none;
+}
+.liveButton:hover { background: var(--accent-strong); }

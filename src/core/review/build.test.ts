@@ -4,7 +4,9 @@ import type { CoachingResult, Observation } from "../coaching/types";
 import { THROW_EVENT_TYPES, type DetectedEvent, type EventStatus, type ThrowEventType } from "../events/types";
 import type { Measurement, Quality } from "../measurements/types";
 import { LM, type ThrowSetup } from "../pose/types";
-import { annotationsAtFrame, buildReviewMoments, observationPhases, PHASE_MEASUREMENTS, speakable } from "./build";
+import { computeIntervalsWithOptions } from "../measurements/intervals";
+import { annotationsAtFrame, buildReviewMoments, hipTimingBandLines, observationPhases, PHASE_MEASUREMENTS, REVIEW_WINDOW_IDS, speakable } from "./build";
+import { idealPhaseOf } from "../measurements/idealRanges";
 import { MOMENT_EVENT, THROW_PHASE_LABELS, THROW_PHASES, type OverlayAnnotation, type ReviewInput } from "./types";
 
 const SETUP: ThrowSetup = { style: "backhand", handedness: "right", view: "side", targetDirection: "image-right" };
@@ -189,11 +191,22 @@ describe("buildReviewMoments — flags", () => {
       ["plant-knee-flex-change", "release"],
       ["reach-back-wrist-distance", "reach-back"],
       ["max-elbow-extension", "power-pocket"],
+      // Hip timing moved from full reach-back / power pocket to its own moment.
+      ["interval-plant-to-pelvis-start", "hips-fire"],
+      ["interval-reach-back-to-pelvis-start", "hips-fire"],
+      ["interval-pelvis-start-to-power-pocket", "hips-fire"],
+      ["interval-pelvis-to-torso-start", "hips-fire"],
     ];
     for (const [id, phase] of cases) expect(observationPhases(obs("x", [id]))).toEqual([phase]);
     expect(observationPhases(obs("x", ["pose-detection-rate"]))).toEqual([]);
     expect(observationPhases(obs("x", [], ["release"]))).toEqual(["release"]);
-    expect(PHASE_MEASUREMENTS["follow-through"]).toEqual([]);
+    // Window (multi-frame) measurements sit on the phase the ideal-positions table gives them.
+    for (const id of REVIEW_WINDOW_IDS) expect(observationPhases(obs("x", [id]))).toEqual([idealPhaseOf(id)]);
+    expect(PHASE_MEASUREMENTS["follow-through"]).toEqual(["follow-through-sway"]);
+    expect(PHASE_MEASUREMENTS["power-pocket"]).toEqual(expect.arrayContaining(["shoulder-arm-angle-pull-median", "shoulder-arm-angle-pull-in-range", "arm-torso-angle-pull-median", "elbow-ahead-share-pull"]));
+    expect(PHASE_MEASUREMENTS.plant).toEqual(expect.arrayContaining(["plant-foot-slide-early", "plant-foot-turn-early", "plant-knee-give-early"]));
+    expect(PHASE_MEASUREMENTS["hips-fire"]).toContain("hip-shoulder-separation-lag");
+    expect(PHASE_MEASUREMENTS.release).toContain("head-sway-throw");
   });
 
   it("unclear when the phase's measurements are all low quality or insufficient", () => {
@@ -228,9 +241,13 @@ describe("buildReviewMoments — flags", () => {
   it("shows at most three plain-language key values", () => {
     const ms = buildReviewMoments(input());
     const release = byPhase(ms, "release");
-    expect(release.details).toContain("Elbow angle at release: about 152° (as seen by the camera; 180° is a straight arm).");
+    expect(release.details).toContain(
+      "Elbow angle at release: about 152° (as seen by the camera; 180° is a straight arm). App target 155° or more (provisional) — just outside the target range (worth a look).",
+    );
     expect(release.details.filter((d) => /about|roughly|close to/.test(d)).length).toBeLessThanOrEqual(3);
-    expect(byPhase(ms, "reach-back").details).toContain("Your throwing hand reached about 30% of your height behind your hips.");
+    expect(byPhase(ms, "reach-back").details).toContain(
+      "Your throwing hand reached about 30% of your height behind your hips. App target 25% or more of your height (provisional) — within the app's target range.",
+    );
   });
 });
 
@@ -342,16 +359,20 @@ describe("wording", () => {
 });
 
 describe("throw order and editable moments", () => {
-  it("phases follow the owner's sequence: plant → full reach-back → power pocket → release → follow-through", () => {
-    expect([...THROW_PHASES]).toEqual(["plant", "reach-back", "power-pocket", "release", "follow-through"]);
+  it("phases follow the owner's sequence: plant → hips fire → full reach-back → power pocket → release → follow-through", () => {
+    // Was plant → reach-back → … before hips fire got its own moment.
+    expect([...THROW_PHASES]).toEqual(["plant", "hips-fire", "reach-back", "power-pocket", "release", "follow-through"]);
     expect(THROW_PHASE_LABELS["reach-back"]).toBe("Full reach-back");
+    expect(THROW_PHASE_LABELS["hips-fire"]).toBe("Hips fire");
   });
 
   it("maps every moment to exactly one editable event", () => {
     expect(MOMENT_EVENT).toEqual({
       plant: "plant-foot-contact",
+      "hips-fire": "pelvis-rotation-start",
       "reach-back": "max-reach-back",
-      "power-pocket": "arm-acceleration",
+      // Was "arm-acceleration" before the dedicated power-pocket event existed.
+      "power-pocket": "power-pocket",
       release: "release",
       "follow-through": "follow-through",
     });
@@ -408,12 +429,14 @@ describe("power pocket: upper-arm angles", () => {
       expect(PHASE_MEASUREMENTS["power-pocket"]).toContain(id);
   });
 
-  it("the card states both angles in plain words with the ~90° target", () => {
+  it("the card states both angles in plain words with the target from the ideal-positions table", () => {
     const m = pp(withArms(96, 92));
     expect(m.flag).toBe("nothing-flagged");
-    expect(m.details).toContain("Upper arm vs chest line: about 96° — target ~90° or more (as seen by the camera). Medium confidence.");
-    expect(m.details).toContain("Upper arm vs torso: about 92° — target ~90°, with the elbow up and away from the body (as seen by the camera). Medium confidence.");
-    expect(m.narration).toMatch(/Upper arm vs chest line: about 96 degrees, target about 90 degrees or more/);
+    expect(m.details).toContain("Upper arm vs chest line: about 96° (as seen by the camera). App target 90° or more — within the app's target range. Medium confidence.");
+    expect(m.details).toContain(
+      "Upper arm vs torso: about 92° — a bigger angle means the elbow is further up and away from the body (as seen by the camera). App target 80° or more — within the app's target range. Medium confidence.",
+    );
+    expect(m.narration).toMatch(/Upper arm vs chest line: about 96 degrees\. App target 90 degrees or more, within the app's target range/);
     expect(m.narration).not.toMatch(/[~°]/);
   });
 
@@ -454,7 +477,7 @@ describe("power pocket: upper-arm angles", () => {
         { kind: "marker", landmark: LM.rightElbow, text: "Elbow tucked", tone: "worth-a-look" },
       ]),
     );
-    expect(m.details.join(" ")).toMatch(/Upper arm vs chest line: about 78° — target ~90° or more/);
+    expect(m.details.join(" ")).toMatch(/Upper arm vs chest line: about 78° \(as seen by the camera\)\. App target 90° or more — outside the app's watch range/);
     expect(m.details.join(" ")).toMatch(/Keeping the elbow ahead of the chest line helps the arm stay sped up/);
     // The side-view caveat comes through in plain words.
     expect(m.details.join(" ")).toMatch(/Filmed from the side/);
@@ -470,5 +493,135 @@ describe("power pocket: upper-arm angles", () => {
     const texts = m.annotations.filter((a) => a.kind === "marker").map((a) => a.kind === "marker" && a.text);
     expect(texts).toContain("Arm lagging");
     expect(texts).not.toContain("Elbow tucked");
+  });
+});
+
+describe("hips fire moment", () => {
+  const FPS = 240;
+  const at = (type: ThrowEventType, frame: number, status: EventStatus = "manual", confidence: DetectedEvent["confidence"] = "high", note = ""): DetectedEvent => ({
+    type, status, frame, timeMs: (frame * 1000) / FPS, uncertaintyMs: 500 / FPS, confidence, note, detectorVersion: status === "manual" ? "manual" : "test",
+  });
+  /** Hand marks at 240 fps, with real intervals and real coaching rules. */
+  const hipsInput = (hips: DetectedEvent | null, view: ThrowSetup["view"] = "side", extra: DetectedEvent[] = []): ReviewInput => {
+    const marks = [at("plant-foot-contact", 240), at("max-reach-back", 246), at("power-pocket", 262), at("release", 288), ...extra];
+    const events = allEvents(Object.fromEntries([...marks, ...(hips ? [hips] : [])].map((e) => [e.type, e])));
+    const setup = { ...SETUP, view };
+    const measurements = computeIntervalsWithOptions(events, FPS, { view });
+    return {
+      setup, fps: FPS, events, measurements,
+      frames: Array.from({ length: 320 }, (_, i) => ({ frameIndex: i, timeMs: (i * 1000) / FPS, landmarks: null })),
+      coaching: runCoaching({ setup, fps: FPS, events, measurements }),
+    };
+  };
+  const hips = (inp: ReviewInput) => byPhase(buildReviewMoments(inp), "hips-fire");
+
+  it("is its own moment on the pelvis-rotation-start frame, between plant and full reach-back", () => {
+    const ms = buildReviewMoments(hipsInput(at("pelvis-rotation-start", 243, "estimated", "low")));
+    expect(ms.map((m) => m.phase).slice(0, 3)).toEqual(["plant", "hips-fire", "reach-back"]);
+    const m = byPhase(ms, "hips-fire");
+    expect(m.title).toBe("Hips fire");
+    expect(m.frame).toBe(243);
+    expect(m.eventType).toBe("pelvis-rotation-start");
+    expect(m.eventStatus).toBe("estimated");
+    expect(m.annotations).toEqual(
+      expect.arrayContaining([{ kind: "segment", from: LM.leftHip, to: LM.rightHip, label: "Hip line", tone: m.flag }]),
+    );
+  });
+
+  it("shows the hip-timing measurements in plain words, with ± uncertainty", () => {
+    const m = hips(hipsInput(at("pelvis-rotation-start", 252)));
+    expect(m.measurementIds).toEqual(expect.arrayContaining(["interval-plant-to-pelvis-start", "interval-reach-back-to-pelvis-start", "interval-pelvis-start-to-power-pocket"]));
+    expect(m.details).toContain(
+      "Hips fired about 50 ms after your plant foot landed (± 3 ms). App target: hips fire from 20 ms before to 60 ms after plant — this throw is within the app's target range.",
+    );
+    expect(m.details).toContain(
+      "Hips fired about 25 ms after full reach-back (± 3 ms). App target: hips fire from 50 ms before to 30 ms after full reach-back — this throw is within the app's target range.",
+    );
+    expect(m.details).toContain(
+      "From hips fire to the power pocket: about 42 ms (± 3 ms). App target: hips fire at least 50 ms before the power pocket — this throw is just outside the target range (worth a look).",
+    );
+    // The card lists the hip-timing bands straight from the ideal-positions table.
+    expect(m.details).toEqual(expect.arrayContaining(hipTimingBandLines()));
+    expect(hipTimingBandLines()[0]).toBe(
+      "App hip timing — Plant → hips fire: target -20 ms to 60 ms; watch -40 ms to 100 ms; outside that = fault (watch / outside edges provisional).",
+    );
+    expect(hipTimingBandLines()).toHaveLength(4);
+    expect(m.narration).toMatch(/50 milliseconds/);
+    expect(m.narration).not.toMatch(/\bms\b|±/);
+    // The timing no longer appears on the full reach-back card.
+    expect(byPhase(buildReviewMoments(hipsInput(at("pelvis-rotation-start", 252))), "reach-back").measurementIds).not.toContain("interval-plant-to-pelvis-start");
+  });
+
+  it("a gap within the ± uncertainty reads as 'about the same moment'", () => {
+    const m = hips(hipsInput(at("pelvis-rotation-start", 246)));
+    expect(m.details.some((d) => d.startsWith("Hips fired at about the same moment as full reach-back (± 3 ms)."))).toBe(true);
+  });
+
+  it("carries the hips-early finding (moved here from full reach-back)", () => {
+    const ms = buildReviewMoments(hipsInput(at("pelvis-rotation-start", 216)));
+    const m = byPhase(ms, "hips-fire");
+    expect(m.observationIds).toContain("hips-fire-early");
+    expect(m.flag).toBe("worth-a-look");
+    expect(m.annotations).toContainEqual({ kind: "marker", landmark: LM.rightHip, text: "Hips early", tone: "worth-a-look" });
+    expect(m.details).toContain(
+      "Hips fired about 100 ms before your plant foot landed (± 3 ms). App target: hips fire from 20 ms before to 60 ms after plant — this throw is outside the app's watch range.",
+    );
+    expect(byPhase(ms, "reach-back").observationIds).not.toContain("hips-fire-early");
+  });
+
+  it("carries the hips-late finding", () => {
+    const m = hips(hipsInput(at("pelvis-rotation-start", 270), "side"));
+    expect(m.observationIds).toContain("hips-fire-late");
+    expect(m.annotations).toContainEqual({ kind: "marker", landmark: LM.rightHip, text: "Hips late", tone: "worth-a-look" });
+  });
+
+  it("side-view estimate: says it's low confidence and that filming from behind is better", () => {
+    const text = hips(hipsInput(at("pelvis-rotation-start", 243, "estimated", "low"))).details.join(" ");
+    expect(text).toMatch(/From the side this is a rough, low-confidence estimate/);
+    expect(text).toMatch(/Filming from behind/);
+  });
+
+  it("rear-view estimate: states its confidence in words", () => {
+    const text = hips(hipsInput(at("pelvis-rotation-start", 243, "estimated", "moderate"), "rear")).details.join(" ");
+    expect(text).toMatch(/medium confidence/);
+    expect(text).not.toMatch(/Filming from behind/);
+  });
+
+  it("a hand mark says so", () => {
+    const m = hips(hipsInput(at("pelvis-rotation-start", 244)));
+    expect(m.eventStatus).toBe("manual");
+    expect(m.details[0]).toBe("You marked this frame yourself.");
+  });
+
+  it("not located from the side: says why in plain words", () => {
+    const note = "Not estimated: from this side view the hip line already looked edge-on (narrow) at plant, so its turn can't be seen.";
+    const m = hips(hipsInput({ ...at("pelvis-rotation-start", 0, "not-detected", "low", note), frame: null, timeMs: null, detectorVersion: "rotation-width-side-v1" }));
+    expect(m.frame).toBeNull();
+    expect(m.flag).toBe("unclear");
+    expect(m.headline).toBe("We couldn't locate your hips fire from this side view.");
+    expect(m.details.join(" ")).toMatch(/already looked edge-on/);
+    expect(m.details.join(" ")).toMatch(/Filming from behind/);
+    expect(m.details.join(" ")).not.toMatch(/throwing arm/);
+  });
+
+  it("side view without a plant: asks for the plant first", () => {
+    const base = hipsInput(null);
+    const events = base.events.map((e) => (e.type === "plant-foot-contact" ? ev("plant-foot-contact", null) : e));
+    const m = hips({ ...base, events });
+    expect(m.flag).toBe("not-marked");
+    expect(m.headline).toMatch(/mark the plant first/);
+  });
+
+  it("not located from behind, and a forehand from the side", () => {
+    const rear = hips(hipsInput(null, "rear"));
+    expect(rear.flag).toBe("unclear");
+    expect(rear.headline).toBe("We couldn't locate your hips fire in this clip.");
+    const fh = hips({ ...hipsInput(null), setup: { ...SETUP, style: "forehand" } });
+    expect(fh.details.join(" ")).toMatch(/only estimates hips fire for backhands/);
+  });
+
+  it("a hand-cleared hips fire says it was cleared", () => {
+    const cleared: DetectedEvent = { ...at("pelvis-rotation-start", 0), status: "not-detected", frame: null, timeMs: null };
+    expect(hips(hipsInput(cleared)).headline).toBe("You cleared the hips-fire mark.");
   });
 });

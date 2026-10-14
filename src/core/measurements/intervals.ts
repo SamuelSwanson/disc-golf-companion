@@ -9,10 +9,18 @@ import { MEASUREMENT_CATALOG, type MeasurementId } from "./catalog";
 import type { Measurement } from "./types";
 import { applyEventCap, fpsTimingCap, QualityTracker } from "./quality";
 
-export const INTERVAL_DEFINITIONS: ReadonlyArray<{ id: MeasurementId; from: ThrowEventType; to: ThrowEventType }> = [
+/**
+ * `signed: true` = either order is a normal throw (e.g. hips can fire just before or just after
+ * plant / full reach-back), so a negative value is a finding, not a marking mistake, and isn't
+ * downgraded for being negative.
+ */
+export const INTERVAL_DEFINITIONS: ReadonlyArray<{ id: MeasurementId; from: ThrowEventType; to: ThrowEventType; signed?: boolean }> = [
   { id: "interval-plant-to-release", from: "plant-foot-contact", to: "release" },
   { id: "interval-plant-to-brace", from: "plant-foot-contact", to: "brace-established" },
-  { id: "interval-plant-to-pelvis-start", from: "plant-foot-contact", to: "pelvis-rotation-start" },
+  { id: "interval-plant-to-reach-back", from: "plant-foot-contact", to: "max-reach-back", signed: true },
+  { id: "interval-plant-to-pelvis-start", from: "plant-foot-contact", to: "pelvis-rotation-start", signed: true },
+  { id: "interval-reach-back-to-pelvis-start", from: "max-reach-back", to: "pelvis-rotation-start", signed: true },
+  { id: "interval-pelvis-start-to-power-pocket", from: "pelvis-rotation-start", to: "power-pocket" },
   { id: "interval-pelvis-to-torso-start", from: "pelvis-rotation-start", to: "torso-rotation-start" },
   { id: "interval-torso-to-arm", from: "torso-rotation-start", to: "arm-acceleration" },
   { id: "interval-arm-to-release", from: "arm-acceleration", to: "release" },
@@ -59,6 +67,7 @@ export function computeIntervalsWithOptions(events: DetectedEvent[], fps: number
     const q = new QualityTracker();
     let value: number | null = null;
     let frameRange: [number, number] | null = null;
+    let uncertaintyMs: number | undefined;
     const kind = a?.status === "estimated" || b?.status === "estimated" ? "estimate" : "measured-2d";
     if (!usable(a) || !usable(b) || !fpsOk) {
       if (!fpsOk) q.cap("insufficient", "The video frame rate is unknown.");
@@ -75,11 +84,15 @@ export function computeIntervalsWithOptions(events: DetectedEvent[], fps: number
       if (cap.reason) q.cap(cap.level, cap.reason);
       applyEventCap(q, a);
       applyEventCap(q, b);
-      if (value < 0) {
+      if (value < 0 && def.signed) {
+        q.note(`Negative: ${THROW_EVENT_LABELS[def.to]} came before ${THROW_EVENT_LABELS[def.from]}.`);
+        if (u >= Math.abs(value)) q.cap("low", "The uncertainty is as large as the interval itself.");
+      } else if (value < 0) {
         q.cap("low", `${THROW_EVENT_LABELS[def.to]} comes BEFORE ${THROW_EVENT_LABELS[def.from]} (negative interval) — check the event marks.`);
       } else if (u >= Math.abs(value)) {
         q.cap("low", "The uncertainty is as large as the interval itself.");
       }
+      uncertaintyMs = u;
       if (a.frame !== null && b.frame !== null) frameRange = [Math.min(a.frame, b.frame), Math.max(a.frame, b.frame)];
     }
     out.push({
@@ -93,6 +106,7 @@ export function computeIntervalsWithOptions(events: DetectedEvent[], fps: number
       methodId: INTERVAL_METHOD_ID,
       view,
       frameRange,
+      ...(uncertaintyMs !== undefined ? { uncertaintyMs } : {}),
     });
   }
   return out;

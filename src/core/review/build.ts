@@ -4,8 +4,12 @@
 // no DOM, no clock. All wording is plain language for beginners and deliberately avoids verdicts
 // ("good"/"bad"): the coaching thresholds are unvalidated placeholder heuristics.
 import type { Observation } from "../coaching/types";
-import type { DetectedEvent, ThrowEventType } from "../events/types";
+import { isUserCleared, type DetectedEvent, type ThrowEventType } from "../events/types";
+import { pickPowerPocketEvent } from "../events/powerPocket";
+import { classifyIdeal, describeBands, describeTarget, IDEAL_RANGES, idealFor, idealPhaseOf, VERDICT_WORDS, type Band, type IdealRange } from "../measurements/idealRanges";
+import { isProvisionalTarget } from "../measurements/idealWords";
 import type { Measurement, Quality } from "../measurements/types";
+import { WINDOW_PARAMS } from "../measurements/windows";
 import { setupLandmarks } from "../pose/sides";
 import { LM, type ThrowStyle } from "../pose/types";
 import {
@@ -19,20 +23,64 @@ import {
 } from "./types";
 
 /**
+ * WINDOW (multi-frame) measurements shown on the review. Each one's phase is taken from the
+ * ideal-positions table (idealPhaseOf), so the review and the table can't disagree; a test checks it.
+ * Listed in the order they are shown within a phase.
+ */
+export const REVIEW_WINDOW_IDS = [
+  "plant-foot-slide-early",
+  "plant-foot-turn-early",
+  "plant-knee-give-early",
+  "hip-shoulder-separation-lag",
+  "shoulder-arm-angle-pull-in-range",
+  "elbow-ahead-share-pull",
+  "shoulder-arm-angle-pull-median",
+  "arm-torso-angle-pull-median",
+  "head-sway-throw",
+  "follow-through-sway",
+] as const;
+
+function windowIdsFor(phase: ThrowPhase): string[] {
+  return REVIEW_WINDOW_IDS.filter((id) => idealPhaseOf(id) === phase);
+}
+
+/**
  * Which phase each catalog measurement belongs to. Used to tie coaching observations (via their
  * evidence) and measured values to a moment. Ids not listed (e.g. pose-detection-rate) belong to
- * no phase.
+ * no phase. Order = the order values are shown on the card (at most MAX_KEY_VALUES lines).
  */
 export const PHASE_MEASUREMENTS: Record<ThrowPhase, readonly string[]> = {
+  plant: [
+    "plant-foot-drift",
+    "plant-foot-angle-at-plant",
+    "stride-length",
+    "plant-knee-angle-at-plant",
+    "torso-lean-at-plant",
+    "shoulder-width-ratio-at-plant",
+    "interval-plant-to-brace",
+    "plant-foot-rotation-after-plant",
+    ...windowIdsFor("plant"),
+  ],
+  // All hip-firing timing lives on its own moment (the "hips fire early / late" and "shoulders
+  // before hips" findings come with it).
+  "hips-fire": [
+    "interval-plant-to-pelvis-start",
+    "interval-reach-back-to-pelvis-start",
+    "interval-pelvis-start-to-power-pocket",
+    "interval-pelvis-to-torso-start",
+    ...windowIdsFor("hips-fire"),
+  ],
   "reach-back": ["reach-back-wrist-distance", "reach-back-hold-time"],
-  plant: ["plant-foot-drift", "plant-foot-angle-at-plant", "stride-length", "plant-knee-angle-at-plant", "torso-lean-at-plant", "shoulder-width-ratio-at-plant", "interval-plant-to-brace", "plant-foot-rotation-after-plant"],
   "power-pocket": [
     "shoulder-arm-angle-power-pocket",
     "arm-torso-angle-power-pocket",
+    // The late-pull window values come right after the pocket angles: they are steadier when the
+    // power-pocket frame is only estimated.
+    ...windowIdsFor("power-pocket"),
     "max-elbow-extension",
     "min-shoulder-arm-angle-pull",
     "min-arm-torso-angle-pull",
-    "interval-plant-to-pelvis-start", "interval-pelvis-to-torso-start", "interval-torso-to-arm"],
+    "interval-torso-to-arm"],
   release: [
     "elbow-angle-at-release",
     "torso-lean-at-release",
@@ -42,8 +90,9 @@ export const PHASE_MEASUREMENTS: Record<ThrowPhase, readonly string[]> = {
     "interval-arm-to-release",
     "interval-elbow-to-release",
     "interval-plant-to-release",
+    ...windowIdsFor("release"),
   ],
-  "follow-through": [],
+  "follow-through": windowIdsFor("follow-through"),
 };
 
 /** Fallback phase for observations whose evidence only names events. */
@@ -51,10 +100,11 @@ const EVENT_PHASE: Partial<Record<ThrowEventType, ThrowPhase>> = {
   "plant-foot-contact": "plant",
   "max-reach-back": "reach-back",
   "brace-established": "plant",
-  "pelvis-rotation-start": "power-pocket",
-  "pelvis-rotation-peak": "power-pocket",
+  "pelvis-rotation-start": "hips-fire",
+  "pelvis-rotation-peak": "hips-fire",
   "torso-rotation-start": "power-pocket",
   "arm-acceleration": "power-pocket",
+  "power-pocket": "power-pocket",
   "elbow-extension": "power-pocket",
   release: "release",
   "follow-through": "follow-through",
@@ -80,6 +130,8 @@ export function phaseExplanation(phase: ThrowPhase, style?: ThrowStyle): string 
         : "Full reach-back: just after your plant foot lands, your throwing hand reaches its furthest point back before it starts forward.";
     case "plant":
       return "Plant: your front foot lands and braces — this starts the throw, so your hips and shoulders can turn against it.";
+    case "hips-fire":
+      return "Hips fire: just after your plant foot lands, your hips start turning toward the target — at about the same moment as full reach-back. The hips lead; the shoulders and arm follow.";
     case "power-pocket":
       return style === "backhand"
         ? "Power pocket: your body pulls through, keeping the elbow and shoulder ahead, with the disc pulled in close across your chest just before the arm unfolds."
@@ -101,7 +153,8 @@ export function speakable(text: string): string {
     .replace(/(\d)\s*%/g, "$1 percent")
     .replace(/\s*[—–]\s*/g, ", ")
     .replace(/→/g, " to ")
-    .replace(/±/g, " plus or minus ")
+    .replace(/±\s*/g, " plus or minus ")
+    .replace(/(\d)\s*ms\b/g, "$1 milliseconds")
     .replace(/~s*/g, "about ")
     .replace(/[▶◀]/g, "")
     .replace(/\s+/g, " ")
@@ -130,19 +183,38 @@ function qualitySuffix(q: Quality): string {
 }
 
 /**
- * Hold times up to this are described as "a split second" on the review card. Mirrors the
- * placeholder threshold of the "reach-back-drag" rule (src/content/rules) — not a validated norm.
+ * Hold times up to this are described as "a split second" on the review card: the edge of the
+ * reach-back-hold TARGET band in the ideal-positions table. The words follow the same bands as the
+ * "App target" sentence, so one hold never reads "a split second" and "outside the target" at once.
  */
-export const REACH_BACK_SPLIT_SECOND_MS = 120;
+export const REACH_BACK_SPLIT_SECOND_MS: number = IDEAL_RANGES["reach-back-hold"].target.max ?? Number.POSITIVE_INFINITY;
 
-/** Plain words for a plant-foot angle to the target line (90° = perpendicular). */
+/** " — a split second" (target band), " — a touch long" (watch band) or " — held too long" (fault). */
+export function reachBackHoldWords(ms: number): string {
+  const verdict = classifyIdeal(IDEAL_RANGES["reach-back-hold"], ms);
+  return verdict === "target" ? " — a split second" : verdict === "watch" ? " — a touch long" : " — held too long";
+}
+
+/**
+ * Plain words for a plant-foot angle to the target line (90° = perpendicular), from where the value
+ * sits in the plant-foot-angle range (target = perpendicular to slightly closed).
+ */
 export function footAngleWords(v: number): string {
-  if (v >= 100) return "toe turned away from the target (closed)";
-  if (v >= 80) return "roughly perpendicular";
-  return "toe turned toward the target (open)";
+  const r: IdealRange = IDEAL_RANGES["plant-foot-angle"];
+  const verdict = classifyIdeal(r, v);
+  const perpendicular = 90;
+  if (verdict === "target")
+    return Math.abs(v - perpendicular) <= r.scale ? "roughly perpendicular" : "toe turned slightly away from the target (slightly closed)";
+  if (v < perpendicular) return verdict === "watch" ? "toe turned a little toward the target (slightly open)" : "toe turned toward the target (open)";
+  return verdict === "watch" ? "toe turned away from the target (closed)" : "toe turned well away from the target (very closed)";
 }
 
 const pctHeight = (v: number) => `${Math.round(Math.abs(v) * 100)}% of your height`;
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+/** Length of the brace window (plant → this), from the window measurements' settings. */
+const BRACE_MS = Math.round(WINDOW_PARAMS.braceWindowS * 1000);
+/** The shoulder-arm-angle target (the owner's ~90°), from the ideal-positions table. */
+const SA_TARGET_MIN = IDEAL_RANGES["shoulder-arm-angle"].target.min;
 const deg = (v: number) => `${Math.round(v)}°`;
 
 /** Plain-language line for one measurement value (without the confidence suffix), or null to skip. */
@@ -155,11 +227,11 @@ function valueText(m: Measurement): string | null {
     case "max-elbow-extension":
       return `Straightest your elbow got before release: about ${deg(v)} (as seen by the camera).`;
     case "shoulder-arm-angle-power-pocket":
-      return `Upper arm vs chest line: about ${deg(v)} — target ~90° or more (as seen by the camera).`;
+      return `Upper arm vs chest line: about ${deg(v)} (as seen by the camera).`;
     case "min-shoulder-arm-angle-pull":
       return `Smallest upper arm vs chest line angle during the pull: about ${deg(v)} (as seen by the camera).`;
     case "arm-torso-angle-power-pocket":
-      return `Upper arm vs torso: about ${deg(v)} — target ~90°, with the elbow up and away from the body (as seen by the camera).`;
+      return `Upper arm vs torso: about ${deg(v)} — a bigger angle means the elbow is further up and away from the body (as seen by the camera).`;
     case "min-arm-torso-angle-pull":
       return `Smallest upper arm vs torso angle during the pull: about ${deg(v)} (as seen by the camera).`;
     case "torso-lean-at-plant":
@@ -192,21 +264,125 @@ function valueText(m: Measurement): string | null {
     case "reach-back-hold-time": {
       const r = m.frameRange;
       const frames = r && r[0] !== r[1] ? ` (frames ${r[0]}–${r[1]})` : r ? ` (frame ${r[0]})` : "";
-      return `Full reach-back held for about ${Math.round(v)} ms${v <= REACH_BACK_SPLIT_SECOND_MS ? " — a split second" : ""}${frames}.`;
+      return `Full reach-back held for about ${Math.round(v)} ms${reachBackHoldWords(v)}${frames}.`;
     }
     case "reach-back-wrist-distance":
       return v > 0
         ? `Your throwing hand reached about ${pctHeight(v)} behind your hips.`
         : "Your throwing hand didn't get behind your hips (as seen by the camera).";
+    case "interval-plant-to-pelvis-start":
+      return timingLine(m, "Hips fired", "after your plant foot landed", "before your plant foot landed", "at about the same moment your plant foot landed");
+    case "interval-reach-back-to-pelvis-start":
+      return timingLine(m, "Hips fired", "after full reach-back", "before full reach-back", "at about the same moment as full reach-back");
+    case "interval-pelvis-start-to-power-pocket":
+      return v >= 0 ? `From hips fire to the power pocket: about ${Math.round(v)} ms${pm(m)}.` : `The power pocket came about ${Math.round(-v)} ms before the hips fired${pm(m)} — check both marks.`;
+    case "interval-pelvis-to-torso-start":
+      return timingLine(m, "Shoulders started turning", "after the hips", "before the hips", "at about the same moment as the hips");
+    // ---- window (multi-frame) values
+    case "hip-shoulder-separation-lag":
+      return timingLine(m, "Over the whole turn, your shoulders turned", "after your hips", "before your hips", "at about the same moment as your hips");
+    case "shoulder-arm-angle-pull-median":
+      return `Upper arm vs chest line over the late pull: typically about ${deg(v)} (as seen by the camera).`;
+    case "shoulder-arm-angle-pull-in-range":
+      return `Upper arm at or past ${SA_TARGET_MIN !== undefined ? deg(SA_TARGET_MIN) : "the target angle"} to the chest line for ${pct(v)} of the late pull (as seen by the camera).`;
+    case "arm-torso-angle-pull-median":
+      return `Upper arm vs torso over the late pull: typically about ${deg(v)} (as seen by the camera).`;
+    case "elbow-ahead-share-pull":
+      return `Throwing elbow ahead of your chest (toward the target) for ${pct(v)} of the late pull.`;
+    case "plant-foot-slide-early":
+      return `Plant foot moved about ${pctHeight(v)} in the first ${BRACE_MS} ms after landing.`;
+    case "plant-foot-turn-early":
+      if (Math.abs(v) < 5) return `Plant foot kept about the same direction in the first ${BRACE_MS} ms after landing (as seen by the camera).`;
+      return `Plant foot turned about ${deg(Math.abs(v))} ${v > 0 ? "toward" : "away from"} the target in the first ${BRACE_MS} ms after landing (as seen by the camera).`;
+    case "plant-knee-give-early":
+      if (Math.abs(v) < 3) return `Plant knee held its bend in the first ${BRACE_MS} ms after landing.`;
+      return v < 0
+        ? `Plant knee bent about ${deg(-v)} more in the first ${BRACE_MS} ms after landing.`
+        : `Plant knee straightened about ${deg(v)} in the first ${BRACE_MS} ms after landing.`;
+    case "head-sway-throw":
+      return `From plant to release your head moved within a range of about ${pctHeight(v)}.`;
+    case "follow-through-sway":
+      return `While holding the finish your head swayed about ${pctHeight(v)}.`;
     default:
-      // Timing intervals and rotation proxies are left to the measurements table.
+      // Other timing intervals and rotation proxies are left to the measurements table.
       return null;
   }
 }
 
-function keyValueLine(m: Measurement): string | null {
+/** " (± 12 ms)" for a timing value with a known uncertainty. */
+function pm(m: Measurement): string {
+  return m.uncertaintyMs !== undefined && Number.isFinite(m.uncertaintyMs) ? ` (± ${Math.round(m.uncertaintyMs)} ms)` : "";
+}
+
+/**
+ * One timing sentence: "<subject> about 40 ms <after|before> (± 6 ms)." A value within its own ±
+ * uncertainty (or under 5 ms) reads as "at about the same moment" — the order can't be told apart.
+ */
+function timingLine(m: Measurement, subject: string, after: string, before: string, same: string): string {
+  const v = m.value as number;
+  const u = m.uncertaintyMs ?? 0;
+  if (Math.abs(v) < 5 || Math.abs(v) <= u) return `${subject} ${same}${pm(m)}.`;
+  return `${subject} about ${Math.round(Math.abs(v))} ms ${v > 0 ? after : before}${pm(m)}.`;
+}
+
+/**
+ * Hip-timing intervals are signed; their bands read as "before / after" a reference moment.
+ * `reversed`: + means the SUBJECT comes before the reference (power pocket − hips fire).
+ */
+const SIGNED_TIMING: Record<string, { subject: string; ref: string; reversed?: boolean }> = {
+  "interval-plant-to-pelvis-start": { subject: "hips fire", ref: "plant" },
+  "interval-reach-back-to-pelvis-start": { subject: "hips fire", ref: "full reach-back" },
+  "interval-pelvis-start-to-power-pocket": { subject: "hips fire", ref: "the power pocket", reversed: true },
+  "interval-pelvis-to-torso-start": { subject: "shoulders start turning", ref: "the hips" },
+  "hip-shoulder-separation-lag": { subject: "shoulders turn", ref: "the hips" },
+};
+
+/** A signed ms band in before/after words, e.g. "from 20 ms before to 60 ms after plant". */
+export function signedBandWords(b: Band, ref: string, reversed = false): string {
+  const after = reversed ? "before" : "after";
+  const before = reversed ? "after" : "before";
+  const { min, max } = b;
+  if (min !== undefined && max !== undefined) {
+    if (min >= 0) return `${min} to ${max} ms ${after} ${ref}`;
+    if (max <= 0) return `${-max} to ${-min} ms ${before} ${ref}`;
+    return `from ${-min} ms ${before} to ${max} ms ${after} ${ref}`;
+  }
+  if (min !== undefined) return min > 0 ? `at least ${min} ms ${after} ${ref}` : min === 0 ? `at or ${after} ${ref}` : `no more than ${-min} ms ${before} ${ref}`;
+  if (max !== undefined) return max > 0 ? `no more than ${max} ms ${after} ${ref}` : max === 0 ? `at or ${before} ${ref}` : `at least ${-max} ms ${before} ${ref}`;
+  return "any time";
+}
+
+/**
+ * The target sentence from the ideal-positions table (describeTarget) plus where this value sits.
+ * Signed hip timing reads in before/after words with its watch band. Body-height values are stated
+ * in % of height, like the value itself. Provisional targets say so.
+ */
+function idealSentence(m: Measurement, style: ThrowStyle): string {
+  const v = m.value as number;
+  const r = idealFor(m.id, style);
+  if (!r) return "";
+  const prov = isProvisionalTarget(r) ? " (provisional)" : "";
+  const where = VERDICT_WORDS[classifyIdeal(r, v)];
+  const signed = SIGNED_TIMING[m.id];
+  // (The hips-fire card also lists all three bands of every hip-timing range: hipTimingBandLines.)
+  if (signed && r.unit === "ms") return ` App target${prov}: ${signed.subject} ${signedBandWords(r.target, signed.ref, signed.reversed)} — this throw is ${where}.`;
+  const target = r.unit === "bodyHeights" ? `${describeTarget({ ...r, unit: "ratio" })} of your height` : describeTarget(r);
+  return ` App ${target}${prov} — ${where}.`;
+}
+
+function keyValueLine(m: Measurement, style: ThrowStyle): string | null {
   const t = valueText(m);
-  return t ? t + qualitySuffix(m.quality) : null;
+  return t ? t + idealSentence(m, style) + qualitySuffix(m.quality) : null;
+}
+
+/** The hip-timing bands from the ideal-positions table (describeBands), one line each, for the hips-fire card. */
+export function hipTimingBandLines(): string[] {
+  const keys = ["plant-to-hips-fire", "reach-back-to-hips-fire", "hips-fire-to-pocket", "hips-before-shoulders"] as const;
+  return keys.map((k) => {
+    const r: IdealRange = IDEAL_RANGES[k];
+    const prov = isProvisionalTarget(r) ? " (provisional)" : r.source.edges === "provisional" ? " (watch / outside edges provisional)" : "";
+    return `App hip timing — ${r.label}: ${describeBands(r)}${prov}.`;
+  });
 }
 
 interface Ctx {
@@ -262,6 +438,21 @@ const MARKERS: Record<string, { text: string; at: (ctx: Ctx) => number }> = {
   "min-shoulder-arm-angle-pull": { text: "Arm lagging", at: (c) => c.arm.shoulder },
   "arm-torso-angle-power-pocket": { text: "Elbow tucked", at: (c) => c.arm.elbow },
   "min-arm-torso-angle-pull": { text: "Elbow tucked", at: (c) => c.arm.elbow },
+  "interval-plant-to-pelvis-start": { text: "Hips early", at: (c) => c.plantLeg.hip },
+  "interval-reach-back-to-pelvis-start": { text: "Hips late", at: (c) => c.plantLeg.hip },
+  "interval-pelvis-start-to-power-pocket": { text: "Hips late", at: (c) => c.plantLeg.hip },
+  "interval-pelvis-to-torso-start": { text: "Shoulders first", at: (c) => c.arm.shoulder },
+  // Window (multi-frame) values
+  "plant-foot-slide-early": { text: "Foot moved", at: (c) => c.plantLeg.ankle },
+  "plant-foot-turn-early": { text: "Foot turned", at: (c) => c.plantLeg.toe },
+  "plant-knee-give-early": { text: "Knee bend", at: (c) => c.plantLeg.knee },
+  "hip-shoulder-separation-lag": { text: "Shoulders first", at: (c) => c.arm.shoulder },
+  "shoulder-arm-angle-pull-median": { text: "Arm lagging", at: (c) => c.arm.shoulder },
+  "shoulder-arm-angle-pull-in-range": { text: "Arm lagging", at: (c) => c.arm.shoulder },
+  "arm-torso-angle-pull-median": { text: "Elbow tucked", at: (c) => c.arm.elbow },
+  "elbow-ahead-share-pull": { text: "Elbow behind", at: (c) => c.arm.elbow },
+  "head-sway-throw": { text: "Head moved", at: () => LM.nose },
+  "follow-through-sway": { text: "Head sway", at: () => LM.nose },
 };
 
 interface PhaseDraft {
@@ -274,6 +465,75 @@ interface PhaseDraft {
   /** Extra detail lines about how the frame was found. */
   frameNotes: string[];
   approximate: boolean;
+  /** When no frame was found (and nothing needs marking first): why, in plain words. */
+  unclearHeadline?: string;
+  unclearDetails?: string[];
+}
+
+const HIPS_FROM_BEHIND =
+  "Filming from behind (looking down the target line) shows the hips turning much better than a side view. You can also step to the frame where your hips start turning toward the target and mark it yourself.";
+
+/** How sure the app is about a hips-fire frame, in plain words (always shown on the card). */
+function hipsConfidenceNote(e: DetectedEvent, view: ReviewInput["setup"]["view"]): string[] {
+  if (e.status === "manual") return ["You marked this frame yourself."];
+  if (view === "side")
+    return [
+      "From the side this is a rough, low-confidence estimate: the app watches your hip line look narrower as your hips open toward the target, but the far hip is mostly hidden. Check it frame by frame.",
+      HIPS_FROM_BEHIND,
+    ];
+  return [
+    `Estimated (${CONFIDENCE_WORDS[e.confidence]}) from how wide your hips look in the picture as they start to turn, so it may be a frame or two off. Check it frame by frame.`,
+  ];
+}
+
+/** Why the hips-fire moment couldn't be placed, from the setup and the detector's own note. */
+function hipsMissing(ctx: Ctx, raw: DetectedEvent | null, plantFound: boolean): Pick<PhaseDraft, "missingHeadline" | "missingDetails" | "unclearHeadline" | "unclearDetails"> {
+  const { view, style } = ctx.input.setup;
+  const note = raw?.note ?? "";
+  if (isUserCleared(raw ?? undefined))
+    return {
+      missingHeadline: null,
+      missingDetails: [],
+      unclearHeadline: "You cleared the hips-fire mark.",
+      unclearDetails: ["Step to the frame where your hips start turning toward the target and set it, or reset it to the app's estimate."],
+    };
+  if (view === "side") {
+    if (!plantFound)
+      return {
+        missingHeadline: "From the side, hips fire is found from your plant — mark the plant first.",
+        missingDetails: ["Even then it's only a rough estimate from the side. " + HIPS_FROM_BEHIND],
+      };
+    const why =
+      style !== "backhand"
+        ? "From the side the app only estimates hips fire for backhands."
+        : /edge-on/.test(note)
+          ? "From this angle your hips already looked edge-on when you planted, so their turn can't be seen."
+          : /didn't clearly narrow/.test(note)
+            ? "Your hips didn't clearly turn between the plant and the arm's fastest moment, as far as the camera could see."
+            : "Your hips couldn't be followed clearly enough from the side.";
+    return { missingHeadline: null, missingDetails: [], unclearHeadline: "We couldn't locate your hips fire from this side view.", unclearDetails: [why, HIPS_FROM_BEHIND] };
+  }
+  if (view === "rear" || view === "front-oblique") {
+    const why = /no clear change/.test(note)
+      ? "The app didn't see your hips clearly change width as they turned."
+      : /already turning/.test(note)
+        ? "Your hips seemed to be turning already at the start of the search, or tracking was lost."
+        : /body could not be measured|wrist was not tracked/.test(note)
+          ? "The body or the throwing hand wasn't tracked well enough to find the throw."
+          : "The hips couldn't be followed clearly enough.";
+    return {
+      missingHeadline: null,
+      missingDetails: [],
+      unclearHeadline: "We couldn't locate your hips fire in this clip.",
+      unclearDetails: [why, "Bright, even light and the whole body in the picture help. You can also step to the frame where your hips start turning toward the target and mark it yourself."],
+    };
+  }
+  return {
+    missingHeadline: null,
+    missingDetails: [],
+    unclearHeadline: "Hips fire isn't estimated from this camera view.",
+    unclearDetails: ["The app can only estimate it from behind (best) or from the side (rough). You can still mark it yourself."],
+  };
 }
 
 function eventFrameNote(e: DetectedEvent, what: string): string[] {
@@ -289,6 +549,12 @@ function locate(ctx: Ctx, phase: ThrowPhase): PhaseDraft {
   const plant = findEvent(events, "plant-foot-contact");
   const release = findEvent(events, "release");
   switch (phase) {
+    case "hips-fire": {
+      const e = findEvent(events, "pelvis-rotation-start");
+      if (e) return { ...base, frame: e.frame, eventType: e.type, eventStatus: e.status, frameNotes: hipsConfidenceNote(e, ctx.input.setup.view) };
+      const raw = rawEvent(events, "pelvis-rotation-start");
+      return { ...base, eventType: "pelvis-rotation-start", eventStatus: raw?.status ?? null, ...hipsMissing(ctx, raw, !!plant) };
+    }
     case "reach-back": {
       const e = findEvent(events, "max-reach-back");
       if (e) return { ...base, frame: e.frame, eventType: e.type, eventStatus: e.status, frameNotes: eventFrameNote(e, "wrist and hip positions") };
@@ -320,13 +586,14 @@ function locate(ctx: Ctx, phase: ThrowPhase): PhaseDraft {
       return { ...base, frame: plant.frame, eventType: plant.type, eventStatus: plant.status, frameNotes: eventFrameNote(plant, "foot movement") };
     }
     case "power-pocket": {
-      // Arm-acceleration onset sits closest to the pocket; elbow-extension (fastest unfolding) is a little later.
-      const e = findEvent(events, "arm-acceleration") ?? findEvent(events, "elbow-extension");
+      // The power-pocket event (hand mark wins); older analyses fall back to arm acceleration, then
+      // elbow extension (fastest unfolding, a little later). Same choice as the arm-angle measurements.
+      const e = pickPowerPocketEvent(events.filter((x) => x.status !== "not-detected" && x.frame !== null))?.event ?? null;
       if (!e) {
-        const raw = rawEvent(events, "arm-acceleration");
+        const raw = rawEvent(events, "power-pocket");
         return {
           ...base,
-          eventType: "arm-acceleration",
+          eventType: "power-pocket",
           eventStatus: raw?.status ?? null,
           missingHeadline: plant
             ? "We couldn't place the power pocket in this clip."
@@ -382,7 +649,11 @@ function phaseAnnotations(ctx: Ctx, phase: ThrowPhase, flag: MomentFlag, flagged
   const out: OverlayAnnotation[] = [];
   const hold = ctx.byId.get("reach-back-hold-time");
   if (phase === "plant") out.push({ kind: "highlight", landmarks: legSet, tone: flag });
-  else if (phase === "reach-back" && isShown(ctx, hold) && hold.frameRange && hold.frameRange[0] !== hold.frameRange[1])
+  else if (phase === "hips-fire") {
+    // The hip line is what the hips-fire estimate watches (its apparent width as the hips turn).
+    out.push({ kind: "highlight", landmarks: [LM.leftHip, LM.rightHip], tone: flag });
+    out.push({ kind: "segment", from: LM.leftHip, to: LM.rightHip, label: "Hip line", tone: flag });
+  } else if (phase === "reach-back" && isShown(ctx, hold) && hold.frameRange && hold.frameRange[0] !== hold.frameRange[1])
     // The throwing arm is highlighted only while it is near full reach-back (the measured span).
     out.push({ kind: "highlight", landmarks: armSet, tone: flag, frames: [hold.frameRange[0], hold.frameRange[1]] });
   else out.push({ kind: "highlight", landmarks: armSet, tone: flag });
@@ -432,7 +703,7 @@ function phaseAnnotations(ctx: Ctx, phase: ThrowPhase, flag: MomentFlag, flagged
       out.push({ kind: "marker", landmark: at, text: mk.text, tone: flag });
     }
   } else if (flag === "unclear") {
-    out.push({ kind: "marker", landmark: phase === "plant" ? plantLeg.ankle : arm.wrist, text: "Hard to see", tone: flag });
+    out.push({ kind: "marker", landmark: phase === "plant" ? plantLeg.ankle : phase === "hips-fire" ? plantLeg.hip : arm.wrist, text: "Hard to see", tone: flag });
   }
   return out;
 }
@@ -440,6 +711,7 @@ function phaseAnnotations(ctx: Ctx, phase: ThrowPhase, flag: MomentFlag, flagged
 const PHASE_AT: Record<ThrowPhase, string> = {
   "reach-back": "at full reach-back",
   plant: "at plant",
+  "hips-fire": "in your hip timing",
   "power-pocket": "at the power pocket",
   release: "at release",
   "follow-through": "in the follow-through",
@@ -492,7 +764,9 @@ function buildMoment(ctx: Ctx, phase: ThrowPhase): ReviewMoment {
   if (draft.missingHeadline !== null) flag = "not-marked";
   else if (draft.frame === null) flag = "unclear";
   else if (obs.length > 0) flag = "worth-a-look";
-  else if (phaseIds.length > 0 && !anyClear) flag = "unclear";
+  // Follow-through has only an optional window value (older analyses or short clips lack it): with
+  // nothing measured there it stays "nothing flagged" rather than "couldn't see clearly".
+  else if (phaseIds.length > 0 && !anyClear && !(phase === "follow-through" && present.length === 0)) flag = "unclear";
   else flag = "nothing-flagged";
 
   // Key values: flagged measurements first, then the phase's others, in catalog order.
@@ -503,7 +777,7 @@ function buildMoment(ctx: Ctx, phase: ThrowPhase): ReviewMoment {
   for (const id of order) {
     const m = ctx.byId.get(id);
     if (!isShown(ctx, m)) continue;
-    const line = keyValueLine(m);
+    const line = keyValueLine(m, input.setup.style);
     if (!line) continue;
     measurementIds.push(id);
     if (valueLines.length < MAX_KEY_VALUES) {
@@ -534,13 +808,15 @@ function buildMoment(ctx: Ctx, phase: ThrowPhase): ReviewMoment {
     }
     case "unclear": {
       if (draft.frame === null) {
-        headline = `We couldn't find your ${lower} clearly in this clip.`;
-        details.push("Your throwing arm may have been hidden behind your body. A side view in bright, even light helps.");
+        headline = draft.unclearHeadline ?? `We couldn't find your ${lower} clearly in this clip.`;
+        details.push(...(draft.unclearDetails ?? ["Your throwing arm may have been hidden behind your body. A side view in bright, even light helps."]));
       } else {
         headline =
           present.length === 0
             ? `The app couldn't measure anything ${PHASE_AT[phase]} in this clip.`
-            : `The camera couldn't see your ${lower} clearly enough to measure it.`;
+            : phase === "hips-fire"
+              ? "Your hip timing is too uncertain to read in this clip."
+              : `The camera couldn't see your ${lower} clearly enough to measure it.`;
         const reason = present.map((id) => ctx.byId.get(id)?.qualityReasons[0]).find((r) => !!r);
         if (reason) details.push(`Why: ${reason}`);
         details.push(...valueLines);
@@ -550,10 +826,15 @@ function buildMoment(ctx: Ctx, phase: ThrowPhase): ReviewMoment {
     case "nothing-flagged":
       headline = `Nothing flagged ${PHASE_AT[phase]} in this clip.`;
       details.push(...valueLines);
-      if (phaseIds.length === 0) details.push("The app doesn't measure this part yet — just watch how you finish.");
+      if (present.length === 0 && phase === "follow-through")
+        details.push("The app couldn't measure your finish in this clip (it needs a moment of video after release) — just watch how you finish.");
+      else if (phaseIds.length === 0) details.push("The app doesn't measure this part yet — just watch how you finish.");
       else details.push(THRESHOLD_CAVEAT);
       break;
   }
+  // The hips-fire card always shows the app's hip-timing bands from the ideal-positions table, so
+  // the timing values above can be read against them.
+  if (phase === "hips-fire" && flag !== "not-marked") details.push(...hipTimingBandLines());
   details.unshift(...draft.frameNotes);
 
   const narrationParts = [headline];

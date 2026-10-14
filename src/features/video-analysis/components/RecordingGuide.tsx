@@ -34,6 +34,10 @@ export function RecordingGuide({ defaultOpen = true }: { defaultOpen?: boolean }
               <strong>Use slow motion (120 or 240 fps) whenever you can.</strong> At normal 30 fps each event can only be placed to within
               about ±33 ms — about the same size as the timing gaps you'd want to compare. Posture checks still work at 30 fps.
             </p>
+            <p className={s.small}>
+              Slow-mo clips often play back at 30 fps. After loading one, confirm the file's rate and then set <strong>Filmed at</strong> to the
+              slow-mo rate your phone used (e.g. 240), so all times are real-world times.
+            </p>
           </div>
         </div>
       </details>

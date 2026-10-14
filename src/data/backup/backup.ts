@@ -21,12 +21,13 @@
  *   instead of guessing.
  */
 import { db, SCHEMA_VERSION } from "../db";
-import { DEFAULT_SETTINGS, type SettingsRecord, type VideoAnalysisRecord } from "../types";
+import { DEFAULT_SETTINGS, type LiveSessionRecord, type SettingsRecord, type VideoAnalysisRecord } from "../types";
 import {
   analysisRecordSchema,
   BACKUP_APP_ID,
   BACKUP_FORMAT_VERSION,
   envelopeSchema,
+  liveSessionRecordSchema,
   settingsRecordSchema,
   type Backup,
 } from "./schema";
@@ -37,7 +38,11 @@ export type { Backup } from "./schema";
 
 /** Reads everything from the local database into a backup object. */
 export async function createBackup(now: Date = new Date()): Promise<Backup> {
-  const [analyses, settings] = await Promise.all([db.analyses.orderBy("createdAt").toArray(), db.settings.get("settings")]);
+  const [analyses, settings, liveSessions] = await Promise.all([
+    db.analyses.orderBy("createdAt").toArray(),
+    db.settings.get("settings"),
+    db.liveSessions.orderBy("endedAt").toArray(),
+  ]);
   return {
     app: BACKUP_APP_ID,
     formatVersion: BACKUP_FORMAT_VERSION,
@@ -45,6 +50,7 @@ export async function createBackup(now: Date = new Date()): Promise<Backup> {
     exportedAt: now.toISOString(),
     analyses,
     settings: settings ?? null,
+    liveSessions,
   };
 }
 
@@ -155,6 +161,16 @@ export function parseBackup(text: string): ParseBackupResult {
     }
   }
 
+  const liveSessions: LiveSessionRecord[] = [];
+  (env.liveSessions ?? []).forEach((rec, index) => {
+    const r = liveSessionRecordSchema.safeParse(rec);
+    if (r.success) liveSessions.push(r.data as LiveSessionRecord);
+    else {
+      badCount++;
+      details.push(`Live Coach session #${index + 1}: ${describeIssues(r.error)}`);
+    }
+  });
+
   if (badCount > 0) {
     return fail(
       "invalid-records",
@@ -171,6 +187,15 @@ export function parseBackup(text: string): ParseBackupResult {
   }
   if (dupes.size > 0) {
     return fail("duplicate-ids", "This backup contains the same analysis more than once, so it may be damaged.", [...dupes].map((id) => `Repeated id: ${id}`));
+  }
+  const liveSeen = new Set<string>();
+  const liveDupes = new Set<string>();
+  for (const l of liveSessions) {
+    if (liveSeen.has(l.id)) liveDupes.add(l.id);
+    liveSeen.add(l.id);
+  }
+  if (liveDupes.size > 0) {
+    return fail("duplicate-ids", "This backup contains the same Live Coach session more than once, so it may be damaged.", [...liveDupes].map((id) => `Repeated id: ${id}`));
   }
 
   const warnings: string[] = [];
@@ -190,6 +215,7 @@ export function parseBackup(text: string): ParseBackupResult {
       exportedAt: env.exportedAt,
       analyses,
       settings,
+      liveSessions,
     },
   };
 }
@@ -211,12 +237,28 @@ export interface ImportPlan {
   identical: VideoAnalysisRecord[];
   /** Same id exists on this device but the content differs — needs a decision. */
   conflicting: ImportConflict[];
+  /**
+   * Live Coach sessions not on this device yet — will be added. A saved session never changes, so
+   * one whose id is already here is left as it is (no conflicts to decide).
+   */
+  newLiveSessions: LiveSessionRecord[];
+  /** Live Coach sessions already on this device. */
+  existingLiveSessions: number;
 }
 
 /** Compares the backup against the database without changing anything. */
 export async function planImport(backup: Backup): Promise<ImportPlan> {
   const existing = await db.analyses.bulkGet(backup.analyses.map((a) => a.id));
-  const plan: ImportPlan = { backup, newRecords: [], identical: [], conflicting: [] };
+  const liveHere = await db.liveSessions.bulkGet(backup.liveSessions.map((l) => l.id));
+  const newLiveSessions = backup.liveSessions.filter((_, i) => !liveHere[i]);
+  const plan: ImportPlan = {
+    backup,
+    newRecords: [],
+    identical: [],
+    conflicting: [],
+    newLiveSessions,
+    existingLiveSessions: backup.liveSessions.length - newLiveSessions.length,
+  };
   backup.analyses.forEach((incoming, i) => {
     const current = existing[i];
     if (!current) plan.newRecords.push(incoming);
@@ -252,6 +294,8 @@ export interface ImportResult {
   keptBoth: number;
   skipped: number;
   identical: number;
+  /** Live Coach sessions added. */
+  liveSessionsAdded: number;
   settingsRestored: boolean;
   /** Snapshot of the data as it was just before a "replace" import. Offer it as a download. */
   preImportBackup: Backup | null;
@@ -274,6 +318,7 @@ export async function applyImport(plan: ImportPlan, options: ApplyImportOptions)
     keptBoth: 0,
     skipped: 0,
     identical: plan.identical.length,
+    liveSessionsAdded: 0,
     settingsRestored: false,
     preImportBackup: null,
   };
@@ -282,7 +327,7 @@ export async function applyImport(plan: ImportPlan, options: ApplyImportOptions)
     result.preImportBackup = await createBackup();
   }
 
-  await db.transaction("rw", db.analyses, db.settings, async () => {
+  await db.transaction("rw", [db.analyses, db.settings, db.liveSessions], async () => {
     // Re-check inside the transaction so nothing is overwritten based on an outdated preview.
     const fresh = await planImport(plan.backup);
     if (!samePlan(plan, fresh)) throw new StalePlanError();
@@ -302,6 +347,8 @@ export async function applyImport(plan: ImportPlan, options: ApplyImportOptions)
     }
     // put (not saveAnalysis) so the original updatedAt dates are preserved.
     if (toWrite.length) await db.analyses.bulkPut(toWrite);
+    if (plan.newLiveSessions.length) await db.liveSessions.bulkPut(plan.newLiveSessions);
+    result.liveSessionsAdded = plan.newLiveSessions.length;
 
     if (restoreSettings && plan.backup.settings) {
       const current = (await db.settings.get("settings")) ?? DEFAULT_SETTINGS;
@@ -338,6 +385,7 @@ function samePlan(a: ImportPlan, b: ImportPlan): boolean {
     ids(a.newRecords) === ids(b.newRecords) &&
     ids(a.identical) === ids(b.identical) &&
     ids(a.conflicting.map((c) => c.incoming)) === ids(b.conflicting.map((c) => c.incoming)) &&
+    ids(a.newLiveSessions) === ids(b.newLiveSessions) &&
     a.conflicting.every((c, i) => deepEqual(c.existing, b.conflicting[i]?.existing))
   );
 }

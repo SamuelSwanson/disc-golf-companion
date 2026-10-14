@@ -6,6 +6,8 @@ import { COACHING_RULES } from "./rules";
 import { creatorSchema, drillSchema, resourceSchema } from "./schema";
 import { MEASUREMENT_CATALOG } from "../core/measurements/catalog";
 import { THROW_EVENT_TYPES } from "../core/events/types";
+import { checkFitsView, validateLiveScript } from "../core/live/validate";
+import { viewFraming } from "../core/live/types";
 
 const measurementIds = new Set(Object.keys(MEASUREMENT_CATALOG));
 const eventTypes = new Set<string>(THROW_EVENT_TYPES);
@@ -48,9 +50,9 @@ describe("content schemas", () => {
 });
 
 describe("drill library", () => {
-  it("has 12–20 drills, all app-original, covering every skill level and both styles", () => {
+  it("has 12–25 drills, all app-original, covering every skill level and both styles", () => {
     expect(ALL_DRILLS.length).toBeGreaterThanOrEqual(12);
-    expect(ALL_DRILLS.length).toBeLessThanOrEqual(20);
+    expect(ALL_DRILLS.length).toBeLessThanOrEqual(25);
     expect(ALL_DRILLS.every((d) => d.origin === "app-original")).toBe(true);
     expect(new Set(ALL_DRILLS.map((d) => d.skillLevel))).toEqual(new Set(["beginner", "intermediate", "advanced"]));
     expect(ALL_DRILLS.filter((d) => d.styles.includes("forehand") && !d.styles.includes("backhand")).length).toBeGreaterThanOrEqual(2);
@@ -125,5 +127,30 @@ describe("referential integrity", () => {
         if (w) expect(w, rule.id).not.toMatch(forbidden);
       }
     }
+  });
+});
+
+describe("live coach scripts", () => {
+  const live = ALL_DRILLS.filter((d) => d.live);
+
+  it.each(live.map((d) => [d.id, d] as const))("%s: checks, rep signal and sequence only use body parts its framing shows", (_id, d) => {
+    expect(validateLiveScript(d.live!)).toEqual([]);
+    for (const v of d.live!.views) {
+      for (const c of d.live!.checks.filter((x) => x.views.includes(v.view))) {
+        expect(checkFitsView(c, v), `${d.id}: ${c.id} in ${v.view} (${viewFraming(v)})`).toBe(true);
+      }
+    }
+  });
+
+  it("rejects a drill whose check needs body parts outside the view's framing", () => {
+    const d = live.find((x) => x.live!.checks.some((c) => c.measure.kind === "value" && c.measure.source === "knee-angle"))!;
+    const upper = { ...d, live: { ...d.live!, views: d.live!.views.map((v) => ({ ...v, framing: "upper-body" as const })) } };
+    const r = drillSchema.safeParse(upper);
+    expect(r.success).toBe(false);
+    expect(r.error?.message).toMatch(/framing doesn't show/);
+  });
+
+  it("sequence calls are short (speech has latency)", () => {
+    for (const d of live) for (const st of d.live!.sequence?.steps ?? []) expect(st.cue.split(/\s+/).length, `${d.id}: ${st.cue}`).toBeLessThanOrEqual(5);
   });
 });

@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { MEASUREMENT_CATALOG, type MeasurementId } from "../core/measurements/catalog";
 import { THROW_EVENT_TYPES } from "../core/events/types";
+import { liveScriptSchema } from "./liveSchema";
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Expected an ISO date (YYYY-MM-DD)");
 const id = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Ids are lowercase-kebab-case");
@@ -35,6 +36,7 @@ export const TOPICS = [
   "distance",
   "forehand",
   "filming",
+  "fitness",
 ] as const;
 export const topicSchema = z.enum(TOPICS);
 export type Topic = z.infer<typeof topicSchema>;
@@ -53,6 +55,7 @@ export const TOPIC_LABELS: Record<Topic, string> = {
   distance: "Distance",
   forehand: "Forehand",
   filming: "Filming",
+  fitness: "General fitness",
 };
 
 export const TECHDISC_METRICS = ["speed", "spin", "nose", "launch", "hyzer", "wobble"] as const;
@@ -96,6 +99,10 @@ export const resourceSchema = z.object({
 });
 export type Resource = z.infer<typeof resourceSchema>;
 
+// ---------- Live Coach script ----------
+// Lives in ./liveSchema.ts (owned by the Live Coach); re-exported here for existing imports.
+export { liveCheckSchema, liveScriptSchema, liveViewSchema, repSpecSchema } from "./liveSchema";
+
 // ---------- Drill ----------
 export const drillSchema = z.object({
   id,
@@ -119,6 +126,8 @@ export const drillSchema = z.object({
   styles: z.array(throwStyleSchema).min(1),
   topics: z.array(topicSchema).min(1),
   origin: z.enum(["app-original", "external-reference"]),
+  /** Optional script for the camera + voice "Live Coach" (src/features/live-coach). */
+  live: liveScriptSchema.optional(),
   /** Honest statement of the evidence behind the drill. Must not claim scientific validation. */
   evidenceNote: z
     .string()

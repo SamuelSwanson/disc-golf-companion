@@ -87,6 +87,10 @@ describe("format", () => {
     expect(formatValue(142.4, "deg")).toBe("142°");
     expect(formatValue(0.83, "ratio", "pose-detection-rate")).toBe("83 %");
     expect(formatValue(null, "ms")).toBe("—");
+    expect(formatValue(0.82, "ratio", "shoulder-arm-angle-pull-in-range")).toBe("82% of the late pull");
+    expect(formatValue(0.5, "ratio", "elbow-ahead-share-pull")).toBe("50% of the late pull");
+    expect(formatValue(0.12, "ratio", "elbow-ahead-share-pull", true)).toBe("12%");
+    expect(formatValue(0.83, "ratio", "shoulder-width-ratio-at-plant")).toBe("0.83");
     expect(groupOf(m("interval-plant-to-release", 1))).toBe("timing");
     expect(groupOf(m("pose-detection-rate", 1, { unit: "ratio" }))).toBe("quality");
     expect(groupOf(m("elbow-angle-at-release", 1))).toBe("posture");

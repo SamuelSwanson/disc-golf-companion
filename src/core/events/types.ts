@@ -1,7 +1,13 @@
 /**
  * Throw events in throw order. The owner's model of the sequence: the reach-back STARTS, the plant
- * foot lands (the plant initiates the throw), FULL reach-back usually comes just after plant (a very
- * small window), then the body pulls through (power pocket), release, follow-through.
+ * foot lands (the plant initiates the throw), then the HIPS FIRE and FULL reach-back come at about
+ * the same moment just after plant (a very small window; plant, hip firing and reach-back are
+ * different movements), then the body pulls through to the POWER POCKET (elbow and shoulder kept
+ * ahead of the body, throwing hand close to the chest), then release and follow-through.
+ *
+ * "pelvis-rotation-start" is the "hips fire" moment. This list is the canonical display order (it
+ * is not re-sorted per clip); "power-pocket" sits between the start of the arm's pull
+ * (arm-acceleration) and elbow extension.
  */
 export const THROW_EVENT_TYPES = [
   "approach-start",
@@ -12,6 +18,7 @@ export const THROW_EVENT_TYPES = [
   "pelvis-rotation-peak",
   "torso-rotation-start",
   "arm-acceleration",
+  "power-pocket",
   "elbow-extension",
   "release",
   "follow-through",
@@ -24,10 +31,11 @@ export const THROW_EVENT_LABELS: Record<ThrowEventType, string> = {
   "plant-foot-contact": "Plant-foot contact",
   "max-reach-back": "Full reach-back",
   "brace-established": "Brace established",
-  "pelvis-rotation-start": "Pelvis rotation start",
+  "pelvis-rotation-start": "Hips fire (pelvis rotation start)",
   "pelvis-rotation-peak": "Peak pelvis rotation",
   "torso-rotation-start": "Torso rotation start",
   "arm-acceleration": "Upper-arm acceleration",
+  "power-pocket": "Power pocket",
   "elbow-extension": "Elbow extension",
   release: "Release",
   "follow-through": "Follow-through",
@@ -60,3 +68,18 @@ export const MANUAL_DETECTOR_VERSION = "manual";
 export function isUserCleared(e: DetectedEvent | undefined): boolean {
   return !!e && e.status === "not-detected" && e.detectorVersion === MANUAL_DETECTOR_VERSION;
 }
+
+/**
+ * The key moments a person can CONFIRM in reference-labelling mode (the training/benchmark labels),
+ * in throw order. Only events the user explicitly confirmed count as labels.
+ */
+export const KEY_LABEL_EVENTS = [
+  "plant-foot-contact",
+  "pelvis-rotation-start",
+  "max-reach-back",
+  "power-pocket",
+  "release",
+  "follow-through",
+] as const satisfies readonly ThrowEventType[];
+
+export type KeyLabelEvent = (typeof KEY_LABEL_EVENTS)[number];

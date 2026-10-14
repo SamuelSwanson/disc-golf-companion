@@ -61,10 +61,11 @@ export function MetadataPanel({
       </dl>
 
       <fieldset className={s.stack} style={{ border: 0, padding: 0, margin: 0 }}>
-        <legend className={s.fieldLegend}>Confirm the frame rate the clip was recorded at (required)</legend>
+        <legend className={s.fieldLegend}>Confirm the file's frame rate — how fast the video plays back (required)</legend>
         <p className={s.hint}>
-          Slow-motion phone videos are sometimes saved with a misleading frame rate (e.g. a 240 fps recording reported as 30 fps). Check your
-          camera setting. Frame numbers and all timings use this value.
+          This is the frame rate of the video file as it plays; the app's best guess is preselected, so usually just confirm it. Frame numbers
+          use it. Filmed in slow motion? Many phones save a 240 fps slow-mo clip to play back at 30 fps — confirm the file's rate here, then
+          pick the slow-mo rate under “Filmed at” so all times are real-world times.
         </p>
         <div className={s.segmented} role="group" aria-label="Common frame rates">
           {COMMON_FPS.map((f) => (
@@ -105,14 +106,14 @@ export function MetadataPanel({
           <span id={`${id}-fps-status`} className={s.small} aria-live="polite">
             {confirmedFps != null ? (
               <>
-                Confirmed: <strong>{confirmedFps} fps</strong> <PrecisionBadge fps={confirmedFps} />
+                Confirmed: <strong>{confirmedFps} fps</strong> (playback)
               </>
             ) : (
               "Not confirmed yet."
             )}
           </span>
         </div>
-        {valid && <p className={s.hint}>{timingPrecision(choice).explanation}</p>}
+
         {poseWillReset && changed && (
           <Notice tone="warning">Changing the frame rate discards the pose analysis (it was sampled at the old rate). Your marked events are kept.</Notice>
         )}

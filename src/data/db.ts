@@ -1,5 +1,6 @@
 import Dexie, { type EntityTable } from "dexie";
-import type { SettingsRecord, VideoAnalysisRecord } from "./types";
+import type { LiveSessionRecord, SettingsRecord, VideoAnalysisRecord } from "./types";
+import type { AppStateRecord, TrainingItemRecord } from "./training/types";
 
 /**
  * Local database (IndexedDB via Dexie).
@@ -10,6 +11,12 @@ import type { SettingsRecord, VideoAnalysisRecord } from "./types";
 export class AppDatabase extends Dexie {
   analyses!: EntityTable<VideoAnalysisRecord, "id">;
   settings!: EntityTable<SettingsRecord, "id">;
+  /** Training mode's labelled throws (skeleton + labels only). Separate from analyses/history. */
+  trainingItems!: EntityTable<TrainingItemRecord, "id">;
+  /** Small device-local values, e.g. the "datasets" folder the owner picked. */
+  appState!: EntityTable<AppStateRecord, "id">;
+  /** Finished Live Coach sessions (summary only: no video, no pose frames). */
+  liveSessions!: EntityTable<LiveSessionRecord, "id">;
 
   constructor(name = "disc-golf-companion") {
     super(name);
@@ -17,9 +24,29 @@ export class AppDatabase extends Dexie {
       analyses: "id, createdAt, updatedAt, isSample",
       settings: "id",
     });
+    // Version 2: "filmed at" (capture) frame rate stored separately from the file's playback fps.
+    // Existing analyses were timed with their confirmed fps, so captureFps = fps keeps every number
+    // the same. Reference-labelling info (`reference`) is optional and needs no migration.
+    this.version(2)
+      .stores({ analyses: "id, createdAt, updatedAt, isSample" })
+      .upgrade(async (tx) => {
+        await tx
+          .table("analyses")
+          .toCollection()
+          .modify((a: { fps?: number; captureFps?: number }) => {
+            if (a.captureFps === undefined && typeof a.fps === "number") a.captureFps = a.fps;
+          });
+      });
+    // Version 3: Training mode. Two NEW tables; existing tables are unchanged, so no upgrade
+    // function is needed. trainingItems are kept apart from analyses so labelling clips for the
+    // training set never adds anything to the owner's history.
+    this.version(3).stores({ trainingItems: "id, createdAt, updatedAt, view", appState: "id" });
+    // Version 4: Live Coach session history. One NEW table; existing tables are unchanged, so no
+    // upgrade function is needed. Indexed by end time (recent sessions) and drill (per-drill trend).
+    this.version(4).stores({ liveSessions: "id, endedAt, drillId" });
   }
 }
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 4;
 
 export const db = new AppDatabase();

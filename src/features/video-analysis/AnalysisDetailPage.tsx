@@ -6,7 +6,9 @@ import type { VideoAnalysisRecord } from "../../data/types";
 import { Button, Notice } from "../../ui/components";
 import { AnalysisWorkspace } from "./components/AnalysisWorkspace";
 import { FileDrop } from "./components/FileDrop";
-import { PrecisionBadge } from "./components/MetadataPanel";
+import { CaptureFpsControl } from "./components/CaptureFpsControl";
+import { FpsSummary } from "./components/FpsSummary";
+import { timingFpsOf } from "./lib/analysisState";
 import { SaveBar } from "./components/SaveBar";
 import { SummaryBar } from "./components/SummaryBar";
 import s from "./components/va.module.css";
@@ -44,7 +46,17 @@ function AnalysisDetail({ id }: { id: string }) {
         setLoad({ status: "ready", record: rec });
         setTitle(rec.title);
         setNotes(rec.notes);
-        dispatch({ type: "load", setup: rec.setup, fps: rec.fps, frames: rec.frames, events: rec.events, modelUsed: rec.modelUsed, aspect: aspectOf(rec.video) });
+        dispatch({
+          type: "load",
+          setup: rec.setup,
+          fps: rec.fps,
+          captureFps: rec.captureFps ?? null,
+          reference: rec.reference ?? null,
+          frames: rec.frames,
+          events: rec.events,
+          modelUsed: rec.modelUsed,
+          aspect: aspectOf(rec.video),
+        });
       })
       .catch((e: unknown) => alive && setLoad({ status: "error", message: e instanceof Error ? e.message : String(e) }));
     return () => {
@@ -146,6 +158,8 @@ function LoadedAnalysis({
         notes,
         setup: state.setup,
         fps,
+        captureFps: timingFpsOf(state) ?? fps,
+        ...(state.reference ? { reference: state.reference } : {}),
         events: state.events,
         measurements: state.measurements,
         updatedAt: new Date().toISOString(),
@@ -173,9 +187,7 @@ function LoadedAnalysis({
   const summaryItems = [
     <strong key="file">{record.video.fileName}</strong>,
     ...setupParts(record.setup),
-    <span key="fps">
-      {fps} fps <PrecisionBadge fps={fps} />
-    </span>,
+    <FpsSummary key="fps" playbackFps={fps} captureFps={state.captureFps} />,
     `Saved ${formatDate(record.createdAt)}`,
   ];
 
@@ -200,7 +212,12 @@ function LoadedAnalysis({
           </dd>
           <dt>Pose model</dt>
           <dd>{record.modelUsed ?? "None (events marked by hand)"}</dd>
+          <dt>File frame rate</dt>
+          <dd>{fps} fps (playback)</dd>
         </dl>
+        <div style={{ marginTop: "var(--space-3)" }}>
+          <CaptureFpsControl playbackFps={fps} captureFps={state.captureFps} onChange={actions.setCaptureFps} />
+        </div>
       </SummaryBar>
 
       {!videoUrl ? (

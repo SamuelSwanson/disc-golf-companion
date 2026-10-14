@@ -7,6 +7,7 @@ import { TOPIC_LABELS } from "../../content/schema";
 import { MEASUREMENT_CATALOG } from "../../core/measurements/catalog";
 import { THROW_EVENT_LABELS } from "../../core/events/types";
 import { Badge, Card, Notice } from "../../ui/components";
+import { DrillLiveHistory } from "../live-coach/components/LiveHistory";
 import { SKILL_COLORS, SKILL_LABELS, STYLE_LABELS, TECHDISC_LABELS } from "./labels";
 import s from "./drills.module.css";
 
@@ -57,6 +58,14 @@ export default function DrillDetailPage() {
       <header>
         <h1>{drill.name}</h1>
         <p>{drill.objective}</p>
+        {drill.live && (
+          <p>
+            <Link to={`/live/${drill.id}`} className={s.liveButton}>
+              Coach me live
+            </Link>{" "}
+            <span className="muted">Camera + voice: set the phone up, step back, and get spoken cues.</span>
+          </p>
+        )}
         <div className={s.meta}>
           <Badge color={SKILL_COLORS[drill.skillLevel]}>{SKILL_LABELS[drill.skillLevel]}</Badge>
           {drill.styles.map((st) => (
@@ -125,6 +134,8 @@ export default function DrillDetailPage() {
           </dl>
         )}
       </Section>
+
+      {drill.live && <DrillLiveHistory drillId={drill.id} />}
 
       <Section title="Follow-up test">
         <p>{drill.followUpTest}</p>

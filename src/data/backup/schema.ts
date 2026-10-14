@@ -9,8 +9,12 @@
  *   "schemaVersion": 1,          // database schema version the records were exported from
  *   "exportedAt": "2026-10-11T12:00:00.000Z",
  *   "analyses": [ VideoAnalysisRecord, ... ],
- *   "settings": SettingsRecord | null
+ *   "settings": SettingsRecord | null,
+ *   "liveSessions": [ LiveSessionRecord, ... ]   // since schemaVersion 4; optional
  * }
+ *
+ * Compatibility: `liveSessions` was added without changing the envelope (formatVersion stays 1).
+ * Older backups simply have no live sessions; older app versions ignore the extra key.
  *
  * Design notes:
  * - Records use `z.looseObject`, so fields added by a newer version of the app are KEPT
@@ -20,10 +24,11 @@
  *   allocates nothing for valid data.
  */
 import { z } from "zod";
-import { THROW_EVENT_TYPES } from "../../core/events/types";
+import { KEY_LABEL_EVENTS, THROW_EVENT_TYPES } from "../../core/events/types";
 import type { MeasurementUnit } from "../../core/measurements/types";
 import type { PoseFrame } from "../../core/pose/types";
-import type { SettingsRecord, VideoAnalysisRecord } from "../types";
+import { LIVE_VIEWS, TEMPOS } from "../../core/live/types";
+import type { LiveSessionRecord, SettingsRecord, VideoAnalysisRecord } from "../types";
 
 export const BACKUP_APP_ID = "disc-golf-companion";
 export const BACKUP_FORMAT_VERSION = 1;
@@ -99,6 +104,16 @@ const measurementSchema = z.looseObject({
   methodId: z.string(),
   view: z.enum(["side", "rear", "front-oblique", "other"]),
   frameRange: z.tuple([z.number(), z.number()]).nullable(),
+  uncertaintyMs: finite.optional(),
+});
+
+const referenceLabelSchema = z.object({ frame: z.number().int().min(0), confirmedAt: isoDate });
+
+export const referenceInfoSchema = z.looseObject({
+  isReference: z.boolean(),
+  thrower: z.string().max(500),
+  source: z.string().max(2000),
+  labels: z.partialRecord(z.enum(KEY_LABEL_EVENTS), referenceLabelSchema),
 });
 
 // ---------- Analysis record ----------
@@ -125,6 +140,8 @@ export const analysisRecordSchema = z.looseObject({
     fingerprint: z.string(),
   }),
   fps: finite.refine((n) => n > 0, { message: "fps must be greater than 0" }),
+  captureFps: finite.refine((n) => n > 0, { message: "captureFps must be greater than 0" }).optional(),
+  reference: referenceInfoSchema.optional(),
   frames: framesSchema,
   modelUsed: z.enum(["full", "heavy"]).nullable(),
   events: z.array(eventSchema),
@@ -151,6 +168,36 @@ export const settingsRecordSchema = z.looseObject({
   lastBackupAt: isoDate.nullable(),
 });
 
+// ---------- Live Coach sessions ----------
+
+const passRate = finite.refine((n) => n >= 0 && n <= 1, { message: "passRate must be between 0 and 1" });
+const count = z.number().int().min(0);
+
+export const liveSessionRecordSchema = z.looseObject({
+  id: z.string().min(1).max(200),
+  drillId: z.string().min(1).max(200),
+  startedAt: isoDate,
+  endedAt: isoDate,
+  totalReps: count,
+  views: z.array(z.looseObject({ view: z.enum(LIVE_VIEWS), reps: count, target: count })),
+  checks: z.array(
+    z.looseObject({
+      id: z.string(),
+      label: z.string(),
+      judged: count,
+      passed: count,
+      close: count,
+      failed: count,
+      unknown: count,
+      passRate: passRate.nullable(),
+    }),
+  ),
+  mostCommonFault: z.looseObject({ id: z.string(), label: z.string(), count }).nullable(),
+  suggestedDrillId: z.string().nullable(),
+  freeReps: z.boolean(),
+  tempo: z.enum(TEMPOS).nullable(),
+});
+
 // ---------- Envelope ----------
 
 /** First pass: checks the outer shape only. Records are validated one by one afterwards so
@@ -162,6 +209,8 @@ export const envelopeSchema = z.object({
   exportedAt: isoDate,
   analyses: z.array(z.unknown()),
   settings: z.unknown().optional(),
+  /** Added with database schema 4. Absent in older backups. */
+  liveSessions: z.array(z.unknown()).optional(),
 });
 
 export interface Backup {
@@ -171,6 +220,8 @@ export interface Backup {
   exportedAt: string;
   analyses: VideoAnalysisRecord[];
   settings: SettingsRecord | null;
+  /** Saved Live Coach sessions (empty for backups made before schema 4). */
+  liveSessions: LiveSessionRecord[];
 }
 
 // Compile-time check that the schema output still fits the stored record types.
@@ -180,3 +231,5 @@ const _analysisFits: SchemaFits<z.infer<typeof analysisRecordSchema>, VideoAnaly
 const _settingsFits: SchemaFits<z.infer<typeof settingsRecordSchema>, SettingsRecord> = true;
 void _analysisFits;
 void _settingsFits;
+const _liveFits: SchemaFits<z.infer<typeof liveSessionRecordSchema>, LiveSessionRecord> = true;
+void _liveFits;

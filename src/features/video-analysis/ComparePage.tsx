@@ -6,7 +6,8 @@ import { listAnalyses } from "../../data/repositories/analyses";
 import type { VideoAnalysisRecord } from "../../data/types";
 import { Accordion, AccordionItem } from "../../ui/Accordion";
 import { Button, Card, Notice, QualityBadge } from "../../ui/components";
-import { PrecisionBadge } from "./components/MetadataPanel";
+import { captureFpsOf } from "../../data/dataset/dataset";
+import { FpsSummary } from "./components/FpsSummary";
 import { Player } from "./components/Player";
 import { ShortcutHelp } from "./components/PlayerControls";
 import { Timeline } from "./components/Timeline";
@@ -16,6 +17,7 @@ import { usePlayerShortcuts } from "./hooks/usePlayerShortcuts";
 import { compareRows, compareWarnings, eventFrame, frameAtOffset, type CompareRow } from "./lib/compare";
 import { completeEvents } from "./lib/events";
 import { formatDate, formatValue, groupOf, setupSummary } from "./lib/format";
+import { IdealBand } from "./components/IdealBand";
 import { frameCountFor } from "./lib/frameMath";
 import { poseFrameCount } from "./lib/poseFrames";
 
@@ -103,8 +105,10 @@ function CompareView({ a, b }: { a: VideoAnalysisRecord; b: VideoAnalysisRecord 
   const anchorA = eventFrame(eventsA, alignEvent);
   const anchorB = eventFrame(eventsB, alignEvent);
   const canAlign = anchorA != null && anchorB != null;
-  // Shared step = the finer of the two frame intervals.
-  const stepMs = 1000 / Math.max(a.fps, b.fps);
+  // Offsets are in REAL-WORLD ms ("filmed at" rate), so slow-motion and normal clips line up.
+  const capA = captureFpsOf(a), capB = captureFpsOf(b);
+  // Shared step = the finer of the two (real-time) frame intervals.
+  const stepMs = 1000 / Math.max(capA, capB);
 
   const { seek: seekA, pause: pauseA } = ctrlA;
   const { seek: seekB, pause: pauseB } = ctrlB;
@@ -114,10 +118,10 @@ function CompareView({ a, b }: { a: VideoAnalysisRecord; b: VideoAnalysisRecord 
       pauseA();
       pauseB();
       setOffsetMs(ms);
-      seekA(frameAtOffset(anchorA, ms, a.fps));
-      seekB(frameAtOffset(anchorB, ms, b.fps));
+      seekA(frameAtOffset(anchorA, ms, capA));
+      seekB(frameAtOffset(anchorB, ms, capB));
     },
-    [anchorA, anchorB, a.fps, b.fps, seekA, seekB, pauseA, pauseB],
+    [anchorA, anchorB, capA, capB, seekA, seekB, pauseA, pauseB],
   );
 
   const syncStep = useCallback((d: number) => applyOffset(offsetMs + d * stepMs), [applyOffset, offsetMs, stepMs]);
@@ -132,7 +136,7 @@ function CompareView({ a, b }: { a: VideoAnalysisRecord; b: VideoAnalysisRecord 
   }, [ctrlA, ctrlB]);
   usePlayerShortcuts(synced && canAlign, syncStep, toggleBoth);
 
-  const warnings = compareWarnings(a.setup, b.setup, a.fps, b.fps);
+  const warnings = compareWarnings(a.setup, b.setup, capA, capB);
   const rows = useMemo(() => compareRows(a.measurements, b.measurements, a.setup, b.setup), [a, b]);
   const timingRows = rows.filter((r) => groupOf((r.a ?? r.b)!) === "timing");
   const mainRows = rows.filter((r) => groupOf((r.a ?? r.b)!) !== "timing");
@@ -261,16 +265,16 @@ function CompareTable({ rows, a, b, label }: { rows: CompareRow[]; a: VideoAnaly
                 {r.label}
               </th>
               <td>
-                <Cell m={r.a} />
+                <Cell m={r.a} record={a} />
               </td>
               <td>
-                <Cell m={r.b} />
+                <Cell m={r.b} record={b} />
               </td>
               <td>
                 {r.diff != null ? (
                   <span className={s.mono}>
                     {r.diff >= 0 ? "+" : "−"}
-                    {formatValue(Math.abs(r.diff), (r.a ?? r.b)!.unit, r.id)}
+                    {formatValue(Math.abs(r.diff), (r.a ?? r.b)!.unit, r.id, true)}
                   </span>
                 ) : (
                   <span className={s.hint}>— {r.diffNote}</span>
@@ -284,8 +288,9 @@ function CompareTable({ rows, a, b, label }: { rows: CompareRow[]; a: VideoAnaly
   );
 }
 
-function Cell({ m }: { m: Measurement | null }) {
+function Cell({ m, record }: { m: Measurement | null; record: VideoAnalysisRecord }) {
   if (!m) return <span className={s.hint}>Not measured</span>;
+  const usable = !(m.quality === "insufficient" || m.value == null);
   return (
     <div className={s.stack} style={{ gap: 2 }}>
       {m.quality === "insufficient" || m.value == null ? (
@@ -293,6 +298,7 @@ function Cell({ m }: { m: Measurement | null }) {
       ) : (
         <span className={s.mono}>{formatValue(m.value, m.unit, m.id)}</span>
       )}
+      <IdealBand id={m.id} value={m.value} style={record.setup.style} usable={usable} />
       <span>
         <QualityBadge quality={m.quality} reasons={m.qualityReasons} />
       </span>
@@ -320,7 +326,7 @@ function CompareSide({
           </h2>
         </div>
         <p className={s.hint}>
-          {setupSummary(record.setup)} · {record.fps} fps <PrecisionBadge fps={record.fps} />
+          {setupSummary(record.setup)} · <FpsSummary playbackFps={record.fps} captureFps={record.captureFps} />
         </p>
         <Player
           controller={controller}
@@ -339,7 +345,7 @@ function CompareSide({
           events={events}
           frames={record.frames}
           measurements={record.measurements}
-          fps={record.fps}
+          fps={captureFpsOf(record)}
           label={`Throw ${label}`}
         />
       </div>

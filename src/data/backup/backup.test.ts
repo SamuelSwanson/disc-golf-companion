@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db, SCHEMA_VERSION } from "../db";
 import { saveAnalysis } from "../repositories/analyses";
 import { getSettings, updateSettings } from "../repositories/settings";
-import { makeAnalysis, makeFrames, resetDb } from "../testing/fixtures";
+import { makeAnalysis, makeFrames, makeLiveSession, resetDb } from "../testing/fixtures";
 import { DEFAULT_SETTINGS } from "../types";
 import {
   applyImport,
@@ -292,5 +292,51 @@ describe("deepEqual", () => {
     expect(deepEqual({ a: 1 }, { a: 2 })).toBe(false);
     expect(deepEqual([1, 2], [1, 2, 3])).toBe(false);
     expect(deepEqual(null, {})).toBe(false);
+  });
+});
+
+describe("Live Coach sessions in backups", () => {
+  it("are exported and re-imported; ones already here are left alone", async () => {
+    const a = makeLiveSession();
+    const b = makeLiveSession({ freeReps: true, tempo: null, mostCommonFault: null });
+    await db.liveSessions.bulkPut([a, b]);
+    const backup = parsedOrThrow(await exportText());
+    expect(backup.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(backup.formatVersion).toBe(1);
+    expect(backup.liveSessions.map((l) => l.id).sort()).toEqual([a.id, b.id].sort());
+
+    await db.liveSessions.delete(a.id);
+    const plan = await planImport(backup);
+    expect(plan.newLiveSessions.map((l) => l.id)).toEqual([a.id]);
+    expect(plan.existingLiveSessions).toBe(1);
+    const r = await applyImport(plan, { conflict: "skip" });
+    expect(r.liveSessionsAdded).toBe(1);
+    expect(deepEqual(await db.liveSessions.get(a.id), a)).toBe(true);
+    expect(await db.liveSessions.count()).toBe(2);
+  });
+
+  it("an older backup without live sessions still imports", async () => {
+    const old = { app: "disc-golf-companion", formatVersion: 1, schemaVersion: 3, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [makeAnalysis()], settings: null };
+    const parsed = parsedOrThrow(JSON.stringify(old));
+    expect(parsed.liveSessions).toEqual([]);
+    const plan = await planImport(parsed);
+    expect(plan.newLiveSessions).toEqual([]);
+    const r = await applyImport(plan, { conflict: "skip" });
+    expect(r).toMatchObject({ added: 1, liveSessionsAdded: 0 });
+  });
+
+  it("rejects a damaged live session and repeated ids", () => {
+    const env = (liveSessions: unknown[]) =>
+      JSON.stringify({ app: "disc-golf-companion", formatVersion: 1, schemaVersion: 4, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [], liveSessions });
+    const bad = parseBackup(env([{ ...makeLiveSession(), checks: [{ id: "x", label: "X", judged: 1, passed: 1, close: 0, failed: 0, unknown: 0, passRate: 3 }] }]));
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.error.code).toBe("invalid-records");
+      expect(bad.error.details[0]).toMatch(/Live Coach session #1/);
+    }
+    const s = makeLiveSession();
+    const dup = parseBackup(env([s, s]));
+    expect(dup.ok).toBe(false);
+    if (!dup.ok) expect(dup.error.code).toBe("duplicate-ids");
   });
 });

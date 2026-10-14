@@ -122,14 +122,14 @@ describe("AnalyzePage new-analysis flow", () => {
     renderAt("/analyze");
     const input = screen.getByLabelText("Choose a video");
     fireEvent.change(input, { target: { files: [new File(["x"], "throw.mp4", { type: "video/mp4" })] } });
-    expect(await screen.findByText(/Confirm the frame rate the clip was recorded at/)).toBeInTheDocument();
+    expect(await screen.findByText(/Confirm the file's frame rate/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "240 fps" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm 240 fps" }));
     expect(screen.getAllByText(/Timing analysis enabled/).length).toBeGreaterThan(0);
     // Setup steps collapse into a one-line summary bar once fps is confirmed.
     const summary = screen.getByRole("region", { name: "Setup summary" });
     expect(summary).toHaveTextContent(/throw.mp4.*Backhand.*Right hand.*Side view.*240 fps/);
-    expect(screen.queryByText(/Confirm the frame rate the clip was recorded at/)).toBeNull();
+    expect(screen.queryByText(/Confirm the file's frame rate/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "2. Throw setup" })).toBeNull();
     const edit = within(summary).getByRole("button", { name: "Edit setup" });
     fireEvent.click(edit);
