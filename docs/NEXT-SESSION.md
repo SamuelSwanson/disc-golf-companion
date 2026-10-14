@@ -1,68 +1,59 @@
-# Next session plan (written 2026-10-13)
+# Next session plan
 
-Nothing from 2026-10-12/13 is committed or pushed yet. All the work is in the working tree.
+Last updated 2026-10-14. Everything is committed and pushed, and the live site is up to date.
 
-> **Update 2026-10-13 (later):** step 0 is done. The ideal-ranges integration finished, and the full check passed on the combined tree: 935 tests, lint clean, build OK. Still waiting on the owner's OK to commit and push. Open question for the owner: a reach-back hold of 92 ms counts as "a split second" (limit 120 ms) but also as "just outside the target" (target ≤ 80 ms). Pick one limit.
+## Where things stand
+- **Live Coach:** 23 drills have live scripts, plus the new "Fire the Hips to Pull Through" drill.
+  - Coached sequences with slow / medium / game tempo, and a Free reps switch.
+  - Framing per drill, a minimal overlay, and session history.
+  - Reach-back steps never pause (`passThrough`), following the owner's split-second rule.
+- **Video analysis:**
+  - A "Filmed at" fps setting for slow-motion clips.
+  - New power-pocket and Hips fire moments, each with its own review step.
+  - One ideal-ranges table (`src/core/measurements/idealRanges.ts`) drives the targets in the review and in live cues.
+  - Window (multi-frame) measurements.
+- **Training mode** and the Labels & Accuracy page exist, but **the owner is not labelling for now.** Improve detection from their feedback instead (see step 3).
+- **Research:** `docs/RESEARCH-THROWING-BIOMECHANICS.md` (2026-10-13) has sources for every number and proposed target changes. Spot-check the cited sources before relying on a number.
+- **Checks:** 1024 tests pass; lint and build are clean. Nothing has been tried on a real phone or with real clips yet.
 
-## 0. First: check where we left off
-- The last builder ("wire ideal ranges into review + drills") may not have finished. Check `git status` and `git diff`: the review using `describeTarget()`, ratio ids shown as %, drill `relatedMeasurementIds` links, and benchmark window values.
-  - If it's unfinished, resume or redo that task.
-- Run `npm test`, `npm run typecheck`, `npm run lint` and `npm run build` on the combined tree. Two flaky UI tests (`live.test.tsx`, `TrainingPage.test.tsx`) were seen once each; check whether they still fail.
-- Ask the owner before committing or pushing. When they agree, commit and push so the phone can test the live site.
+## Start of next session
+1. **Ask the owner for their testing notes** (live drills and video analysis). Fix what they found first.
+2. **Research decisions.** Apply only what the owner approves:
 
-## 1. Live scripts for every drill (agreed with the owner)
-Read `docs/LIVE-COACH-AUTHORING.md` first. Split the drills across 2–3 parallel agents (backhand / forehand + general / workouts).
-- **Technique drills** (power pocket, plant & hips, reach-back timing, standstill, x-step/run-up, forehand):
-  - Default to a **coached sequence**: the coach calls each step and waits for it.
-  - Tempo: slow / medium / game speed.
-  - Add a **"Free reps" switch**: no step calls, one cue after each rep.
-  - Add a "fire the hips to pull through" sequence (plant → hips fire → pull through, elbow up).
-- **Workouts:** counted reps with form cues, not sequences.
-- **Holds/balance:** a hold timer with cues.
-- **Framing per drill:** upper-body drills don't need the feet in view.
-- **Thresholds:** live checks take theirs from `src/core/measurements/idealRanges.ts`, so live cues and video analysis agree.
-- **Decide:** keep the old slow-rep Power Pocket as well as the new sequence? Ask the owner.
+   | # | Proposed change in idealRanges.ts | Owner decision |
+   |---|---|---|
+   | 1 | `hips-before-shoulders` target 10–120 → 15–80 ms, watch 0–150 (pitching shows a peak-to-peak gap of about 24 ms) | ? |
+   | 2 | `plant-knee-give`: target ≥ 0° (holding or straightening the front knee counts as good); fault edge unchanged | ? |
+   | 3 | `plant-knee-at-plant` target 145–175 → 130–175°, watch 120–180 | ? |
+   | 4 | `plant-to-hips-fire` −20..+60 → −40..+40 ms. Coaching call: may the hips start turning just before the foot lands, as pitchers' do, or keep "land first, then fire" strict? | ? |
+   | 5 | Forehand-specific ranges: plant foot roughly at the target (0–35° toward closed), forehand arm–torso ≥ 70° | ? |
 
-## 2. Save Live Coach sessions to history
-Done (2026-10-13): Dexie version 4 adds `liveSessions` (summary only). Shown on the dashboard and the drill page (pass-rate trend per check), included in backups and in "Delete everything". The "Free reps" switch and `idealRangeId` (live thresholds from IDEAL_RANGES) are also in; see docs/LIVE-COACH-AUTHORING.md.
+   - The smaller proposals are in the research file (reach-back peak up to 30 ms before plant, arm–torso soft max of 115°, power-pocket elbow about 90°).
+   - After changing ranges, run the tests. Live cues update automatically through `idealRangeId`.
+3. **Detection improvement without a labelling session:**
+   - Make the owner's moment corrections in normal Video Analysis count as labels in the accuracy report (opt-in; they're already stored as manual events).
+   - When the owner reports "X was off on this clip", they export that analysis (skeleton only). Read the signals frame by frame and fix the detector.
+   - Known issue: the hips-fire guess lands before plant on synthetic throws.
+4. **Live engine improvements** (requests from the drill-script agents, most important first):
+   1. Per-view step detectors, so sequences can use the rear view for hip timing (fire-hips-pull-through, one-step-brace, standstill-ladder).
+   2. Tempo-specific checks: skip timing checks between called steps at slow tempo, and keep finish holds at game speed.
+   3. Reach-back hold measured from the rep's own deepest point, so live can use IDEAL_RANGES["reach-back-hold"].
+   4. A release event, for at-release elbow and lean checks.
+   5. Plant-ankle position along the target line (foot slide), a "change" aggregate (knee give), and allowing `step:<id>:end` in event names.
+   6. A rear-view "disc line" measure; a view-independent "facing target" signal.
+   7. Workout time per rep, x-step rhythm evenness, and keeping a few frames after rep-end.
+   8. Style-specific scripts for drills tagged both backhand and forehand.
+   9. Rear-view live shoulder–arm and arm–torso angles; a forehand plant-foot direction check (front-oblique); wrist-roll / disc tilt.
+5. **New drills from the research:** 9 camera-checkable ideas borrowed from pitching, batting and boxing, listed in the research file. Ask the owner which ones they want.
 
-## 3. Owner testing to collect feedback on
-- Each live drill on a phone and a laptop: does the coach wait for each step, do the cues land on time, the "voice delay" number, whether the overlay covers the body, whether the glow is readable at 6 m, and whether reps are counted right.
-- **Training mode:** label 20–30 side-view throws (plus some rear-view), then save into `datasets/`.
-
-## 4. Once labelled throws exist
-- Run `npm run benchmark` and the Labels & Accuracy page. Find the worst detector first.
-  - Known issue: the hips-fire guess lands before plant on synthetic throws.
-- Tune the provisional ideal ranges and the window bands against the real numbers.
-- Then try template matching through the `EventGuesser` interface (`src/core/learning`). Keep it only if the benchmark shows it beats the current detectors.
-
-## Open items for the owner
-- The Anthem Disc Golf permission email (offered, not drafted yet). Pro-derived data stays in the git-ignored `datasets/private/` until permission.
-
-## Live engine requests from the drill-script agents (2026-10-13)
-Most important first:
-1. **Per-view step detectors** (or one sequence per view). This lets sequences use the rear view for hip timing: fire-hips-pull-through, one-step-brace, standstill-ladder.
-2. **Tempo-specific checks or limits.** The upper timing limits (plant→hips ≤ 60 ms, hips→shoulders ≤ 120 ms) can't be judged at slow tempo.
-3. **Reach-back hold measured from the rep's own deepest point,** so live uses IDEAL_RANGES["reach-back-hold"].
-4. **A release event,** for at-release elbow extension and lean checks.
-5. **A plant-ankle position along the target line** (a real foot-slide check), a "change" aggregate (knee give), and allowing `step:<id>:end` in event names.
-6. **A rear-view "disc line" measure** for reach-back-line-check; a view-independent "facing target" signal for finish-and-hold.
-7. **Workout time-per-rep, x-step rhythm evenness, and keeping a few frames after rep-end.**
-8. **Style-specific scripts** for drills tagged both backhand and forehand (standstill-ladder, plant-and-freeze, hips-lead-rotations).
-9. **Rear-view live shoulder-arm and arm-torso angles** that refuse when the person turns.
-10. **Forehand agent requests:**
-    - Skip timing checks between called steps at slow tempo.
-    - Keep finish holds at game speed.
-    - A forehand plant-foot direction check (front-oblique).
-    - A wrist-roll / disc-tilt measure.
-    - DONE: live sessions now use the drill's own style (forehand drills no longer use the backhand plant leg); see `src/features/live-coach/lib/sessionStyle.ts`.
-
-## Content fixes noticed
+## Content fixes
 - `filming-setup` drill:
-  - It says "neither side-on nor from behind" is a mistake, but forehands and Live Coach use a front-oblique view.
-  - It should say its head-to-feet framing is for Video Analysis clips, since Live Coach drills may use head-to-hips or hips-to-feet framing.
-  - For side-view Live Coach drills, it should mention standing with your chest toward the phone.
-- `nose-angle-check-set` is deliberately not live-scripted: pose tracking can't see disc tilt.
+  - Allow the front-oblique view (forehands and Live Coach use it).
+  - Say its head-to-feet framing is for Video Analysis clips.
+  - Mention standing chest-to-phone for side-view Live Coach drills.
+- `nose-angle-check-set` stays unscripted on purpose: pose tracking can't see disc tilt.
 
-## Status at end of 2026-10-13
-All live scripts are written (23 drills scripted). The full check passes: 1024 tests, lint, build. Nothing committed or pushed yet; waiting on the owner's OK.
+## Open questions for the owner
+- The reach-back "split second" target: 80 ms (current) or 120 ms?
+- Keep the old slow-rep Power Pocket alongside the coached sequence?
+- The Anthem Disc Golf permission email (offered, not drafted). Pro-derived data stays in the git-ignored `datasets/private/`.
