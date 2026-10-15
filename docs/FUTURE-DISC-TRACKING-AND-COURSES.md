@@ -135,3 +135,26 @@ Two routes, cheapest first:
 - **Reminders** for practice plans.
 - **Bluetooth sensors** (TechDisc has no public API; others may).
 - **Downsides:** store fees (Apple $99/yr, Google $25 one-time), review delays, a 15–30% store cut of in-app purchases. Use Capacitor so one codebase serves both the website (laptop analysis and labelling) and the phone app.
+
+---
+
+## Smartwatch rhythm trainer (owner's idea, 2026-10-15)
+
+A watch worn on the throwing wrist that teaches the throw's rhythm by feel.
+
+**Flow**
+1. **Pocket start:** the watch reads wrist orientation from its gravity sensor. Holding the power-pocket position still for about 1 s gives a short "ready" tap.
+2. **Rhythm cues:** a haptic pattern for the 6 steps (reach back → plant → hips fire → pocket → release → follow-through), at slow / medium tempo like a metronome. Speed it up over sessions.
+3. **Motion sensing:** detect the start of the throw (the reach-back rotation) and the pull from the gyroscope and accelerometer. After the throw, report:
+   - peak wrist/arm rotation speed (a rough arm-speed estimate)
+   - tempo (rushed, or reach-back held too long)
+   - consistency across throws
+   - haptic verdict: a double tap = good tempo, a long buzz = rushed
+
+**Coaching constraint:** plant → release at full speed is about 0.25 s, so 6 distinct buzzes can't be felt. Slow/medium tempo gets all 6 cues; game speed gets 1–2 cues ("go", "fire the hips") plus feedback after. This matches the Live Coach tempo model, so the drills can be shared.
+
+**Technical notes (verify before building)**
+- Watch motion sensors typically give ~50–100 Hz device motion. Some newer Apple Watches offer high-rate batched sensor data, which needs checking for each model and watchOS version.
+- Haptic latency is tens of ms, so cues must be scheduled ahead, as with the voice-delay handling in Live Coach.
+- Native code: Swift/watchOS (needs an iPhone companion app) and Kotlin/Wear OS. Capacitor doesn't cover watches. Build it after the phone app.
+- **Later:** sync watch data with the camera analysis of the same throw (body + wrist sensor + disc flight).
