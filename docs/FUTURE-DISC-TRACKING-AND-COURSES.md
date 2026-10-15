@@ -86,3 +86,26 @@ Two routes, cheapest first:
 - Which disc colour and tape pattern are you willing to use for tracking tests?
 - Do you have access to a drone, and to a course that allows flying?
 - Should the simulator show only your throws, or also "what if" changes (e.g. +5 mph, 2° less nose up)?
+
+---
+
+## Update 2026-10-15: phone app, accounts and storage (discussed with the owner)
+
+**A phone app removes the frame-rate limit.**
+- Phone apps can record at **240 fps in-app** (iPhone through AVFoundation; many Android phones through Camera2 high-speed sessions). Browsers can't.
+- Flow: record in the app → analyse a few seconds later → speed and angles go to the simulator. Near-live, with no switching to the camera app.
+- **How:** wrap the existing React app with **Capacitor** (reuses almost all of our code) and add a native high-fps camera plugin. React Native with VisionCamera is the alternative if more camera control is needed. MediaPipe also has native SDKs.
+- **Costs** (break the "free" priority, so the owner decides when): Apple developer account $99/year; Google Play $25 one-time. Android test builds can be installed on the owner's own phone for free.
+- **Plan:** stay a web app now; add the Capacitor phone app when disc tracking (Phase A) starts.
+
+**Terrain: free sources (recommended first).**
+- **USGS 3DEP lidar:** public domain, most of the US, ~1 m elevation, often including tree heights. Download through The National Map or OpenTopography.
+- **USDA NAIP aerial imagery:** public domain, ~0.6–1 m, for the ground texture.
+- Drone photogrammetry becomes an optional upgrade later.
+
+**Accounts and storage (the owner's design).**
+- Log in. Per person, keep only the **first throw ever + the last 2 throws** for form coaching: skeleton data and results, no video. Tiny storage, and it gives a "where you started vs. now" view.
+- **Courses** are processed once and shared by all users.
+- **Free tiers to start:** Supabase or Firebase (auth + database); Cloudflare R2 (course files). Check the current limits before choosing.
+- **Required once body data is stored:** a privacy policy, "delete my account / my data", and clear consent.
+- **Timing:** add accounts when the simulator and shared courses need them.
