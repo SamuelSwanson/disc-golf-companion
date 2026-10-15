@@ -1,5 +1,7 @@
 # Next session plan
 
+> **2026-10-15: work is tracked in GitHub Issues now** (40 issues in 5 milestones; `gh issue list`). This file is background. The repo is **private**, so the GitHub Pages site is offline until hosting moves to Cloudflare Pages (issue #20). The owner has a Cloudflare account and plans to get a domain.
+
 Last updated 2026-10-14. Everything is committed and pushed, and the live site is up to date.
 
 ## Where things stand
