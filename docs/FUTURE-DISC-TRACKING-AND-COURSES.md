@@ -109,3 +109,29 @@ Two routes, cheapest first:
 - **Free tiers to start:** Supabase or Firebase (auth + database); Cloudflare R2 (course files). Check the current limits before choosing.
 - **Required once body data is stored:** a privacy policy, "delete my account / my data", and clear consent.
 - **Timing:** add accounts when the simulator and shared courses need them.
+
+---
+
+## Update 2026-10-15 (later): pro drone footage, linking the simulator, app-only features
+
+**Pro tour drone flyovers → 3D holes**
+- **Technically possible, with limits.** Broadcast flyovers are short, compressed, cut and zoomed, and carry graphics. Photogrammetry and Gaussian splatting need many overlapping, steady views. Expect a nice-looking model from roughly the drone's path, but patchy ground and trees, and weak collision geometry.
+- **Ownership is the main blocker.** The footage belongs to the DGPT and media crews (e.g. JomezPro), and courses are often private property. A 3D model built from their footage and shipped in the app is derived from their work, so it needs permission or a licence.
+- **Plan:**
+  - Hole geometry from USGS lidar (legal, accurate).
+  - Pro footage only with permission. A partnership ("fly the actual DGPT hole") is the pitch.
+  - Without permission, footage is only the owner's private visual reference for placing tees, baskets and OB.
+
+**Simulator + biomechanics: separate tools, linked by the throw**
+- One throw record links the body analysis (form) and the disc flight (simulator). This is the app's unique angle: TechDisc sees the disc but not the body; form apps see the body but not the disc. Example: "the elbow collapsed in the pocket → speed down 4 mph → landed here".
+- **On phones:** a 2D skeleton replay beside the 3D flight path first; a 3D avatar later.
+- **Performance:** the terrain is the heavy part, not the flight maths. Load it in tiles and at lower detail on phones.
+
+**Features that need, or work much better in, a phone app**
+- **Smartwatch on the throwing wrist** (Apple Watch / Wear OS): arm speed and rotation from its motion sensor, plus **haptic timing cues** in drills (a buzz = "fire the hips now").
+- **240 fps capture;** native MediaPipe on the phone's GPU/NPU (faster, better battery).
+- **GPS course mode:** auto-detect the course and hole, measure throw distance by walking to the disc, scorecard.
+- **Offline at the course;** reliable audio with the screen locked; keep the screen awake; lock the orientation.
+- **Reminders** for practice plans.
+- **Bluetooth sensors** (TechDisc has no public API; others may).
+- **Downsides:** store fees (Apple $99/yr, Google $25 one-time), review delays, a 15–30% store cut of in-app purchases. Use Capacitor so one codebase serves both the website (laptop analysis and labelling) and the phone app.
