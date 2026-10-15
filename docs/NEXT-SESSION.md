@@ -57,3 +57,6 @@ Last updated 2026-10-14. Everything is committed and pushed, and the live site i
 - The reach-back "split second" target: 80 ms (current) or 120 ms?
 - Keep the old slow-rep Power Pocket alongside the coached sequence?
 - The Anthem Disc Golf permission email (offered, not drafted). Pro-derived data stays in the git-ignored `datasets/private/`.
+
+## Later: bigger features
+See `docs/FUTURE-DISC-TRACKING-AND-COURSES.md` (2026-10-15): camera disc tracking (speed, launch, nose, hyzer, spin with tape markers), our own flight simulator, and 3D holes from elevation data or drone scans. Do these after detection and drill refinement.
