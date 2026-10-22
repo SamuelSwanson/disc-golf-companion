@@ -3,7 +3,7 @@ import { ALL_DRILLS, getDrill, type DrillSummary } from "./drills";
 import { ALL_CREATORS, getCreator } from "./creators";
 import { ALL_RESOURCES, getResource } from "./resources";
 import { COACHING_RULES } from "./rules";
-import { creatorSchema, drillSchema, resourceSchema } from "./schema";
+import { creatorSchema, DRILL_STAGES, drillSchema, resourceSchema } from "./schema";
 import { MEASUREMENT_CATALOG } from "../core/measurements/catalog";
 import { THROW_EVENT_TYPES } from "../core/events/types";
 import { checkFitsView, validateLiveScript } from "../core/live/validate";
@@ -50,9 +50,9 @@ describe("content schemas", () => {
 });
 
 describe("drill library", () => {
-  it("has 12–25 drills, all app-original, covering every skill level and both styles", () => {
+  it("has 12–60 drills, all app-original, covering every skill level and both styles", () => {
     expect(ALL_DRILLS.length).toBeGreaterThanOrEqual(12);
-    expect(ALL_DRILLS.length).toBeLessThanOrEqual(25);
+    expect(ALL_DRILLS.length).toBeLessThanOrEqual(60);
     expect(ALL_DRILLS.every((d) => d.origin === "app-original")).toBe(true);
     expect(new Set(ALL_DRILLS.map((d) => d.skillLevel))).toEqual(new Set(["beginner", "intermediate", "advanced"]));
     expect(ALL_DRILLS.filter((d) => d.styles.includes("forehand") && !d.styles.includes("backhand")).length).toBeGreaterThanOrEqual(2);
@@ -62,6 +62,28 @@ describe("drill library", () => {
     for (const d of ALL_DRILLS) {
       expect(d.safety.join(" "), d.id).toMatch(/pain|range|camera/i);
     }
+  });
+
+  it("every drill has a footwork stage, and every stage has drills", () => {
+    // The schema already requires `stage`; this guards the progression view from an empty stage.
+    for (const d of ALL_DRILLS) expect(DRILL_STAGES, d.id).toContain(d.stage);
+    for (const stage of DRILL_STAGES) expect(ALL_DRILLS.some((d) => d.stage === stage), stage).toBe(true);
+  });
+
+  it("the key backhand skills have drills at standstill, one step and run-up (issue #42)", () => {
+    const skills = ["plant-and-brace", "sequencing", "arm-path", "reach-back"] as const;
+    const stages = ["standstill", "one-step", "run-up"] as const;
+    for (const topic of skills) {
+      for (const stage of stages) {
+        const found = ALL_DRILLS.some((d) => d.topics.includes(topic) && d.stage === stage && d.styles.includes("backhand"));
+        expect(found, `${topic} has no ${stage} drill`).toBe(true);
+      }
+    }
+  });
+
+  it("every movement drill is live-coachable (filming tips and nose angle are left out on purpose)", () => {
+    const unscripted = ALL_DRILLS.filter((d) => !d.live).map((d) => d.id);
+    expect(unscripted.sort()).toEqual(["filming-setup", "nose-angle-check-set"]);
   });
 
   it("getDrill resolves and Drill stays assignable to DrillSummary", () => {

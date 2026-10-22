@@ -8,3 +8,10 @@ export const FOOTING = "Use flat, non-slippery ground and proper shoes; wet gras
 
 export const EVIDENCE_COMMON =
   "A common practice format adapted and written for this app. It is not scientifically validated; judge it by whether your own follow-up clips change.";
+
+/** For drills written around a Live Coach script. */
+export const LIVE_EVIDENCE =
+  "Written for this app from the owner's coaching model. The live checks are rough 2D estimates with placeholder thresholds; they are not scientifically validated. Judge the drill by whether your filmed throws change.";
+
+/** A phone on a stand near a thrower: keep it out of the disc's line. */
+export const PHONE_OUT_OF_LINE = "Keep the phone and its stand out of the disc's line: beside you or behind you, never toward the net or target.";

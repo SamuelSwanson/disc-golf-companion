@@ -5,11 +5,9 @@
  * Live numbers are 2D estimates from a single camera; see the `limits` and `measures` text.
  */
 import type { Drill } from "../schema";
-import { STOP_WITH_PAIN, WARM_UP, FOOTING } from "./common";
+import { STOP_WITH_PAIN, WARM_UP, FOOTING, LIVE_EVIDENCE } from "./common";
 
 const PHONE_SAFETY = "Keep the phone and stand out of the disc's line: these are dry reps with no throw, and the camera stays beside or behind you.";
-const LIVE_EVIDENCE =
-  "Written for this app from the owner's coaching model. The live checks are rough 2D estimates with placeholder thresholds; they are not scientifically validated. Judge the drill by whether your filmed throws change.";
 
 export const LIVE_DRILLS: Drill[] = [
   {
