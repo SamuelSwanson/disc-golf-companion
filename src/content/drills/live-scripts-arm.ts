@@ -13,6 +13,7 @@
  */
 import { IDEAL_RANGES } from "../../core/measurements/idealRanges";
 import type { Drill } from "../schema";
+import { reachBackStep, type SequenceStep } from "./live-shared";
 
 type LiveScript = NonNullable<Drill["live"]>;
 type LiveCheck = LiveScript["checks"][number];
@@ -143,10 +144,82 @@ function armExtendsCheck(tryDrillId?: string): LiveCheck {
   };
 }
 
+/** Owner: full reach-back is a split second. Times how long the hand stays at the back. */
+function briefReachCheck(): LiveCheck {
+  return {
+    id: "brief-reach",
+    label: "Reach-back is brief",
+    measures:
+      "How long, in milliseconds, the throwing hand stays at least 0.3 body heights behind your shoulders (PLACEHOLDER: under 350 ms). The owner's rule is that full reach-back is a split second; a long stay drags the arm. Side view: the reach runs across the picture.",
+    measure: { kind: "held", source: "hand-forward", inRange: { max: -0.3 } },
+    pass: { max: 350 },
+    warnMargin: 150,
+    views: ["side"],
+    cues: {
+      aboveMax: ["Don't wait at the back. Bounce off it.", "Reach and go, no pause", "Like a ball off a wall"],
+      pass: ["Springy. Good.", "Nice bounce off the back."],
+      fixed: "That's it, no wait at the back.",
+      cantSee: "I couldn't time your reach on that one.",
+    },
+    tryDrillId: "towel-extension-snaps",
+  };
+}
+
+/** The reach is still full when it is brief: the deepest the hand gets over the window (whole rep by default). */
+function reachDepthCheck(tryDrillId = "reach-back-line-check"): LiveCheck {
+  return {
+    id: "reach-depth",
+    label: "Reach still full",
+    measures:
+      "How far the throwing wrist gets behind the middle of your shoulders, in body heights (PLACEHOLDER: at least 0.35). Brief doesn't mean short. Side view: the reach runs across the picture.",
+    measure: { kind: "value", source: "hand-forward", aggregate: "min" },
+    pass: { max: -0.35 },
+    warnMargin: 0.07,
+    views: ["side"],
+    cues: {
+      aboveMax: ["Keep the reach full, just quick", "Full reach, then go", "Don't cut the reach short"],
+      pass: ["Full and quick. Nice."],
+      fixed: "Better, full reach and still quick.",
+      cantSee: "I can't see your hand at the back.",
+    },
+    tryDrillId,
+  };
+}
+
+/** A long (straight) arm at the back; judged over the window the caller gives (the reach only). */
+function armLongCheck(window?: LiveCheck["window"]): LiveCheck {
+  return {
+    id: "arm-long",
+    label: "Arm long at the back",
+    measures:
+      "Largest shoulder–elbow–wrist angle while you reach back (180° is straight; PLACEHOLDER: at least 150°). A bent elbow shortens the reach. Side view: the arm points back along the target line, across the picture.",
+    measure: { kind: "value", source: { angle: ["throw-shoulder", "throw-elbow", "throw-wrist"] }, aggregate: "max" },
+    ...(window ? { window } : {}),
+    pass: { min: 150 },
+    warnMargin: 10,
+    views: ["side"],
+    cues: {
+      belowMin: ["Straighten the arm at the back", "Long arm, don't bend the elbow", "Reach with a long arm"],
+      pass: ["Long arm. Good."],
+      fixed: "Better, the arm is long.",
+      cantSee: "I can't see your elbow at the back.",
+    },
+  };
+}
+
 // ------------------------------------------------------------------------------------------------
 // Sequence detectors (hand-forward: −0.45 reached back, 0 by the chest, + out toward the target)
 // ------------------------------------------------------------------------------------------------
 const POCKET_BAND = { source: "hand-forward" as const, min: -0.2, max: 0.22, hysteresis: 0.06 };
+
+/** "Go": spring forward straight from the reach-back (the hand passes the chest). */
+const GO_STEP: SequenceStep = {
+  id: "go",
+  cue: "Go",
+  reCue: "Spring forward",
+  detect: { source: "hand-forward", min: 0.05, hysteresis: 0.05, holdMs: 0 },
+  timeoutMs: 3000,
+};
 
 /** Upper-body side view used by every coached arm drill here. */
 function sideUpperView(repTarget: number, instructions: string, extra?: Partial<LiveView>): LiveView {
@@ -200,22 +273,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         },
         tryDrillId: "spring-back-rhythm",
       },
-      {
-        id: "arm-long",
-        label: "Arm long at the back",
-        measures:
-          "Largest shoulder–elbow–wrist angle while you reach back (180° is straight; PLACEHOLDER: at least 150°). A bent elbow shortens the reach. Side view: the arm points back along the target line, across the picture.",
-        measure: { kind: "value", source: { angle: ["throw-shoulder", "throw-elbow", "throw-wrist"] }, aggregate: "max" },
-        pass: { min: 150 },
-        warnMargin: 10,
-        views: ["side"],
-        cues: {
-          belowMin: ["Straighten the arm at the back", "Long arm, don't bend the elbow", "Reach with a long arm"],
-          pass: ["Long arm. Good."],
-          fixed: "Better, the arm is long.",
-          cantSee: "I can't see your elbow at the back.",
-        },
-      },
+      armLongCheck(),
       {
         id: "shoulders-turn",
         label: "Shoulders turn with the arm",
@@ -276,40 +334,8 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
       ),
     ],
     checks: [
-      {
-        id: "brief-reach",
-        label: "Reach-back is brief",
-        measures:
-          "How long, in milliseconds, the throwing hand stays at least 0.3 body heights behind your shoulders (PLACEHOLDER: under 350 ms). The owner's rule is that full reach-back is a split second; a long stay drags the arm. Side view: the reach runs across the picture.",
-        measure: { kind: "held", source: "hand-forward", inRange: { max: -0.3 } },
-        pass: { max: 350 },
-        warnMargin: 150,
-        views: ["side"],
-        cues: {
-          aboveMax: ["Don't wait at the back. Bounce off it.", "Reach and go, no pause", "Like a ball off a wall"],
-          pass: ["Springy. Good.", "Nice bounce off the back."],
-          fixed: "That's it, no wait at the back.",
-          cantSee: "I couldn't time your reach on that one.",
-        },
-        tryDrillId: "towel-extension-snaps",
-      },
-      {
-        id: "reach-depth",
-        label: "Reach still full",
-        measures:
-          "How far the throwing wrist gets behind the middle of your shoulders, in body heights (PLACEHOLDER: at least 0.35). Brief doesn't mean short. Side view: the reach runs across the picture.",
-        measure: { kind: "value", source: "hand-forward", aggregate: "min" },
-        pass: { max: -0.35 },
-        warnMargin: 0.07,
-        views: ["side"],
-        cues: {
-          aboveMax: ["Keep the reach full, just quick", "Full reach, then go", "Don't cut the reach short"],
-          pass: ["Full and quick. Nice."],
-          fixed: "Better, full reach and still quick.",
-          cantSee: "I can't see your hand at the back.",
-        },
-        tryDrillId: "reach-back-line-check",
-      },
+      briefReachCheck(),
+      reachDepthCheck(),
       {
         id: "hips-with-reach",
         label: "Hips fire with the reach",
@@ -344,13 +370,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
           timeoutMs: 4000,
           checks: ["reach-depth"],
         },
-        {
-          id: "go",
-          cue: "Go",
-          reCue: "Spring forward",
-          detect: { source: "hand-forward", min: 0.05, hysteresis: 0.05, holdMs: 0 },
-          timeoutMs: 3000,
-        },
+        GO_STEP,
       ],
     },
     nextDrillId: "towel-extension-snaps",
@@ -382,14 +402,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
       restMs: 2500,
       defaultTempo: "slow",
       steps: [
-        {
-          id: "reach-back",
-          cue: "Reach back",
-          passThrough: true, // full reach-back is a split second: never pause on it
-          reCue: "Reach back a bit further",
-          detect: { source: "hand-forward", max: -0.3, hysteresis: 0.06, holdMs: 0 },
-          timeoutMs: 4000,
-        },
+        reachBackStep(),
         {
           id: "pocket",
           cue: "Pull to the pocket",
@@ -436,14 +449,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
       restMs: 1500,
       defaultTempo: "medium",
       steps: [
-        {
-          id: "reach-back",
-          cue: "Reach back",
-          passThrough: true, // full reach-back is a split second: never pause on it
-          reCue: "Reach back a bit further",
-          detect: { source: "hand-forward", max: -0.3, hysteresis: 0.06, holdMs: 0 },
-          timeoutMs: 4000,
-        },
+        reachBackStep(),
         {
           id: "pocket",
           cue: "Through the pocket",
@@ -550,14 +556,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
       restMs: 2000,
       defaultTempo: "slow",
       steps: [
-        {
-          id: "reach-back",
-          cue: "Reach back",
-          passThrough: true, // full reach-back is a split second: never pause on it
-          reCue: "Reach back a bit further",
-          detect: { source: "hand-forward", max: -0.3, hysteresis: 0.06, holdMs: 0 },
-          timeoutMs: 5000,
-        },
+        reachBackStep(5000),
         {
           id: "pull",
           cue: "Pull, elbow leads",
@@ -764,5 +763,76 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
       },
     ],
     nextDrillId: "finish-and-hold",
+  },
+
+  // ---------------------------------------------------------------- STANDSTILL REACH-AND-GO (progression, #42)
+  "standstill-reach-and-go": {
+    repType: "sequence",
+    intro: "Standstill reach and go. Feet set. Full reach back, then spring straight forward. I'll call reach and go, but don't wait for my go.",
+    safety: "Dry reps at half speed, or easy throws into a net. Keep the phone out of the disc's line.",
+    limits:
+      "The side view times how long your hand stays near full reach-back, how deep the reach is and how straight the arm is at the back. The time limit is a placeholder: Video Analysis times the reach-back more precisely at 120 fps; the live coach uses the phone's frame rate, so it uses a looser number. The feet aren't in the picture, so the coach trusts you to keep them set. " +
+      UPPER_BODY_NOTE,
+    views: [
+      sideUpperView(
+        10,
+        "Stand in your throwing stance, feet set, chest to the phone. When I say reach back, reach to full extension and spring forward straight away; don't wait for my go. Easy throws into a net, or dry.",
+      ),
+    ],
+    checks: [briefReachCheck(), reachDepthCheck(), armLongCheck({ from: "step:reach-back", to: "step:go" })],
+    sequence: {
+      readyCue: "Stand in your stance, chest to the phone.",
+      restMs: 1500,
+      defaultTempo: "medium",
+      steps: [reachBackStep(), GO_STEP],
+    },
+    nextDrillId: "spring-back-rhythm",
+  },
+
+  // ---------------------------------------------------------------- SHORT X-STEP TO THE POCKET (progression, #42)
+  "x-step-to-pocket": {
+    repType: "sequence",
+    intro:
+      "Short x-step to the pocket. Walk your cross step and plant, reach back as you land, then pull through elbow first and hold the pocket. Walking pace.",
+    safety: "Dry reps only, at walking pace. Keep the phone and stand well off your path.",
+    limits:
+      ARM_ANGLES_LIMITS +
+      " Only your last two steps fit in a head-to-hips picture, so start close to your plant spot. The feet aren't in the picture, so the coach doesn't judge the steps or the plant here (X-Step Rhythm Walk-Through does that). " +
+      UPPER_BODY_NOTE,
+    views: [
+      sideUpperView(
+        8,
+        "Start two steps behind your plant spot, still in the picture, chest to the phone. When I call, walk the cross step and plant, reach back as the plant lands, pull through elbow first, and hold the pocket until you hear the feedback. Walk back and go again.",
+        {
+          placement:
+            "Put the phone level with your plant spot, at right angles to your throwing line, on the side your chest faces when you're side-on, 4 to 5 metres away, at about chest height. Turn the phone sideways. It needs to see you from the head to the hips for your last two steps.",
+        },
+      ),
+    ],
+    checks: [elbowAheadCheck("pocket-elbow-up-reps"), elbowUpCheck("elbow-up-band-pulls"), reachDepthCheck("spring-back-rhythm")],
+    sequence: {
+      readyCue: "Two steps behind your plant spot, chest to the phone.",
+      restMs: 2500,
+      defaultTempo: "slow",
+      steps: [
+        { ...reachBackStep(6000), cue: "Cross, plant, reach back", reCue: "Step in and reach back" },
+        {
+          id: "pull-through",
+          cue: "Pull through, elbow first",
+          reCue: "Elbow leads. Pull through.",
+          detect: { source: "hand-forward", min: -0.2, hysteresis: 0.05, holdMs: 0 },
+          timeoutMs: 4000,
+        },
+        {
+          id: "pocket",
+          cue: "Hold the pocket",
+          reCue: "Stop in the pocket",
+          detect: { ...POCKET_BAND, holdMs: 600 },
+          timeoutMs: 4000,
+          checks: ["elbow-ahead", "elbow-up-away"],
+        },
+      ],
+    },
+    nextDrillId: "x-step-plant-then-hips",
   },
 };

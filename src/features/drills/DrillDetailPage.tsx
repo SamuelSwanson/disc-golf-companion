@@ -9,6 +9,7 @@ import { THROW_EVENT_LABELS } from "../../core/events/types";
 import { Badge, Card, Notice } from "../../ui/components";
 import { DrillLiveHistory } from "../live-coach/components/LiveHistory";
 import { SKILL_COLORS, SKILL_LABELS, STYLE_LABELS, TECHDISC_LABELS } from "./labels";
+import { StageBadge } from "./StageBadge";
 import s from "./drills.module.css";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -68,6 +69,7 @@ export default function DrillDetailPage() {
         )}
         <div className={s.meta}>
           <Badge color={SKILL_COLORS[drill.skillLevel]}>{SKILL_LABELS[drill.skillLevel]}</Badge>
+          <StageBadge stage={drill.stage} />
           {drill.styles.map((st) => (
             <Badge key={st}>{STYLE_LABELS[st]}</Badge>
           ))}

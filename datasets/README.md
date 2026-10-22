@@ -23,6 +23,14 @@ This folder is the **training set**: throws where a person marked the true frame
 4. Publish the site as usual. The new throws now ship with the website.
 
 Clips labelled in Training mode are **not** saved as analyses and don't appear in the app's history.
+
+## Without a labelling session: moments you fixed in Video Analysis
+
+On **Labels & accuracy**, tick **Count moments I fixed in Video Analysis as labels** (off by default;
+the choice is remembered). Every moment you moved or marked by hand in a normal analysis then counts as
+a label in the report, and **Export** includes those analyses too. Put that file here and run
+`npm run benchmark` to see how far the detectors were off on your own throws. Only the hand-fixed
+moments count, so if you mostly fix the wrong ones, the numbers look worse than the app really is.
 Saving into this folder *adds to* `labelled-throws.json`; it never removes throws already in it.
 
 ## The `private/` folder — pro clips without permission

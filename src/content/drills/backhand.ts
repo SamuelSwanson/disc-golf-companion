@@ -1,5 +1,5 @@
 import type { Drill } from "../schema";
-import { EVIDENCE_COMMON, FIELD_SPACE, FOOTING, NET_OK, STOP_WITH_PAIN, WARM_UP } from "./common";
+import { EVIDENCE_COMMON, FIELD_SPACE, FOOTING, LIVE_EVIDENCE, NET_OK, PHONE_OUT_OF_LINE, STOP_WITH_PAIN, WARM_UP } from "./common";
 
 export const BACKHAND_DRILLS: Drill[] = [
   {
@@ -7,6 +7,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Plant-and-Freeze",
     objective: "Learn to land the plant foot and keep it still until the disc is gone.",
     skillLevel: "beginner",
+    stage: "one-step",
     equipment: ["A disc (or no disc for dry reps)", "Phone on a stand (optional)"],
     setup: "Stand side-on to your target with room for one or two steps. A flat, grippy surface is best.",
     steps: [
@@ -42,6 +43,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "One-Step Brace Throws",
     objective: "Practise a firm plant leg that stops your forward movement, using a short one-step approach.",
     skillLevel: "intermediate",
+    stage: "one-step",
     equipment: ["5–10 discs", "A net or open field", "Phone on a stand"],
     setup: "Start one step behind your plant spot, side-on to the target. Mark the plant spot with a disc or cone.",
     steps: [
@@ -78,6 +80,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "X-Step Rhythm Walk-Through",
     objective: "Build a smooth, repeatable X-step rhythm at walking speed before adding pace.",
     skillLevel: "beginner",
+    stage: "run-up",
     equipment: ["No disc needed", "Space for 4–5 steps"],
     setup: "Mark a start line and a plant spot about 4–5 walking steps apart along your target line.",
     steps: [
@@ -110,6 +113,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Approach Speed Ramp",
     objective: "Add approach speed in small steps without losing the plant and brace.",
     skillLevel: "advanced",
+    stage: "run-up",
     equipment: ["10 similar discs", "Open field", "Phone on a stand"],
     setup: "Field with a clear landing area. Use the same disc type for every throw so flights are comparable.",
     steps: [
@@ -144,6 +148,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Reach-Back Line Check",
     objective: "Get a full, straight reach-back along the target line without twisting off it.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["A disc", "A straight line on the ground (tape, rope or a field line)", "Phone on a stand"],
     setup: "Stand side-on with the line running from you to the target. Put the phone behind you looking down the line.",
     steps: [
@@ -178,6 +183,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Spring-Back Rhythm",
     objective: "Make full reach-back a split second: plant, reach, and let the arm spring forward straight away instead of waiting at the back.",
     skillLevel: "intermediate",
+    stage: "one-step",
     equipment: ["A small towel (or nothing) for dry reps", "A few discs and a net or open field", "Phone on a stand (side view, slow motion if you can)"],
     setup: "Stand side-on to the target one step behind your plant spot, with room to swing your arm freely.",
     steps: [
@@ -219,6 +225,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Closed-Plant Step-Throughs",
     objective: "Land the plant foot roughly perpendicular to the target line (or with the toe turned slightly away) so it gives a firm brace for the hips.",
     skillLevel: "beginner",
+    stage: "one-step",
     equipment: ["Tape, a rope or a stick to mark a line on the ground", "A few discs and a net or open field", "Phone on a stand behind you (optional)"],
     setup:
       "Mark a short line on the ground at your plant spot, at right angles to the line toward your target. Stand side-on to the target next to it.",
@@ -261,6 +268,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Hip-Hinge Posture Holds",
     objective: "Find a balanced, slightly forward-hinged throwing posture you can hold through the throw.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["No disc needed", "A mirror or phone camera"],
     setup: "Stand side-on to a mirror or camera so you can see your torso angle.",
     steps: [
@@ -292,6 +300,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Pocket-Pause Throws",
     objective: "Feel the arm come close to the chest and then extend toward the target, instead of swinging wide.",
     skillLevel: "intermediate",
+    stage: "standstill",
     equipment: ["5 discs", "Net or short field", "Phone on a stand"],
     setup: "Stand in your plant position (no approach). Target or net 10–15 m away.",
     steps: [
@@ -326,6 +335,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Towel Extension Snaps",
     objective: "Rehearse the arm extending through the hit without the pressure of a real throw.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["A small hand towel"],
     setup: "Hold one corner of the towel like a disc. Stand side-on with space around you.",
     steps: [
@@ -353,6 +363,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Elbow-Up Band Pulls",
     objective: "Rehearse a slow pull through the power pocket with the elbow up and away from the body instead of tucked against the ribs.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["A light resistance band with handles or a loop", "A secure anchor at about shoulder height (fence post, door anchor)", "Phone or mirror (optional)"],
     setup:
       "Anchor the band at about shoulder height behind you on your throwing side, roughly along your target line. Stand side-on in your plant position, holding the band like a disc with only light tension at full reach-back.",
@@ -394,6 +405,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Elbow-Ahead Pull-Throughs",
     objective: "Feel the elbow lead the pull and stay ahead of the chest line, instead of falling back behind it as the body turns.",
     skillLevel: "intermediate",
+    stage: "no-throw",
     equipment: ["No disc for the first reps", "A pool noodle or other soft foam tube", "A partner, or a chair to rest the foam on", "Phone behind you (optional)"],
     setup:
       "Take your plant position with no approach. Rest the soft foam (or have a partner hold it at arm's length) just behind the path your throwing elbow takes through the pocket — where the elbow would end up if it fell back behind the line through both shoulders.",
@@ -436,6 +448,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Hips-Lead Slow Rotations",
     objective: "Feel the hips start turning before the shoulders, and the shoulders before the arm.",
     skillLevel: "advanced",
+    stage: "no-throw",
     equipment: ["No disc or one disc", "Phone behind you (rear view)"],
     setup: "Take your plant position. Film from behind, looking down the target line.",
     steps: [
@@ -470,6 +483,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Finish-and-Hold Balance",
     objective: "End every throw balanced enough to hold the finish for three seconds.",
     skillLevel: "beginner",
+    stage: "standstill",
     equipment: ["A few discs", "Net or field"],
     setup: "Any throwing position. Use easy, controlled throws.",
     steps: [
@@ -501,6 +515,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Standstill Distance Ladder",
     objective: "Build a solid throw from a standstill before adding the run-up.",
     skillLevel: "beginner",
+    stage: "standstill",
     equipment: ["5–10 discs of one type", "Open field", "Cones or markers"],
     setup: "Place markers at 3 distances you can reach comfortably, medium and at a stretch from a standstill.",
     steps: [
@@ -522,5 +537,185 @@ export const BACKHAND_DRILLS: Drill[] = [
     topics: ["distance", "balance"],
     origin: "app-original",
     evidenceNote: EVIDENCE_COMMON,
+  },
+
+  // ---------------------------------------------------------------------------------------------
+  // Progression drills (issue #42): the key skills at the standstill and run-up stages.
+  // Their Live Coach scripts are in live-scripts-footwork.ts and live-scripts-arm.ts.
+  // ---------------------------------------------------------------------------------------------
+  {
+    id: "standstill-brace-turns",
+    name: "Standstill Brace Turns",
+    objective: "Feel the front leg stay firm while the hips turn, from a standstill, before adding a step.",
+    skillLevel: "beginner",
+    stage: "standstill",
+    equipment: ["A disc (or none for dry reps)", "A net or open field", "Phone on a stand"],
+    setup: "Stand in your throwing stance, side-on to the target, feet already set about shoulder-width or a bit wider. No steps.",
+    steps: [
+      "Settle your weight a little onto the back foot, front knee softly bent.",
+      "Reach back. As the disc gets back, fire the hips toward the target.",
+      "Let the front leg take your weight and stay firm: the knee keeps its small bend and stays over the foot instead of sinking or sliding forward.",
+      "Turn around the front leg and hold your finish for two seconds.",
+      "Start dry, then add easy throws at about 50% into a net.",
+    ],
+    commonMistakes: [
+      "Letting the front knee keep folding as you turn.",
+      "Swaying the head and chest toward the target instead of turning.",
+      "Locking the front knee straight.",
+    ],
+    safety: [WARM_UP, STOP_WITH_PAIN, FOOTING, "Keep a small bend in the front knee; never land on or turn over a locked knee.", FIELD_SPACE],
+    dosage: { reps: "2 sets of 8 (dry), then 6 easy throws", duration: "About 10 minutes", frequency: "2–3 sessions a week" },
+    whatToObserve: ["The front knee keeps its bend and stays over the foot while you turn (side view).", "Your head stays over the front leg rather than drifting toward the target."],
+    relatedMeasurementIds: ["plant-knee-flex-change", "head-drift", "plant-foot-drift"],
+    relatedEvents: ["brace-established", "release"],
+    relatedTechDiscMetrics: ["speed"],
+    followUpTest: "Film 5 standstill throws from the side; compare the plant-knee angle change and head drift with your earlier clips.",
+    relatedResourceIds: [],
+    styles: ["backhand"],
+    topics: ["plant-and-brace", "balance"],
+    origin: "app-original",
+    evidenceNote: LIVE_EVIDENCE,
+  },
+  {
+    id: "standstill-hips-first-throws",
+    name: "Standstill Hips-First Throws",
+    objective: "From a standstill, let the hips fire as the disc reaches the back, before the shoulders and the arm, instead of pulling with the arm first.",
+    skillLevel: "intermediate",
+    stage: "standstill",
+    equipment: ["5–10 discs", "A net or open field", "Phone on a stand"],
+    setup: "Stand in your throwing stance, feet set, target or net 10–15 m away. Film from behind (looking down the target line), then from the side.",
+    steps: [
+      "Start facing the target, then turn side-on into your stance.",
+      "Reach back. As the disc gets to full reach, fire the hips toward the target. Hips and full reach-back happen at about the same moment.",
+      "Let the shoulders follow the hips, and the arm come last, pulled through by the body.",
+      "Throw easy, about 50–60%, and finish facing the target.",
+      "Between throws, turn back to face the target and reset.",
+    ],
+    commonMistakes: [
+      "Pulling the arm first and turning the hips late (arm-led).",
+      "Turning hips and shoulders together as one block.",
+      "Waiting at the back with the disc before the hips go.",
+    ],
+    safety: [WARM_UP, STOP_WITH_PAIN, "Turn smoothly; stop if your back or hips feel strained.", FIELD_SPACE, PHONE_OUT_OF_LINE],
+    dosage: { reps: "2 sets of 6 throws per camera view", duration: "About 15 minutes", frequency: "2 sessions a week" },
+    whatToObserve: [
+      "Hips start turning before the shoulders (rear view).",
+      "The disc is still back when the hips start (side view).",
+    ],
+    relatedMeasurementIds: ["interval-reach-back-to-pelvis-start", "interval-pelvis-to-torso-start", "hip-shoulder-separation-lag"],
+    relatedEvents: ["max-reach-back", "pelvis-rotation-start", "torso-rotation-start"],
+    relatedTechDiscMetrics: ["speed"],
+    followUpTest: "Film 5 standstill throws from behind at 120 fps or more; compare full reach-back → hips fire and hips → shoulders in Video Analysis with earlier clips.",
+    relatedResourceIds: ["overthrow-backhand-timing"],
+    styles: ["backhand"],
+    topics: ["sequencing", "timing"],
+    origin: "app-original",
+    evidenceNote: LIVE_EVIDENCE,
+  },
+  {
+    id: "standstill-reach-and-go",
+    name: "Standstill Reach-and-Go",
+    objective: "Make a full reach-back that lasts only a split second, from a standstill: reach, then spring straight forward.",
+    skillLevel: "beginner",
+    stage: "standstill",
+    equipment: ["A few discs (or none for dry reps)", "A net or open field", "Phone on a stand (side view)"],
+    setup: "Stand in your throwing stance, feet set, side-on to the target with room to swing your arm.",
+    steps: [
+      "Say the count: 'reach – GO', with no gap between the two words.",
+      "Reach the disc back to full extension with a long arm.",
+      "On 'GO', spring forward straight away, like a ball bouncing off a wall. Don't stop at the back.",
+      "Start with dry reps at half speed, then easy throws at 50–60% into a net.",
+      "When it feels smooth, move on to Spring-Back Rhythm, which adds the step.",
+    ],
+    commonMistakes: [
+      "Holding the disc at the back to 'load up'.",
+      "Cutting the reach short to make it quick; full and brief is the goal.",
+      "Bending the elbow at the back.",
+    ],
+    safety: [WARM_UP, STOP_WITH_PAIN, "Keep dry reps at half speed; don't whip the shoulder to the end of its range.", FIELD_SPACE],
+    dosage: { reps: "10 dry reps, then 2 sets of 6 easy throws", duration: "About 10 minutes", frequency: "2–3 sessions a week" },
+    whatToObserve: ["How long the hand stays at full reach-back (side view, slow motion).", "How far back the hand gets."],
+    relatedMeasurementIds: ["reach-back-hold-time", "reach-back-wrist-distance"],
+    relatedEvents: ["max-reach-back", "release"],
+    relatedTechDiscMetrics: ["speed"],
+    followUpTest: "Film 5 standstill throws from the side at 120 fps or more; compare the reach-back hold time with earlier clips.",
+    relatedResourceIds: [],
+    styles: ["backhand"],
+    topics: ["reach-back", "timing"],
+    origin: "app-original",
+    evidenceNote: LIVE_EVIDENCE,
+  },
+  {
+    id: "x-step-to-pocket",
+    name: "Short X-Step to the Pocket",
+    objective: "Keep the power pocket (elbow ahead of the chest line, up and away from the body) when you add the end of your x-step.",
+    skillLevel: "intermediate",
+    stage: "run-up",
+    equipment: ["A disc to hold (no throwing)", "Phone on a stand", "Flat, grippy ground"],
+    setup: "Mark your plant spot. Start two steps behind it, side-on to the target, so you only walk the cross step and the plant.",
+    steps: [
+      "Walk the cross step, staying side-on.",
+      "Plant, and reach back as the plant foot lands. Don't stop at the back.",
+      "Pull through with the elbow leading, ahead of the line through both shoulders.",
+      "Stop in the power pocket: upper arm about 90° from your side, not pinned to the ribs. Hold until the feedback.",
+      "When it's clean at a walk, start a step further back, then try X-Step Plant-Then-Hips.",
+    ],
+    commonMistakes: [
+      "Letting the elbow fall behind the shoulder line as the body turns (shoulder collapse).",
+      "Pinning the elbow to the ribs (elbow hugging).",
+      "Rushing the steps so the arm has to catch up.",
+    ],
+    safety: [WARM_UP, STOP_WITH_PAIN, FOOTING, "Keep the cross step small and slow at first so you don't trip.", PHONE_OUT_OF_LINE],
+    dosage: { reps: "2 sets of 8 walking reps", duration: "About 10 minutes", frequency: "2 sessions a week" },
+    whatToObserve: [
+      "In the pocket, the elbow is ahead of the chest line (shoulder–upper-arm angle about 90° or more).",
+      "The upper arm is about 90° from the torso, not tucked in.",
+    ],
+    relatedMeasurementIds: ["shoulder-arm-angle-power-pocket", "arm-torso-angle-power-pocket", "reach-back-wrist-distance"],
+    relatedEvents: ["plant-foot-contact", "max-reach-back", "power-pocket"],
+    relatedTechDiscMetrics: [],
+    followUpTest: "Film 5 approach throws from behind and compare the power-pocket arm angles in Video Analysis with your standstill clips.",
+    relatedResourceIds: [],
+    styles: ["backhand"],
+    topics: ["arm-path", "reach-back", "footwork"],
+    origin: "app-original",
+    evidenceNote: LIVE_EVIDENCE,
+  },
+  {
+    id: "x-step-plant-then-hips",
+    name: "X-Step Plant-Then-Hips",
+    objective: "Keep the order 'plant, then hips' at your normal x-step: the plant foot lands across the line, then the hips fire, then the shoulders follow.",
+    skillLevel: "advanced",
+    stage: "run-up",
+    equipment: ["5–10 discs (or none for dry run-ups)", "Open field or a net", "Phone on a stand behind you"],
+    setup: "Mark your plant spot. Put the phone behind it on your target line. Start your x-step at least 3 m in front of the phone.",
+    steps: [
+      "Walk your x-step once, then do it at an easy jog.",
+      "Land the plant foot across the target line (toe pointing along the line or turned slightly away from the target).",
+      "Only as the plant lands, fire the hips. Land first, then hips.",
+      "Let the shoulders follow the hips, then throw easy or swing dry, and hold your finish.",
+      "Speed up only when the coach stops correcting the order.",
+    ],
+    commonMistakes: [
+      "Opening the hips during the cross step, before the plant (spinning out).",
+      "Landing with the toe pointing at the target, which weakens the brace.",
+      "Waiting after the plant, then pulling with the arm.",
+    ],
+    safety: [WARM_UP, STOP_WITH_PAIN, FOOTING, FIELD_SPACE, "Fatigue makes run-up drills riskier — stop when your legs feel heavy."],
+    dosage: { reps: "2–3 sets of 6 run-ups", duration: "15–20 minutes", frequency: "1–2 sessions a week" },
+    whatToObserve: [
+      "Hips start turning at or just after the plant, not before (rear view).",
+      "Plant foot across the target line at landing.",
+      "Shoulders follow the hips rather than turning with them.",
+    ],
+    relatedMeasurementIds: ["interval-plant-to-pelvis-start", "plant-foot-angle-at-plant", "interval-pelvis-to-torso-start"],
+    relatedEvents: ["plant-foot-contact", "pelvis-rotation-start", "torso-rotation-start"],
+    relatedTechDiscMetrics: ["speed"],
+    followUpTest: "Film 5 x-step throws from behind at 120 fps or more; compare plant → hips fire in Video Analysis with your one-step clips.",
+    relatedResourceIds: [],
+    styles: ["backhand"],
+    topics: ["sequencing", "plant-and-brace", "footwork"],
+    origin: "app-original",
+    evidenceNote: LIVE_EVIDENCE,
   },
 ];

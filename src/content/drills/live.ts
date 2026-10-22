@@ -5,11 +5,9 @@
  * Live numbers are 2D estimates from a single camera; see the `limits` and `measures` text.
  */
 import type { Drill } from "../schema";
-import { STOP_WITH_PAIN, WARM_UP, FOOTING } from "./common";
+import { STOP_WITH_PAIN, WARM_UP, FOOTING, LIVE_EVIDENCE } from "./common";
 
 const PHONE_SAFETY = "Keep the phone and stand out of the disc's line: these are dry reps with no throw, and the camera stays beside or behind you.";
-const LIVE_EVIDENCE =
-  "Written for this app from the owner's coaching model. The live checks are rough 2D estimates with placeholder thresholds; they are not scientifically validated. Judge the drill by whether your filmed throws change.";
 
 export const LIVE_DRILLS: Drill[] = [
   {
@@ -18,6 +16,7 @@ export const LIVE_DRILLS: Drill[] = [
     objective:
       "Rehearse the power pocket with the coach calling each step: reach back, pull through with the elbow leading, and hold the pocket with the elbow ahead of the chest line and up and away from the body.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["A disc to hold (no throwing)", "Phone or laptop on a stand, 3–5 m away"],
     setup:
       "Stand side-on to your target in your plant position, chest facing the phone. The phone stands to the side, at right angles to your throwing line, about hip height.",
@@ -144,6 +143,7 @@ export const LIVE_DRILLS: Drill[] = [
     objective:
       "Practise a firm, closed plant: the plant foot lands across the target line, the knee braces over the foot, and the hips fire right after the plant, with the camera checking each rep.",
     skillLevel: "beginner",
+    stage: "one-step",
     equipment: ["A disc to hold at your chest (no throwing)", "Phone or laptop on a stand", "Flat, grippy ground"],
     setup:
       "Pick a spot to plant with a little room to step. First film from behind (looking down your target line), then from the side.",
@@ -295,6 +295,7 @@ export const LIVE_DRILLS: Drill[] = [
     objective:
       "A simple strength-and-mobility set for the legs and hips with rep counting and gentle form cues. General fitness only, not a disc golf technique drill.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["Nothing; a chair behind you is optional for confidence", "Phone or laptop on a stand"],
     setup: "Stand with your feet about shoulder-width apart, toes turned out slightly, on flat ground. Clear space around you.",
     steps: [
@@ -407,6 +408,7 @@ export const LIVE_DRILLS: Drill[] = [
     objective:
       "Rehearse the link from the legs to the arm with the coach calling each step: plant, fire the hips while the disc is still back, then pull through with the elbow up and ahead, and hold the power pocket.",
     skillLevel: "intermediate",
+    stage: "one-step",
     equipment: ["A disc to hold (no throwing)", "Phone or laptop on a stand, 4–6 m away", "Flat, grippy ground"],
     setup:
       "Stand side-on to your target with your feet together and room for one step, chest facing the phone. The phone stands to the side, at right angles to your throwing line, about hip height, and sees you from head to feet.",

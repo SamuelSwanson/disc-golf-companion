@@ -2,6 +2,7 @@
  * Labelled reference throws ↔ the local database, and dataset export / import.
  *
  *   EXPORT:  const d = await createDataset();      // every analysis marked as a reference with ≥ 1 confirmed label
+ *            createDataset(now, { includeCorrections: true })   // + moments fixed by hand in Video Analysis (opt-in)
  *            downloadText(serializeDataset(d), datasetFileName());
  *   IMPORT:  const parsed = parseDataset(text);    // validate (no writes)
  *            const result = await importDataset(parsed.dataset);   // adds new throws, skips ids already here
@@ -36,6 +37,29 @@ export function isLabelledReference(r: Pick<VideoAnalysisRecord, "reference">): 
   return !!r.reference?.isReference && Object.keys(confirmedLabels(r.reference)).length > 0;
 }
 
+/**
+ * Moments the user fixed by hand in normal Video Analysis (manual events with a frame), as labels.
+ * Cleared moments ("not there") are left out: they say nothing about where the moment is.
+ */
+export function correctionLabels(r: Pick<VideoAnalysisRecord, "events">): Partial<Record<KeyLabelEvent, number>> {
+  const out: Partial<Record<KeyLabelEvent, number>> = {};
+  for (const e of r.events) {
+    if (e.status !== "manual" || e.detectorVersion !== MANUAL_DETECTOR_VERSION) continue;
+    if (!(KEY_LABEL_EVENTS as readonly string[]).includes(e.type) || e.frame === null || !Number.isInteger(e.frame) || e.frame < 0) continue;
+    const k = e.type as KeyLabelEvent;
+    if (out[k] === undefined) out[k] = e.frame;
+  }
+  return out;
+}
+
+/**
+ * An analysis whose hand corrections can count as labels (when the owner opts in): not a sample,
+ * not already a labelled reference (its confirmed labels win), and at least one corrected moment.
+ */
+export function isCorrectedAnalysis(r: Pick<VideoAnalysisRecord, "events" | "isSample" | "reference">): boolean {
+  return !r.isSample && !isLabelledReference(r) && Object.keys(correctionLabels(r)).length > 0;
+}
+
 export function recordToReferenceInput(r: VideoAnalysisRecord): ReferenceThrowInput {
   return {
     id: r.id,
@@ -48,6 +72,11 @@ export function recordToReferenceInput(r: VideoAnalysisRecord): ReferenceThrowIn
     frames: r.frames,
     labels: confirmedLabels(r.reference),
   };
+}
+
+/** A corrected analysis as a labelled throw: its hand-fixed moments are the labels. */
+export function correctionToReferenceInput(r: VideoAnalysisRecord): ReferenceThrowInput {
+  return { ...recordToReferenceInput(r), labels: correctionLabels(r) };
 }
 
 /** Saved record → dataset throw. Skeleton and labels only: no thumbnail, no file name, no notes. */
@@ -135,15 +164,33 @@ export async function listReferenceRecords(): Promise<VideoAnalysisRecord[]> {
   return all.filter(isLabelledReference);
 }
 
-export async function createDataset(now: Date = new Date()): Promise<Dataset> {
+/** A corrected analysis as a dataset throw: hand-fixed moments become labels, confirmed at the record's last update. */
+export function correctionToDatasetThrow(r: VideoAnalysisRecord): DatasetThrow {
+  const labels: DatasetThrow["labels"] = {};
+  for (const [k, frame] of Object.entries(correctionLabels(r)) as [KeyLabelEvent, number][]) labels[k] = { frame, confirmedAt: r.updatedAt };
+  return { ...recordToDatasetThrow(r), thrower: r.reference?.thrower || "Me", source: r.reference?.source || "Own clip (moments fixed in Video Analysis)", labels };
+}
+
+export async function listCorrectedRecords(): Promise<VideoAnalysisRecord[]> {
+  const all = await db.analyses.orderBy("createdAt").toArray();
+  return all.filter(isCorrectedAnalysis);
+}
+
+export interface CreateDatasetOptions {
+  /** Also export analyses whose moments were fixed by hand in Video Analysis (opt-in setting). */
+  includeCorrections?: boolean;
+}
+
+export async function createDataset(now: Date = new Date(), opts: CreateDatasetOptions = {}): Promise<Dataset> {
   const refs = await listReferenceRecords();
+  const corrected = opts.includeCorrections ? await listCorrectedRecords() : [];
   return {
     format: DATASET_FORMAT,
     formatVersion: DATASET_FORMAT_VERSION,
     exportedAt: now.toISOString(),
     contents: DATASET_CONTENTS_NOTE,
     landmarkModel: "mediapipe-pose-landmarker (33 points)",
-    throws: refs.map(recordToDatasetThrow),
+    throws: [...refs.map(recordToDatasetThrow), ...corrected.map(correctionToDatasetThrow)],
   };
 }
 
