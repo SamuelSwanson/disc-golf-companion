@@ -3,7 +3,8 @@ import { makeSyntheticThrow } from "../../core/events/testing/syntheticThrow";
 import { db } from "../db";
 import { makeAnalysis, resetDb } from "../testing/fixtures";
 import type { VideoAnalysisRecord } from "../types";
-import { createDataset, datasetThrowToRecord, importDataset, isLabelledReference, recordToDatasetThrow, recordToReferenceInput } from "./dataset";
+import { MANUAL_DETECTOR_VERSION, type DetectedEvent } from "../../core/events/types";
+import { correctionLabels, correctionToReferenceInput, createDataset, datasetThrowToRecord, importDataset, isCorrectedAnalysis, isLabelledReference, recordToDatasetThrow, recordToReferenceInput } from "./dataset";
 import { datasetThrowToReference, parseDataset, serializeDataset } from "./schema";
 
 beforeEach(resetDb);
@@ -84,5 +85,43 @@ describe("labelled-throw dataset", () => {
     expect(plant).toMatchObject({ status: "manual", frame: rec.reference!.labels["plant-foot-contact"]!.frame });
     expect(plant.timeMs).toBeCloseTo((plant.frame! * 1000) / 240, 6);
     expect(datasetThrowToRecord(recordToDatasetThrow(rec)).frames).toEqual(rec.frames);
+  });
+});
+
+describe("moments fixed by hand count as labels (opt-in)", () => {
+  const mark = (type: DetectedEvent["type"], frame: number | null, status: DetectedEvent["status"] = "manual", detectorVersion = MANUAL_DETECTOR_VERSION): DetectedEvent => ({
+    type, status, frame, timeMs: frame === null ? null : frame * 10, uncertaintyMs: 5, confidence: "high", note: "", detectorVersion,
+  });
+
+  it("only hand-marked key moments with a frame become labels", () => {
+    const rec = makeAnalysis({
+      events: [
+        mark("plant-foot-contact", 40),
+        mark("power-pocket", 52),
+        mark("release", null, "not-detected"), // cleared by hand: says nothing about where release is
+        mark("max-reach-back", 45, "auto", "reach-back-v1"), // automatic guess, not a correction
+        mark("brace-established", 55), // not a key label moment
+      ],
+    });
+    expect(correctionLabels(rec)).toEqual({ "plant-foot-contact": 40, "power-pocket": 52 });
+    expect(isCorrectedAnalysis(rec)).toBe(true);
+    expect(correctionToReferenceInput(rec).labels).toEqual({ "plant-foot-contact": 40, "power-pocket": 52 });
+  });
+
+  it("samples, untouched analyses and labelled references don't count as corrections", () => {
+    expect(isCorrectedAnalysis(makeAnalysis({ events: [] }))).toBe(false);
+    expect(isCorrectedAnalysis(makeAnalysis({ isSample: true, events: [mark("plant-foot-contact", 40)] }))).toBe(false);
+    expect(isCorrectedAnalysis(labelled({ events: [mark("plant-foot-contact", 40)] }))).toBe(false);
+  });
+
+  it("the dataset export adds corrected analyses only when asked", async () => {
+    const fixed = makeAnalysis({ id: "fixed", events: [mark("plant-foot-contact", 40)] });
+    await db.analyses.bulkPut([labelled({ id: "ref" }), fixed, makeAnalysis({ id: "plain", events: [] })]);
+    expect((await createDataset()).throws.map((t) => t.id)).toEqual(["ref"]);
+    const d = await createDataset(new Date(), { includeCorrections: true });
+    expect(d.throws.map((t) => t.id).sort()).toEqual(["fixed", "ref"]);
+    const t = d.throws.find((x) => x.id === "fixed")!;
+    expect(t.labels).toEqual({ "plant-foot-contact": { frame: 40, confirmedAt: fixed.updatedAt } });
+    expect(parseDataset(serializeDataset(d)).ok).toBe(true);
   });
 });

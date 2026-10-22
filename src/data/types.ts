@@ -80,6 +80,11 @@ export interface SettingsRecord {
   /** User consented to downloading the heavy model from Google's CDN. */
   heavyModelConsent: boolean;
   lastBackupAt: string | null;
+  /**
+   * Opt-in: moments fixed by hand in Video Analysis count as labels in the accuracy report and the
+   * dataset export. Absent = off.
+   */
+  countCorrectionsAsLabels?: boolean;
 }
 
 export const DEFAULT_SETTINGS: SettingsRecord = {

@@ -16,3 +16,5 @@ tsconfig.tsbuildinfo
 # Pro clips WITHOUT the creator's permission yet. The GitHub repository is public, so their
 # skeleton data stays on this computer until permission is given (see datasets/README.md).
 datasets/private/
+# Claude Code local files and agent worktrees
+.claude/

@@ -1,8 +1,8 @@
-/// <reference types="vitest/config" />
 // Minimal typing for the one Node global used here (avoids adding @types/node).
 declare const process: { env: Record<string, string | undefined> };
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { configDefaults } from "vitest/config";
 
 // BASE_PATH is set by the GitHub Pages workflow (e.g. "/disc-golf-companion/"). Locally it is "/".
 const base = process.env.BASE_PATH ?? "/";
@@ -15,5 +15,7 @@ export default defineConfig({
     globals: true,
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
+    // Agent worktrees live in .claude/worktrees: never run their copies of the tests.
+    exclude: [...configDefaults.exclude, ".claude/**"],
   },
 });

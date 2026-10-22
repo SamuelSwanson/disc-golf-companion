@@ -166,6 +166,7 @@ export const settingsRecordSchema = z.looseObject({
   poseModel: z.enum(["full", "heavy"]),
   heavyModelConsent: z.boolean(),
   lastBackupAt: isoDate.nullable(),
+  countCorrectionsAsLabels: z.boolean().optional(),
 });
 
 // ---------- Live Coach sessions ----------

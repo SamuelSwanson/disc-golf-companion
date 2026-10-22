@@ -6,9 +6,10 @@ import { readFileAsText } from "../../data/backup/download";
 import { describeTrainingSet, summarizeTrainingSet } from "../../core/learning";
 import type { ReferenceThrowInput } from "../../core/benchmark";
 import { loadBundledTrainingSet, type BundledTrainingSet } from "../../data/dataset/bundled";
-import { createDataset, downloadText, isLabelledReference, importDataset, recordToReferenceInput } from "../../data/dataset/dataset";
+import { correctionToReferenceInput, createDataset, downloadText, isCorrectedAnalysis, isLabelledReference, importDataset, recordToReferenceInput } from "../../data/dataset/dataset";
 import { datasetFileName, datasetThrowToReference, parseDataset, serializeDataset } from "../../data/dataset/schema";
 import { listAnalyses } from "../../data/repositories/analyses";
+import { getSettings, updateSettings } from "../../data/repositories/settings";
 import { labelCount, listTrainingItems } from "../../data/training/repository";
 import type { TrainingItemRecord } from "../../data/training/types";
 import type { VideoAnalysisRecord } from "../../data/types";
@@ -43,20 +44,25 @@ function worstAbsMs(t: ThrowScore): number {
   return Math.max(0, ...t.events.map((e) => (e.errorMs === null ? Number.POSITIVE_INFINITY : Math.abs(e.errorMs))));
 }
 
-/** Where a labelled throw comes from: a saved analysis (Label tab), the Training batch, or the shipped training set. */
-export type ThrowOrigin = "analysis" | "batch" | "shipped";
+/**
+ * Where a labelled throw comes from: a saved analysis (Label tab), moments fixed by hand in a saved
+ * analysis (opt-in), the Training batch, or the shipped training set.
+ */
+export type ThrowOrigin = "analysis" | "correction" | "batch" | "shipped";
 
 /**
  * All labelled throws, one per id. A throw in this device's training batch wins over the same id
- * in the shipped set (it may hold newer fixes); a labelled analysis wins over the shipped set too.
+ * in the shipped set (it may hold newer fixes); a labelled analysis wins over the shipped set too, and
+ * a corrected analysis (hand-fixed moments) only fills ids nothing else has.
  */
 export function combineLabelledThrows(
   analyses: ReferenceThrowInput[],
   batch: ReferenceThrowInput[],
   shipped: ReferenceThrowInput[],
+  corrections: ReferenceThrowInput[] = [],
 ): Array<{ input: ReferenceThrowInput; origin: ThrowOrigin }> {
   const out = new Map<string, { input: ReferenceThrowInput; origin: ThrowOrigin }>();
-  for (const [list, origin] of [[batch, "batch"], [analyses, "analysis"], [shipped, "shipped"]] as const)
+  for (const [list, origin] of [[batch, "batch"], [analyses, "analysis"], [shipped, "shipped"], [corrections, "correction"]] as const)
     for (const input of list) if (!out.has(input.id)) out.set(input.id, { input, origin });
   return [...out.values()];
 }
@@ -71,10 +77,14 @@ export default function AccuracyPage() {
   const [busy, setBusy] = useState(false);
   const [batch, setBatch] = useState<TrainingItemRecord[]>([]);
   const [shipped, setShipped] = useState<BundledTrainingSet | null>(null);
+  const [useCorrections, setUseCorrections] = useState(false);
 
   useEffect(() => {
     let alive = true;
     void loadBundledTrainingSet().then((b) => alive && setShipped(b));
+    getSettings()
+      .then((st) => alive && setUseCorrections(st.countCorrectionsAsLabels === true))
+      .catch(() => undefined);
     listTrainingItems()
       .then((t) => alive && setBatch(t))
       .catch(() => undefined);
@@ -94,6 +104,7 @@ export default function AccuracyPage() {
   }, [reload]);
 
   const refs = useMemo(() => (records ?? []).filter(isLabelledReference), [records]);
+  const corrected = useMemo(() => (records ?? []).filter(isCorrectedAnalysis), [records]);
   const unlabelled = useMemo(() => (records ?? []).filter((r) => r.reference?.isReference && !isLabelledReference(r)).length, [records]);
   const all = useMemo(
     () =>
@@ -101,13 +112,14 @@ export default function AccuracyPage() {
         refs.map(recordToReferenceInput),
         batch.filter((t) => labelCount(t) > 0).map(datasetThrowToReference),
         (shipped?.throws ?? []).map(datasetThrowToReference),
+        useCorrections ? corrected.map(correctionToReferenceInput) : [],
       ),
-    [refs, batch, shipped],
+    [refs, batch, shipped, corrected, useCorrections],
   );
   const windowThrows = useMemo(() => all.map((x) => x.input), [all]);
   const originOf = useMemo(() => new Map(all.map((x) => [x.input.id, x.origin])), [all]);
   const counts = useMemo(() => {
-    const c = { analysis: 0, batch: 0, shipped: 0 };
+    const c = { analysis: 0, correction: 0, batch: 0, shipped: 0 };
     for (const x of all) c[x.origin]++;
     return c;
   }, [all]);
@@ -126,7 +138,7 @@ export default function AccuracyPage() {
   const exportDataset = async () => {
     setBusy(true);
     try {
-      const d = await createDataset();
+      const d = await createDataset(new Date(), { includeCorrections: useCorrections });
       downloadText(serializeDataset(d), datasetFileName());
     } finally {
       setBusy(false);
@@ -156,6 +168,12 @@ export default function AccuracyPage() {
     }
   };
 
+  const toggleCorrections = (on: boolean) => {
+    setUseCorrections(on);
+    void updateSettings({ countCorrectionsAsLabels: on }).catch(() => undefined);
+  };
+  const exportCount = refs.length + (useCorrections ? corrected.length : 0);
+
   const labelledEvents = KEY_LABEL_EVENTS.filter((t) => scores.some((sc) => sc.events.some((e) => e.type === t)));
 
   return (
@@ -179,8 +197,21 @@ export default function AccuracyPage() {
             </p>
             <p className={s.hint}>
               Shipped with the website: {shipped ? counts.shipped : "loading…"} · on this device: {counts.batch} from Training mode, {counts.analysis}{" "}
-              labelled analyses{unlabelled ? ` (plus ${unlabelled} marked as reference with no confirmed moments yet)` : ""}.
+              labelled analyses{unlabelled ? ` (plus ${unlabelled} marked as reference with no confirmed moments yet)` : ""}
+              {useCorrections ? `, ${counts.correction} with moments you fixed` : ""}.
             </p>
+            <label className={s.row}>
+              <input type="checkbox" checked={useCorrections} onChange={(e) => toggleCorrections(e.target.checked)} />
+              <span>
+                Count moments I fixed in Video Analysis as labels ({corrected.length} analys{corrected.length === 1 ? "is" : "es"} with fixed moments)
+              </span>
+            </label>
+            {useCorrections && (
+              <p className={s.hint}>
+                Only the moments you moved or marked by hand count. If you mostly fix the moments that were wrong, the report looks worse
+                than the app really is — that's fine for finding what to improve.
+              </p>
+            )}
             {shipped && shipped.problems.length > 0 && (
               <Notice tone="warning">Some shipped training files were left out: {shipped.problems.join(" ")}</Notice>
             )}
@@ -306,8 +337,8 @@ export default function AccuracyPage() {
             <strong>No video, no pictures, no thumbnails.</strong> Thrower names and notes are included, so check them before sharing.
           </p>
           <div className={s.row}>
-            <Button variant="primary" onClick={exportDataset} disabled={busy || refs.length === 0}>
-              Export {refs.length} labelled throw{refs.length === 1 ? "" : "s"}
+            <Button variant="primary" onClick={exportDataset} disabled={busy || exportCount === 0}>
+              Export {exportCount} labelled throw{exportCount === 1 ? "" : "s"}
             </Button>
           </div>
           <label className={s.stack} style={{ gap: "var(--space-1)" }}>
@@ -334,6 +365,7 @@ export default function AccuracyPage() {
 /** Link to where a labelled throw can be opened: its analysis, the Training page, or plain text for shipped throws. */
 function ThrowLink({ id, title, origin }: { id: string; title: string; origin: ThrowOrigin | undefined }) {
   if (origin === "analysis") return <Link to={`/analyze/${encodeURIComponent(id)}`}>{title}</Link>;
+  if (origin === "correction") return <Link to={`/analyze/${encodeURIComponent(id)}`}>{title} (fixed moments)</Link>;
   if (origin === "batch") return <Link to="/training">{title} (training batch)</Link>;
   return <span>{title} (shipped)</span>;
 }

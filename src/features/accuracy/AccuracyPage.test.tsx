@@ -1,8 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSyntheticThrow } from "../../core/events/testing/syntheticThrow";
 import { db } from "../../data/db";
+import { MANUAL_DETECTOR_VERSION } from "../../core/events/types";
+import { getSettings } from "../../data/repositories/settings";
 import { makeAnalysis, resetDb } from "../../data/testing/fixtures";
 import type { ReferenceThrowInput } from "../../core/benchmark";
 import { saveTrainingItem } from "../../data/training/repository";
@@ -66,5 +68,25 @@ describe("AccuracyPage", () => {
     const t = (id: string, title: string) => ({ id, title, thrower: "", setup: { style: "backhand", handedness: "right", view: "side", targetDirection: "image-right" }, playbackFps: 30, captureFps: 30, aspect: null, frames: [], labels: {} }) as ReferenceThrowInput;
     const all = combineLabelledThrows([t("a", "analysis")], [t("s", "batch copy")], [t("s", "shipped copy"), t("z", "shipped")]);
     expect(all.map((x) => [x.input.id, x.origin, x.input.title])).toEqual([["s", "batch", "batch copy"], ["a", "analysis", "analysis"], ["z", "shipped", "shipped"]]);
+  });
+
+  it("counts moments fixed in Video Analysis only after opting in, and remembers the choice", async () => {
+    const clip = makeSyntheticThrow({ fps: 120, pocketArm: true });
+    await db.analyses.put(
+      makeAnalysis({
+        title: "My throw",
+        fps: 120,
+        captureFps: 120,
+        frames: clip.frames,
+        events: [{ type: "plant-foot-contact", status: "manual", frame: clip.truth.plantFrame, timeMs: 0, uncertaintyMs: 4, confidence: "high", note: "Marked by you.", detectorVersion: MANUAL_DETECTOR_VERSION }],
+      }),
+    );
+    renderPage();
+    const box = await screen.findByRole("checkbox", { name: /Count moments I fixed in Video Analysis as labels \(1 analysis/ });
+    expect(screen.getByText(/No labelled throws yet/)).toBeInTheDocument();
+    fireEvent.click(box);
+    expect(await screen.findByRole("table", { name: "Errors per throw" })).toHaveTextContent("My throw (fixed moments)");
+    expect(screen.getByRole("button", { name: /Export 1 labelled throw$/ })).toBeEnabled();
+    await vi.waitFor(async () => expect((await getSettings()).countCorrectionsAsLabels).toBe(true));
   });
 });
