@@ -7,6 +7,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Plant-and-Freeze",
     objective: "Learn to land the plant foot and keep it still until the disc is gone.",
     skillLevel: "beginner",
+    stage: "one-step",
     equipment: ["A disc (or no disc for dry reps)", "Phone on a stand (optional)"],
     setup: "Stand side-on to your target with room for one or two steps. A flat, grippy surface is best.",
     steps: [
@@ -42,6 +43,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "One-Step Brace Throws",
     objective: "Practise a firm plant leg that stops your forward movement, using a short one-step approach.",
     skillLevel: "intermediate",
+    stage: "one-step",
     equipment: ["5–10 discs", "A net or open field", "Phone on a stand"],
     setup: "Start one step behind your plant spot, side-on to the target. Mark the plant spot with a disc or cone.",
     steps: [
@@ -78,6 +80,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "X-Step Rhythm Walk-Through",
     objective: "Build a smooth, repeatable X-step rhythm at walking speed before adding pace.",
     skillLevel: "beginner",
+    stage: "run-up",
     equipment: ["No disc needed", "Space for 4–5 steps"],
     setup: "Mark a start line and a plant spot about 4–5 walking steps apart along your target line.",
     steps: [
@@ -110,6 +113,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Approach Speed Ramp",
     objective: "Add approach speed in small steps without losing the plant and brace.",
     skillLevel: "advanced",
+    stage: "run-up",
     equipment: ["10 similar discs", "Open field", "Phone on a stand"],
     setup: "Field with a clear landing area. Use the same disc type for every throw so flights are comparable.",
     steps: [
@@ -144,6 +148,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Reach-Back Line Check",
     objective: "Get a full, straight reach-back along the target line without twisting off it.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["A disc", "A straight line on the ground (tape, rope or a field line)", "Phone on a stand"],
     setup: "Stand side-on with the line running from you to the target. Put the phone behind you looking down the line.",
     steps: [
@@ -178,6 +183,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Spring-Back Rhythm",
     objective: "Make full reach-back a split second: plant, reach, and let the arm spring forward straight away instead of waiting at the back.",
     skillLevel: "intermediate",
+    stage: "one-step",
     equipment: ["A small towel (or nothing) for dry reps", "A few discs and a net or open field", "Phone on a stand (side view, slow motion if you can)"],
     setup: "Stand side-on to the target one step behind your plant spot, with room to swing your arm freely.",
     steps: [
@@ -219,6 +225,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Closed-Plant Step-Throughs",
     objective: "Land the plant foot roughly perpendicular to the target line (or with the toe turned slightly away) so it gives a firm brace for the hips.",
     skillLevel: "beginner",
+    stage: "one-step",
     equipment: ["Tape, a rope or a stick to mark a line on the ground", "A few discs and a net or open field", "Phone on a stand behind you (optional)"],
     setup:
       "Mark a short line on the ground at your plant spot, at right angles to the line toward your target. Stand side-on to the target next to it.",
@@ -261,6 +268,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Hip-Hinge Posture Holds",
     objective: "Find a balanced, slightly forward-hinged throwing posture you can hold through the throw.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["No disc needed", "A mirror or phone camera"],
     setup: "Stand side-on to a mirror or camera so you can see your torso angle.",
     steps: [
@@ -292,6 +300,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Pocket-Pause Throws",
     objective: "Feel the arm come close to the chest and then extend toward the target, instead of swinging wide.",
     skillLevel: "intermediate",
+    stage: "standstill",
     equipment: ["5 discs", "Net or short field", "Phone on a stand"],
     setup: "Stand in your plant position (no approach). Target or net 10–15 m away.",
     steps: [
@@ -326,6 +335,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Towel Extension Snaps",
     objective: "Rehearse the arm extending through the hit without the pressure of a real throw.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["A small hand towel"],
     setup: "Hold one corner of the towel like a disc. Stand side-on with space around you.",
     steps: [
@@ -353,6 +363,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Elbow-Up Band Pulls",
     objective: "Rehearse a slow pull through the power pocket with the elbow up and away from the body instead of tucked against the ribs.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["A light resistance band with handles or a loop", "A secure anchor at about shoulder height (fence post, door anchor)", "Phone or mirror (optional)"],
     setup:
       "Anchor the band at about shoulder height behind you on your throwing side, roughly along your target line. Stand side-on in your plant position, holding the band like a disc with only light tension at full reach-back.",
@@ -394,6 +405,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Elbow-Ahead Pull-Throughs",
     objective: "Feel the elbow lead the pull and stay ahead of the chest line, instead of falling back behind it as the body turns.",
     skillLevel: "intermediate",
+    stage: "no-throw",
     equipment: ["No disc for the first reps", "A pool noodle or other soft foam tube", "A partner, or a chair to rest the foam on", "Phone behind you (optional)"],
     setup:
       "Take your plant position with no approach. Rest the soft foam (or have a partner hold it at arm's length) just behind the path your throwing elbow takes through the pocket — where the elbow would end up if it fell back behind the line through both shoulders.",
@@ -436,6 +448,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Hips-Lead Slow Rotations",
     objective: "Feel the hips start turning before the shoulders, and the shoulders before the arm.",
     skillLevel: "advanced",
+    stage: "no-throw",
     equipment: ["No disc or one disc", "Phone behind you (rear view)"],
     setup: "Take your plant position. Film from behind, looking down the target line.",
     steps: [
@@ -470,6 +483,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Finish-and-Hold Balance",
     objective: "End every throw balanced enough to hold the finish for three seconds.",
     skillLevel: "beginner",
+    stage: "standstill",
     equipment: ["A few discs", "Net or field"],
     setup: "Any throwing position. Use easy, controlled throws.",
     steps: [
@@ -501,6 +515,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     name: "Standstill Distance Ladder",
     objective: "Build a solid throw from a standstill before adding the run-up.",
     skillLevel: "beginner",
+    stage: "standstill",
     equipment: ["5–10 discs of one type", "Open field", "Cones or markers"],
     setup: "Place markers at 3 distances you can reach comfortably, medium and at a stretch from a standstill.",
     steps: [
