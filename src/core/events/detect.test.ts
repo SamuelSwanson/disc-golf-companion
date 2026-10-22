@@ -191,8 +191,16 @@ describe("estimated arm events", () => {
   });
 });
 
-describe("rotation estimates", () => {
-  it("are not detected in side view", () => {
+describe("rotation estimates (rotation-angle-v1: the hip turn followed frame by frame)", () => {
+  const STYLES = [["backhand", "right"], ["backhand", "left"], ["forehand", "right"], ["forehand", "left"]] as const;
+  /** Frame of the fastest true opening of the drawn pelvis. */
+  const truePeak = (deg: number[]) => {
+    let best = 1;
+    for (let i = 1; i < deg.length - 1; i++) if ((deg[i + 1] as number) - (deg[i - 1] as number) > (deg[best + 1] as number) - (deg[best - 1] as number)) best = i;
+    return best;
+  };
+
+  it("a side clip with no visible turn: not detected, and says a rear or front-oblique view is better", () => {
     const { get } = run({ view: "side" });
     for (const t of ["pelvis-rotation-start", "pelvis-rotation-peak", "torso-rotation-start"] as const) {
       expect(get(t).status).toBe("not-detected");
@@ -200,45 +208,98 @@ describe("rotation estimates", () => {
     }
   });
 
-  it("side view, backhand: hips fire is a LOW-confidence estimate from the hip line narrowing, when the hips start clearly closed", () => {
-    for (const handedness of ["right", "left"] as const) {
-      const { clip, get } = run({ view: "side", sideHipTurn: true, handedness });
-      const ps = get("pelvis-rotation-start"), pp = get("pelvis-rotation-peak");
-      for (const e of [ps, pp]) {
-        expect(e.status).toBe("estimated");
-        expect(e.confidence).toBe("low");
-        expect(e.detectorVersion).toBe("rotation-width-side-v1");
-        expect(e.note).toMatch(/rough hint/);
+  it("side view (backhand and forehand): a LOW-confidence estimate at the true hips-fire frame", () => {
+    for (const [style, handedness] of STYLES)
+      for (const targetDirection of ["image-right", "image-left"] as const) {
+        const { clip, get } = run({ view: "side", sideHipTurn: true, style, handedness, targetDirection });
+        const ps = get("pelvis-rotation-start"), pp = get("pelvis-rotation-peak");
+        for (const e of [ps, pp]) {
+          expect(e.status).toBe("estimated");
+          expect(e.confidence).toBe("low");
+          expect(e.detectorVersion).toBe("rotation-angle-v1");
+          expect(e.note).toMatch(/rough hint/);
+        }
+        expect(Math.abs((ps.frame as number) - (clip.truth.hipsFireFrame as number))).toBeLessThanOrEqual(2);
+        expect(Math.abs((pp.frame as number) - truePeak(clip.truth.pelvisOpenDeg))).toBeLessThanOrEqual(2);
+        expect(get("torso-rotation-start").status).toBe("not-detected");
       }
-      expect(ps.frame as number).toBeLessThan(pp.frame as number);
-      // fastest narrowing of the drawn hip width
-      const w = clip.truth.hipWidth;
-      let best = 1;
-      for (let i = 1; i < w.length - 1; i++) if ((w[best - 1] as number) - (w[best + 1] as number) < (w[i - 1] as number) - (w[i + 1] as number)) best = i;
-      expect(Math.abs((pp.frame as number) - best)).toBeLessThanOrEqual(2);
-      expect(get("torso-rotation-start").status).toBe("not-detected");
+  });
+
+  describe.each(["rear", "front-oblique"] as const)("%s view", (view) => {
+    it("normal throw (hips fire just after plant): hips fire, peak and torso start land on the true frames, for every style × hand", () => {
+      for (const [style, handedness] of STYLES) {
+        const { clip, get } = run({ view, style, handedness });
+        const ps = get("pelvis-rotation-start"), pp = get("pelvis-rotation-peak"), ts = get("torso-rotation-start");
+        for (const e of [ps, pp, ts]) {
+          expect(e.status).toBe("estimated");
+          expect(e.confidence).toBe("moderate");
+          expect(e.detectorVersion).toBe("rotation-angle-v1");
+        }
+        // The old width method put hips fire ~11 frames BEFORE plant here (issue #6).
+        expect(ps.frame as number).toBeGreaterThanOrEqual(clip.truth.plantFrame);
+        expect(Math.abs((ps.frame as number) - (clip.truth.hipsFireFrame as number))).toBeLessThanOrEqual(2);
+        expect(Math.abs((pp.frame as number) - truePeak(clip.truth.pelvisOpenDeg))).toBeLessThanOrEqual(2);
+        expect(Math.abs((ts.frame as number) - (clip.truth.torsoStartFrame as number))).toBeLessThanOrEqual(2);
+        expect(ps.note).not.toMatch(/spinning out/);
+      }
+    });
+
+    it("spinning out (hips open 100 ms before plant): reported before plant, with the reason, not clamped to plant", () => {
+      const { clip, get } = run({ view, hipsFireAfterPlantS: -0.1 });
+      const ps = get("pelvis-rotation-start");
+      expect(ps.frame as number).toBeLessThan(clip.truth.plantFrame - 6);
+      expect(Math.abs((ps.frame as number) - (clip.truth.hipsFireFrame as number))).toBeLessThanOrEqual(2);
+      expect(ps.note).toMatch(/before the plant foot landed — that can mean spinning out/);
+      expect(ps.confidence).toBe("moderate"); // clearly turned by plant
+    });
+
+    it("hips only a hair early (30 ms before plant, a few degrees by plant): reported, but at low confidence", () => {
+      const { clip, get } = run({ view, hipsFireAfterPlantS: -0.03 });
+      const ps = get("pelvis-rotation-start");
+      expect(ps.frame as number).toBeLessThan(clip.truth.plantFrame);
+      expect(ps.confidence).toBe("low");
+      expect(ps.note).toMatch(/so this is uncertain/);
+    });
+
+    it("arm-led (hips fire 100 ms after plant, well after full reach-back): found late", () => {
+      const { clip, get } = run({ view, hipsFireAfterPlantS: 0.1 });
+      const ps = get("pelvis-rotation-start");
+      expect(Math.abs((ps.frame as number) - (clip.truth.hipsFireFrame as number))).toBeLessThanOrEqual(2);
+      expect(ps.frame as number).toBeGreaterThan(clip.truth.reachBackFrame + 6);
+    });
+
+    it("noisy, squashed depth (z × 0.6 plus noise): still within 4 frames at 120 fps", () => {
+      for (const seed of [1, 2, 3, 4])
+        for (const fire of [-0.1, 0.02, 0.1]) {
+          const { clip, get } = run({ view, seed, hipsFireAfterPlantS: fire, zScale: 0.6, zNoiseSd: 0.01, noiseSd: 0.002 });
+          expect(Math.abs((get("pelvis-rotation-start").frame as number) - (clip.truth.hipsFireFrame as number))).toBeLessThanOrEqual(4);
+        }
+    });
+  });
+
+  it("works at 30, 60 and 240 fps (within 2 frames)", () => {
+    for (const fps of [30, 60, 240]) {
+      const { clip, get } = run({ view: "rear", fps });
+      expect(Math.abs((get("pelvis-rotation-start").frame as number) - (clip.truth.hipsFireFrame as number))).toBeLessThanOrEqual(2);
     }
   });
 
-  it("side view: not estimated for forehands", () => {
-    const { get } = run({ view: "side", sideHipTurn: true, style: "forehand" });
-    expect(get("pelvis-rotation-start").status).toBe("not-detected");
-    expect(get("pelvis-rotation-start").note).toMatch(/only estimated for backhands/);
+  it("falls back to the older hip-width method (and says so) when the pose model gives no depth", () => {
+    const clip = makeSyntheticThrow({ view: "rear" });
+    const flat = clip.frames.map((f) => ({ ...f, landmarks: f.landmarks?.map((l) => ({ ...l, z: 0 })) ?? null }));
+    const ev = detectEventsWithOptions(flat, clip.setup, clip.fps, { aspect: clip.aspect });
+    const ps = ev.find((e) => e.type === "pelvis-rotation-start")!;
+    expect(ps.detectorVersion).toBe("rotation-width-v1");
+    expect(ps.note).toMatch(/older hip-width method/);
+    expect(Math.abs((ps.frame as number) - (clip.truth.hipsFireFrame as number))).toBeLessThanOrEqual(3);
   });
 
-  it("are estimated in rear view, pelvis before torso, peak near the true fastest hip-width change", () => {
-    const { clip, get } = run({ view: "rear" });
-    const ps = get("pelvis-rotation-start"), pp = get("pelvis-rotation-peak"), ts = get("torso-rotation-start");
-    for (const e of [ps, pp, ts]) {
-      expect(e.status).toBe("estimated");
-      expect(e.confidence).not.toBe("high");
-    }
-    expect(ps.frame as number).toBeLessThan(pp.frame as number);
-    expect(ps.frame as number).toBeLessThan(ts.frame as number);
-    const w = clip.truth.hipWidth;
-    let best = 1;
-    for (let i = 1; i < w.length - 1; i++) if (Math.abs((w[i + 1] as number) - (w[i - 1] as number)) > Math.abs((w[best + 1] as number) - (w[best - 1] as number))) best = i;
-    expect(Math.abs((pp.frame as number) - best)).toBeLessThanOrEqual(2);
+  it("the old width method's side-view fallback is still backhand-only", () => {
+    const clip = makeSyntheticThrow({ view: "side", sideHipTurn: true, style: "forehand" });
+    const flat = clip.frames.map((f) => ({ ...f, landmarks: f.landmarks?.map((l) => ({ ...l, z: 0 })) ?? null }));
+    const ps = detectEventsWithOptions(flat, clip.setup, clip.fps, { aspect: clip.aspect }).find((e) => e.type === "pelvis-rotation-start")!;
+    expect(ps.status).toBe("not-detected");
+    expect(ps.note).toMatch(/only estimated for backhands/);
   });
 });
 

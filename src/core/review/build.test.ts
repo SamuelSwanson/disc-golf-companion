@@ -616,7 +616,10 @@ describe("hips fire moment", () => {
     const rear = hips(hipsInput(null, "rear"));
     expect(rear.flag).toBe("unclear");
     expect(rear.headline).toBe("We couldn't locate your hips fire in this clip.");
-    const fh = hips({ ...hipsInput(null), setup: { ...SETUP, style: "forehand" } });
+    // Forehands from the side are estimated by the turn-angle method now; only the depth-less
+    // width fallback (rotation-width-side-v1) is still backhand-only.
+    const fallback = { ...at("pelvis-rotation-start", 0, "not-detected", "low", "Not estimated: from the side, hip firing is only estimated for backhands."), frame: null, timeMs: null };
+    const fh = hips({ ...hipsInput(fallback), setup: { ...SETUP, style: "forehand" } });
     expect(fh.details.join(" ")).toMatch(/only estimates hips fire for backhands/);
   });
 

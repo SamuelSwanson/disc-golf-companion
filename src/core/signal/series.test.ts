@@ -77,6 +77,15 @@ describe("speed and derivative", () => {
     const s = smoothSeries(extractLandmarkSeries(frames, LM.nose), 120);
     expect(s.x.slice(3, 7)).toEqual([null, null, null, null]);
   });
+  it("carries depth (z) through: gaps where x is, short gaps bridged, non-finite z dropped, smoothed like x", () => {
+    const frames = Array.from({ length: 8 }, (_, i) => frame(i, 30, () => ({ x: i / 10, z: i === 5 ? Number.NaN : i / 100, visibility: i === 2 ? 0.1 : 0.9 })));
+    const raw = extractLandmarkSeries(frames, LM.nose);
+    expect(raw.z?.[2]).toBeNull();
+    expect(raw.z?.[5]).toBeNull();
+    const s = smoothSeries(raw, 30);
+    expect(s.z?.[2]).toBeCloseTo(0.02, 9); // bridged
+    expect(s.z?.[3]).toBeCloseTo(0.03, 9); // a straight line stays straight
+  });
 });
 
 describe("bodyHeightScale", () => {
