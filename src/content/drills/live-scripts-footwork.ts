@@ -14,9 +14,12 @@
  *   sequence drills here use one camera view each.
  */
 import { IDEAL_RANGES, type Band } from "../../core/measurements/idealRanges";
+import type { EventRef } from "../../core/live/types";
 import type { Drill } from "../schema";
+import { reachBackStep, type SequenceStep } from "./live-shared";
 
 type LiveScript = NonNullable<Drill["live"]>;
+type LiveCheck = LiveScript["checks"][number];
 type IdealKey = keyof typeof IDEAL_RANGES;
 
 /** Amber width that never reaches past the range's watch band (the narrower side wins). */
@@ -47,6 +50,11 @@ const SIDE_FULL_PLACEMENT =
 const SIDE_RUNUP_PLACEMENT =
   "Put the phone to the side of your run-up, on the side your chest faces when you're side-on, at right angles to it, 6 to 8 metres away, at about hip height, level with the middle of the run-up. Turn the phone sideways. Your whole body must stay in the picture from the first step to the plant.";
 
+const REAR_RUNUP_PLACEMENT =
+  "Put the phone behind your plant spot on your target line, looking toward the target, 7 to 9 metres back, at about hip height. Do the setup standing on your plant spot, then start your run-up at least 3 metres in front of the phone.";
+/** Rear view: a rep = the shoulders look narrow (side-on) for a while, then open up again. PLACEHOLDER numbers. */
+const REAR_SIDE_ON_REP = { signal: "shoulder-width", armAbove: 0.17, activeMax: 0.12, exitMargin: 0.03, minActiveMs: 700 } as const;
+
 // Detectors shared by several sequences (PLACEHOLDER values, untested on real sessions).
 /** Still: the hips have stopped travelling (finish held). Works in every view. */
 const HOLD_STILL = { source: "hip-position", transform: "abs-rate", max: 0.06, hysteresis: 0.03, holdMs: 1000 } as const;
@@ -56,6 +64,164 @@ const HIPS_OPEN_SIDE = { source: "hip-width", transform: "rate", max: -0.08, hys
 const HIPS_OPEN_REAR = { source: "hip-width", transform: "rate", min: 0.08, hysteresis: 0.03, holdMs: 100 } as const;
 /** Feet together before the rep (side view). */
 const FEET_TOGETHER = { source: "stride-width", max: 0.18, hysteresis: 0.03, holdMs: 500 } as const;
+
+// Sequence steps shared by several drills.
+const FIRE_HIPS_STEP: SequenceStep = { id: "hips", cue: "Fire the hips", reCue: "Turn the hips toward the target.", detect: HIPS_OPEN_SIDE, timeoutMs: 4000 };
+function holdFinishStep(timeoutMs: number): SequenceStep {
+  return { id: "finish", cue: "Hold your finish", reCue: "Hold still in your finish.", detect: HOLD_STILL, timeoutMs };
+}
+
+// ------------------------------------------------------------------------------------------------
+// Checks shared by several drills
+// ------------------------------------------------------------------------------------------------
+
+/** Words for a check window's start, used in `measures` text. */
+const SINCE: Partial<Record<EventRef, string>> = { plant: "the landing", "step:hips": "the hips firing" };
+
+/** Plant leg keeps its bend from `from` to the end of the rep (side view). */
+function frontLegHoldsCheck(from: EventRef): LiveCheck {
+  const since = SINCE[from] ?? "the start";
+  return {
+    id: "knee-keeps-bend",
+    label: "Front leg holds (no folding)",
+    measures: `Smallest hip–knee–ankle angle of the plant leg from ${since} to the end of the rep (180° is straight). A knee that keeps folding after ${since} shows up as a low number. Side view only: the knee bends across the picture there.`,
+    measure: { kind: "value", source: "plant-knee-angle", aggregate: "min" },
+    window: { from, to: "rep-end" },
+    // PLACEHOLDER. IDEAL "plant-knee-give" is a CHANGE (release − plant); the live coach has no change measure yet, so this is an absolute floor.
+    pass: { min: 135 },
+    warnMargin: 10,
+    views: ["side"],
+    cues: {
+      belowMin: ["The knee kept folding. Firm up the front leg.", "Brace. Stop the knee sinking.", "Land, then push back into the ground."],
+      pass: ["Front leg held. Good brace.", "Solid brace."],
+      fixed: "Better, the front leg held.",
+      cantSee: "I can't see your plant leg clearly.",
+    },
+    tryDrillId: "plant-and-freeze",
+  };
+}
+
+/** Plant knee stays over the plant ankle from `from` to the end of the rep (side view). */
+function kneeOverFootCheck(from: EventRef, tryDrillId?: string): LiveCheck {
+  return {
+    id: "knee-over-foot",
+    label: "Knee over the foot",
+    measures: `How far the plant knee gets ahead of the plant ankle toward the target after ${SINCE[from] ?? "the start"}, in body heights. Side view only: forward drift runs across the picture there.`,
+    measure: { kind: "value", source: "plant-knee-ahead", aggregate: "max" },
+    window: { from, to: "rep-end" },
+    // PLACEHOLDER (same as Step-and-Plant Brace).
+    pass: { max: 0.08 },
+    warnMargin: 0.03,
+    views: ["side"],
+    cues: {
+      aboveMax: ["Keep the knee over the foot.", "Brace. Don't let the knee drift forward."],
+      pass: ["Knee over the foot, good."],
+      fixed: "Better, the knee stayed over the foot.",
+      cantSee: "I can't see your plant knee clearly.",
+    },
+    ...(tryDrillId ? { tryDrillId } : {}),
+  };
+}
+
+/** Head doesn't sway toward the target from the hips firing to the end of the rep (side view). */
+const HEAD_STEADY_CHECK: LiveCheck = {
+  id: "head-steady",
+  label: "Turn, don't sway forward",
+  measures:
+    "How far your head moves toward and away from the target from the hips firing to the end of the rep, in body heights (middle 90% of the frames). Side view: forward sway runs across the picture there.",
+  measure: { kind: "sway", point: "head", axis: "x" },
+  window: { from: "step:hips", to: "rep-end" },
+  // PLACEHOLDER, starting from IDEAL "head-sway" (0.1) with room for the follow-through, which this window includes.
+  pass: { max: 0.12 },
+  warnMargin: 0.05,
+  views: ["side"],
+  cues: {
+    aboveMax: ["Turn, don't lunge. Keep the head back.", "Your weight swayed forward. Rotate instead.", "Head stays over the plant. Turn through."],
+    pass: ["Nice, a turn not a sway.", "Head stayed steady."],
+    fixed: "Better, you turned instead of swaying.",
+    cantSee: "I couldn't see your head clearly.",
+  },
+  tryDrillId: "plant-and-freeze",
+};
+
+/** The disc is still back when the hips start to open (owner: hips fire ≈ full reach-back). Side view. */
+const ARM_WAITS_FOR_HIPS_CHECK: LiveCheck = {
+  id: "arm-waits-for-hips",
+  label: "Hips fire before the arm pulls",
+  measures:
+    "Where your throwing hand is when the hips start to open: still behind your shoulders means the hips led; already by the chest means the arm pulled first. Side view only: the hand moves across the picture there. The hip start is rough from the side.",
+  measure: { kind: "value", source: "hand-forward", aggregate: "median" },
+  window: { from: "hip-turn-start", to: "hip-turn-start", endOffsetMs: 60 },
+  // PLACEHOLDER: the hand should still be well back (reach-back is about −0.3 or further).
+  pass: { max: -0.2 },
+  warnMargin: 0.05,
+  views: ["side"],
+  cues: {
+    aboveMax: ["The arm went first. Hips, then the arm.", "Fire the hips, let them pull the arm.", "Keep the disc back until the hips go."],
+    pass: ["Hips led the arm. Nice.", "Good, hips first."],
+    fixed: "Better, the hips led.",
+    cantSee: "I couldn't see your hips start that time.",
+  },
+  tryDrillId: "hips-lead-rotations",
+};
+
+/** Plant → hips fire at real speed, the full ideal range (rear view). */
+const HIPS_AFTER_PLANT_CHECK: LiveCheck = {
+  id: "hips-after-plant",
+  label: "Plant, then hips",
+  measures:
+    "Time from the plant (foot stops moving) to the hips starting to open (hip line starts widening quickly), in milliseconds; negative means the hips went first. Rear view only: side-on hips look narrow from behind and widen clearly as they open.",
+  measure: { kind: "gap", from: "plant", to: "hip-turn-start" },
+  ...ideal("plant-to-hips-fire"),
+  views: ["rear"],
+  cues: {
+    belowMin: ["Hips opened before the plant. Land first.", "Land first, then fire the hips."],
+    aboveMax: ["Plant, then fire the hips. Don't wait.", "Let the hips go right after the plant."],
+    pass: ["Good. Plant, then hips.", "Nice timing."],
+    fixed: "Better timing.",
+    cantSee: "I couldn't time the hips on that one.",
+  },
+  tryDrillId: "fire-hips-pull-through",
+};
+
+/** Plant foot direction in the first 0.1 s after landing, the ideal range (rear view). */
+const PLANT_FOOT_CLOSED_CHECK: LiveCheck = {
+  id: "plant-foot-closed",
+  label: "Plant foot across the line",
+  measures:
+    "Angle between the plant foot (heel to toe) and the target line in the first 0.1 s after landing: 90° is perpendicular, more is closed (toe away from the target). Rear view only: from behind the foot's sideways direction is seen at full size.",
+  measure: { kind: "value", source: "plant-foot-direction", aggregate: "median" },
+  window: { from: "plant", to: "plant", endOffsetMs: 100 },
+  ...ideal("plant-foot-angle"),
+  views: ["rear"],
+  cues: {
+    belowMin: ["Turn the plant toe away from the target.", "Land with the toe across the line."],
+    aboveMax: ["Ease the toe back toward square.", "That's very closed. Square it up a little."],
+    pass: ["Good plant foot.", "Foot across the line, nice."],
+    fixed: "Better, the foot is across the line.",
+    cantSee: "I can't see your plant foot clearly from here.",
+  },
+  tryDrillId: "closed-plant-step-throughs",
+};
+
+/** Hips start before the shoulders at real speed, the full ideal range (rear view). */
+const HIPS_BEFORE_SHOULDERS_CHECK: LiveCheck = {
+  id: "hips-before-shoulders",
+  label: "Hips start before shoulders",
+  measures:
+    "Time from the hips starting to open to the shoulders starting to open, in milliseconds; zero or negative means they turned together or the shoulders went first. Rear view only: from behind, side-on hips and shoulders look narrow and visibly widen as they open.",
+  measure: { kind: "gap", from: "hip-turn-start", to: "shoulder-turn-start" },
+  ...ideal("hips-before-shoulders"),
+  views: ["rear"],
+  cues: {
+    belowMin: ["Hips and shoulders turned together. Hips first.", "Let the hips go first. Shoulders follow.", "The shoulders led. Start with the hips."],
+    aboveMax: ["Let the shoulders follow the hips straight away.", "Hips first, then the shoulders right after."],
+    pass: ["Hips first. Nice.", "Good order: hips, then shoulders."],
+    fixed: "Better, the hips led.",
+    cantSee: "I couldn't time your turn that time.",
+  },
+  tryDrillId: "hips-lead-rotations",
+};
 
 export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
   // ------------------------------------------------------------------------------------------
@@ -141,25 +307,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
       },
     ],
     checks: [
-      {
-        id: "knee-keeps-bend",
-        label: "Front leg holds (no folding)",
-        measures:
-          "Smallest hip–knee–ankle angle of the plant leg from the landing to the end of the rep (180° is straight). A knee that keeps folding after the landing shows up as a low number. Side view only: the knee bends across the picture there.",
-        measure: { kind: "value", source: "plant-knee-angle", aggregate: "min" },
-        window: { from: "plant", to: "rep-end" },
-        // PLACEHOLDER. IDEAL "plant-knee-give" is a CHANGE (release − plant); the live coach has no change measure yet, so this is an absolute floor.
-        pass: { min: 135 },
-        warnMargin: 10,
-        views: ["side"],
-        cues: {
-          belowMin: ["The knee kept folding. Firm up the front leg.", "Brace. Stop the knee sinking.", "Land, then push back into the ground."],
-          pass: ["Front leg held. Good brace.", "Solid brace."],
-          fixed: "Better, the front leg held.",
-          cantSee: "I can't see your plant leg clearly.",
-        },
-        tryDrillId: "plant-and-freeze",
-      },
+      frontLegHoldsCheck("plant"),
       {
         id: "plant-knee-soft",
         label: "Soft knee on landing",
@@ -177,24 +325,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
           cantSee: "I can't see your plant knee clearly.",
         },
       },
-      {
-        id: "knee-over-foot",
-        label: "Knee over the foot",
-        measures:
-          "How far the plant knee gets ahead of the plant ankle toward the target after landing, in body heights. Side view only: forward drift runs across the picture there.",
-        measure: { kind: "value", source: "plant-knee-ahead", aggregate: "max" },
-        window: { from: "plant", to: "rep-end" },
-        // PLACEHOLDER (same as Step-and-Plant Brace).
-        pass: { max: 0.08 },
-        warnMargin: 0.03,
-        views: ["side"],
-        cues: {
-          aboveMax: ["Keep the knee over the foot.", "Brace. Don't let the knee drift forward."],
-          pass: ["Knee over the foot, good."],
-          fixed: "Better, the knee stayed over the foot.",
-          cantSee: "I can't see your plant knee clearly.",
-        },
-      },
+      kneeOverFootCheck("plant"),
     ],
     sequence: {
       ready: FEET_TOGETHER,
@@ -216,7 +347,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
           detect: HIPS_OPEN_SIDE,
           timeoutMs: 4000,
         },
-        { id: "finish", cue: "Hold your finish", reCue: "Hold still in your finish.", detect: HOLD_STILL, timeoutMs: 4000 },
+        holdFinishStep(4000),
       ],
     },
     nextDrillId: "approach-speed-ramp",
@@ -324,51 +455,16 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         framing: "full-body",
         requiredLandmarks: ["plant-heel", "plant-toe"],
         repTarget: 6,
-        placement:
-          "Put the phone behind your plant spot on your target line, looking toward the target, 7 to 9 metres back, at about hip height. Do the setup standing on your plant spot, then start your run-up at least 3 metres in front of the phone.",
+        placement: REAR_RUNUP_PLACEMENT,
         instructions:
           "Start facing the target. Run up at the speed you're working on, plant, let the hips turn you through, and hold your finish. Walk back to the start and go again.",
-        // A rep = the shoulders look narrow (side-on) for a while, then open up again.
-        rep: { signal: "shoulder-width", armAbove: 0.17, activeMax: 0.12, exitMargin: 0.03, minActiveMs: 700 },
+        rep: REAR_SIDE_ON_REP,
         needsTarget: false,
       },
     ],
     checks: [
-      {
-        id: "hips-after-plant",
-        label: "Plant, then hips",
-        measures:
-          "Time from the plant (foot stops moving) to the hips starting to open (hip line starts widening quickly), in milliseconds; negative means the hips went first. Rear view only: side-on hips look narrow from behind and widen clearly as they open.",
-        measure: { kind: "gap", from: "plant", to: "hip-turn-start" },
-        ...ideal("plant-to-hips-fire"),
-        views: ["rear"],
-        cues: {
-          belowMin: ["Hips opened before the plant. Land first.", "Land first, then fire the hips."],
-          aboveMax: ["Plant, then fire the hips. Don't wait.", "Let the hips go right after the plant."],
-          pass: ["Good. Plant, then hips.", "Nice timing."],
-          fixed: "Better timing.",
-          cantSee: "I couldn't time the hips on that one.",
-        },
-        tryDrillId: "fire-hips-pull-through",
-      },
-      {
-        id: "plant-foot-closed",
-        label: "Plant foot across the line",
-        measures:
-          "Angle between the plant foot (heel to toe) and the target line in the first 0.1 s after landing: 90° is perpendicular, more is closed (toe away from the target). Rear view only: from behind the foot's sideways direction is seen at full size.",
-        measure: { kind: "value", source: "plant-foot-direction", aggregate: "median" },
-        window: { from: "plant", to: "plant", endOffsetMs: 100 },
-        ...ideal("plant-foot-angle"),
-        views: ["rear"],
-        cues: {
-          belowMin: ["Turn the plant toe away from the target.", "Land with the toe across the line."],
-          aboveMax: ["Ease the toe back toward square.", "That's very closed. Square it up a little."],
-          pass: ["Good plant foot.", "Foot across the line, nice."],
-          fixed: "Better, the foot is across the line.",
-          cantSee: "I can't see your plant foot clearly from here.",
-        },
-        tryDrillId: "closed-plant-step-throughs",
-      },
+      HIPS_AFTER_PLANT_CHECK,
+      PLANT_FOOT_CLOSED_CHECK,
       {
         id: "plant-knee-soft",
         label: "Soft knee on landing",
@@ -599,44 +695,8 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
       },
     ],
     checks: [
-      {
-        id: "head-steady",
-        label: "Turn, don't sway forward",
-        measures:
-          "How far your head moves toward and away from the target from the hips firing to the end of the rep, in body heights (middle 90% of the frames). Side view: forward sway runs across the picture there.",
-        measure: { kind: "sway", point: "head", axis: "x" },
-        window: { from: "step:hips", to: "rep-end" },
-        // PLACEHOLDER, starting from IDEAL "head-sway" (0.1) with room for the follow-through, which this window includes.
-        pass: { max: 0.12 },
-        warnMargin: 0.05,
-        views: ["side"],
-        cues: {
-          aboveMax: ["Turn, don't lunge. Keep the head back.", "Your weight swayed forward. Rotate instead.", "Head stays over the plant. Turn through."],
-          pass: ["Nice, a turn not a sway.", "Head stayed steady."],
-          fixed: "Better, you turned instead of swaying.",
-          cantSee: "I couldn't see your head clearly.",
-        },
-        tryDrillId: "plant-and-freeze",
-      },
-      {
-        id: "arm-waits-for-hips",
-        label: "Hips fire before the arm pulls",
-        measures:
-          "Where your throwing hand is when the hips start to open: still behind your shoulders means the hips led; already by the chest means the arm pulled first. Side view only: the hand moves across the picture there. The hip start is rough from the side.",
-        measure: { kind: "value", source: "hand-forward", aggregate: "median" },
-        window: { from: "hip-turn-start", to: "hip-turn-start", endOffsetMs: 60 },
-        // PLACEHOLDER: the hand should still be well back (reach-back is about −0.3 or further).
-        pass: { max: -0.2 },
-        warnMargin: 0.05,
-        views: ["side"],
-        cues: {
-          aboveMax: ["The arm went first. Hips, then the arm.", "Fire the hips, let them pull the arm.", "Keep the disc back until the hips go."],
-          pass: ["Hips led the arm. Nice.", "Good, hips first."],
-          fixed: "Better, the hips led.",
-          cantSee: "I couldn't see your hips start that time.",
-        },
-        tryDrillId: "hips-lead-rotations",
-      },
+      HEAD_STEADY_CHECK,
+      ARM_WAITS_FOR_HIPS_CHECK,
       {
         id: "elbow-ahead",
         label: "Elbow ahead of chest line",
@@ -677,16 +737,8 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
       restMs: 2000,
       defaultTempo: "medium",
       steps: [
-        {
-          id: "reach-back",
-          cue: "Reach back",
-          passThrough: true, // full reach-back is a split second: never pause on it
-          reCue: "Reach back a bit further",
-          // Not held: owner says full reach-back is only a split second.
-          detect: { source: "hand-forward", max: -0.3, hysteresis: 0.06, holdMs: 0 },
-          timeoutMs: 4000,
-        },
-        { id: "hips", cue: "Fire the hips", reCue: "Turn the hips toward the target.", detect: HIPS_OPEN_SIDE, timeoutMs: 4000 },
+        reachBackStep(),
+        FIRE_HIPS_STEP,
         {
           id: "pull-through",
           cue: "Pull through, elbow first",
@@ -695,9 +747,102 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
           timeoutMs: 4000,
           checks: ["elbow-ahead"],
         },
-        { id: "finish", cue: "Hold your finish", reCue: "Hold still in your finish.", detect: HOLD_STILL, timeoutMs: 5000 },
+        holdFinishStep(5000),
       ],
     },
     nextDrillId: "x-step-rhythm-walkthrough",
+  },
+
+  // ------------------------------------------------------------------------------------------
+  // Progression drills (issue #42): the same skills at the standstill and run-up stages.
+  // ------------------------------------------------------------------------------------------
+  "standstill-brace-turns": {
+    repType: "sequence",
+    intro: "Standstill brace. Feet already set. I'll call: reach back, fire the hips, hold your finish. Keep the front leg firm as you turn.",
+    safety: SAFETY_DRY,
+    limits:
+      "From the side, with your whole body in the picture, the camera sees the front knee bend and drift toward the target, and your head moving forward. It can't see which way the front foot points (that needs a camera behind you), and loose trousers hide the knee. With no step there is no landing to time, so the knee is judged from the hips firing to the end of the rep. The hip start from the side is a rough estimate. All numbers are estimates.",
+    views: [
+      {
+        view: "side",
+        framing: "full-body",
+        requiredLandmarks: ["plant-hip", "plant-knee", "plant-ankle", "throw-wrist"],
+        repTarget: 8,
+        placement: SIDE_FULL_PLACEMENT,
+        instructions:
+          "Stand in your throwing stance with your feet already set, chest to the phone. I'll call each step and wait for you. Reach back, fire the hips against a firm front leg, and hold your finish until you hear the feedback.",
+        needsTarget: true,
+      },
+    ],
+    checks: [frontLegHoldsCheck("step:hips"), kneeOverFootCheck("step:hips", "one-step-brace"), HEAD_STEADY_CHECK],
+    sequence: {
+      readyCue: "Stand in your stance, chest to the phone.",
+      restMs: 2000,
+      defaultTempo: "slow",
+      steps: [reachBackStep(), FIRE_HIPS_STEP, holdFinishStep(5000)],
+    },
+    nextDrillId: "one-step-brace",
+  },
+
+  // ------------------------------------------------------------------------------------------
+  "standstill-hips-first-throws": {
+    repType: "full-speed-rep",
+    intro: "Standstill hips first. Feet set, throw easy. The hips fire as the disc gets back, then the shoulders, then the arm. One tip after each throw.",
+    safety: "Throw only into a net or an open field. The phone stays behind or beside you, never in the disc's line.",
+    limits:
+      "Two views. From behind, side-on hips and shoulders look narrow and widen as they open, so the camera can see which starts first. From the side it sees where your throwing hand is when the hips start to open, but the hip start is rough from there. Neither view sees the disc or its flight. Real-speed timing needs a steady 15 or more frames per second; at 30 frames a second one frame is 33 ms, so treat the timing as a rough guide. Only your head to hips need to be in the picture. All numbers are estimates.",
+    views: [
+      {
+        view: "rear",
+        framing: "upper-body",
+        requiredLandmarks: ["left-hip", "right-hip", "left-shoulder", "right-shoulder"],
+        repTarget: 6,
+        placement:
+          "Put the phone behind you on your target line, looking toward the target, 3 to 5 metres back, at about chest height. It only needs to see you from the head to the hips.",
+        instructions:
+          "Start facing the target with your feet in your stance. Turn side-on into your reach-back, then throw easy into the net, or swing dry, and finish facing the target. Turn back to face the target before the next one.",
+        rep: { ...REAR_SIDE_ON_REP, minActiveMs: 500 },
+        needsTarget: false,
+      },
+      {
+        view: "side",
+        framing: "upper-body",
+        requiredLandmarks: ["throw-shoulder", "throw-elbow", "throw-wrist"],
+        repTarget: 6,
+        placement:
+          "Put the phone to the side of your throwing line, at right angles to it, 3 to 5 metres away, at about chest height. It only needs to see you from the head to the hips. Stand in your stance with your chest toward the phone.",
+        instructions:
+          "Stand in your stance, chest to the phone. Reach back, let the hips fire as the disc gets back, and throw easy into the net, or swing dry. Reset to your stance between throws.",
+        // A rep = the hand comes from the reach-back through the pocket zone and out toward the target. PLACEHOLDER numbers.
+        rep: { signal: "hand-forward", armBelow: -0.3, activeMin: -0.2, activeMax: 0.22, exitMargin: 0.06, minActiveMs: 0 },
+        needsTarget: true,
+      },
+    ],
+    checks: [HIPS_BEFORE_SHOULDERS_CHECK, ARM_WAITS_FOR_HIPS_CHECK],
+    nextDrillId: "fire-hips-pull-through",
+  },
+
+  // ------------------------------------------------------------------------------------------
+  "x-step-plant-then-hips": {
+    repType: "full-speed-rep",
+    intro: "X-step, plant then hips. Your normal approach at an easy pace. Land first, then fire the hips, then the shoulders. One tip after each rep.",
+    safety: "Dry run-ups, or throw into a net or an open field. Keep the phone out of the disc's line.",
+    limits:
+      "From behind, the camera sees which way the plant foot points and when the hips and shoulders start to open, because side-on hips and shoulders look narrow from behind and widen as they open. Your size changes as you run away from the phone, so do the setup standing on your plant spot. It can't see your arm's timing or the length of your steps from here (X-Step Rhythm Walk-Through checks those from the side). Timing needs a steady 15 or more frames per second; at 30 frames a second one frame is 33 ms, so treat the timing as a rough guide. All numbers are estimates.",
+    views: [
+      {
+        view: "rear",
+        framing: "full-body",
+        requiredLandmarks: ["plant-heel", "plant-toe"],
+        repTarget: 8,
+        placement: REAR_RUNUP_PLACEMENT,
+        instructions:
+          "Start facing the target. Do your x-step at an easy pace: stay side-on, land the plant across the line, then let the hips fire and pull the shoulders through. Hold your finish, walk back and go again.",
+        rep: REAR_SIDE_ON_REP,
+        needsTarget: false,
+      },
+    ],
+    checks: [HIPS_AFTER_PLANT_CHECK, PLANT_FOOT_CLOSED_CHECK, HIPS_BEFORE_SHOULDERS_CHECK],
+    nextDrillId: "approach-speed-ramp",
   },
 };

@@ -7,6 +7,7 @@ export const FOREHAND_DRILLS: Drill[] = [
     name: "Forehand Short Flicks",
     objective: "Get a clean, flat forehand release at short range before chasing distance.",
     skillLevel: "beginner",
+    stage: "standstill",
     equipment: ["5 stable mid-ranges or putters", "Net or field"],
     setup: "Stand 10 m from a net or target, facing it at a slight angle, feet about shoulder-width.",
     steps: [
@@ -38,6 +39,7 @@ export const FOREHAND_DRILLS: Drill[] = [
     name: "Forehand Elbow-Lead Throws",
     objective: "Let the elbow lead the forearm so the forehand comes from body rotation, not just the arm.",
     skillLevel: "intermediate",
+    stage: "standstill",
     equipment: ["5 discs", "Net or field", "Phone on a stand"],
     setup: "Standstill forehand stance, slightly open to the target. Film from a front-oblique angle.",
     steps: [
@@ -65,6 +67,7 @@ export const FOREHAND_DRILLS: Drill[] = [
     name: "Forehand Plant-and-Turn",
     objective: "Plant the front foot firmly and turn over it on a forehand, instead of sliding forward.",
     skillLevel: "intermediate",
+    stage: "one-step",
     equipment: ["5 discs", "Field", "Phone on a stand"],
     setup: "Start one step behind your forehand plant spot. Mark the spot.",
     steps: [
@@ -94,6 +97,7 @@ export const GENERAL_DRILLS: Drill[] = [
     name: "Nose-Angle Check Set",
     objective: "Make your release angles more repeatable by throwing sets and checking the flights.",
     skillLevel: "intermediate",
+    stage: "standstill",
     equipment: ["10 discs of one mould", "Open field", "TechDisc (optional)"],
     setup: "Open field with a clear landing zone. Use the same disc type for every throw.",
     steps: [
@@ -128,20 +132,23 @@ export const GENERAL_DRILLS: Drill[] = [
     name: "Film a Good Analysis Clip",
     objective: "Record a clip the app can actually analyse: whole body visible, steady camera, enough frames.",
     skillLevel: "beginner",
+    stage: "no-throw",
     equipment: ["Phone", "Tripod or something steady to lean it on", "A helper (optional)"],
-    setup: "Choose a view: side-on (camera at right angles to your throwing line) or from behind looking down the line.",
+    setup:
+      "Choose a view: side-on (camera at right angles to your throwing line), from behind looking down the line, or front-oblique (in front of you and off to one side, about 45° to the line; good for forehands).",
     steps: [
       "Place the phone about 5–8 m away at roughly hip height, held still on a stand.",
-      "Frame the shot so your whole body — head to feet — stays in view for the entire approach and follow-through.",
+      "For Video Analysis clips, frame the shot so your whole body — head to feet — stays in view for the entire approach and follow-through.",
+      "Live Coach drills tell you their own framing. For side-view arm and power-pocket drills you only need head to hips: put the phone 3–5 m away at chest height and stand with your chest toward the phone.",
       "Use slow motion (120 or 240 fps) if your phone has it; it makes timing observations far more precise.",
       "Film in good light, with the sun behind the camera, and wear clothes that contrast with the background.",
       "Start recording a couple of seconds before your approach and stop after the follow-through.",
       "Record several throws from exactly the same spot so you can compare them.",
     ],
     commonMistakes: [
-      "Feet or head cut off at the edge of the frame.",
+      "Feet or head cut off at the edge of a Video Analysis clip.",
       "Hand-held, shaky footage.",
-      "Filming at an angle that is neither side-on nor from behind.",
+      "Filming at an in-between angle that is not side-on, from behind or front-oblique.",
       "Baggy clothing that hides the elbows and knees.",
     ],
     safety: ["Put the camera outside your throwing line and out of range of errant discs.", FIELD_SPACE],

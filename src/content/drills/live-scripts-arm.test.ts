@@ -13,6 +13,9 @@ const ARM_IDS = [
   "elbow-ahead-pull-throughs",
   "finish-and-hold",
   "hip-hinge-posture-holds",
+  // Progression drills (#42)
+  "standstill-reach-and-go",
+  "x-step-to-pocket",
 ];
 
 describe("arm live scripts", () => {
@@ -30,7 +33,15 @@ describe("arm live scripts", () => {
   });
 
   it("uses the agreed mode per drill type", () => {
-    const technique = ["reach-back-line-check", "spring-back-rhythm", "pocket-pause-throws", "towel-extension-snaps", "elbow-ahead-pull-throughs"];
+    const technique = [
+      "reach-back-line-check",
+      "spring-back-rhythm",
+      "pocket-pause-throws",
+      "towel-extension-snaps",
+      "elbow-ahead-pull-throughs",
+      "standstill-reach-and-go",
+      "x-step-to-pocket",
+    ];
     for (const id of technique) expect(LIVE_SCRIPTS_ARM[id]!.repType, id).toBe("sequence");
     expect(LIVE_SCRIPTS_ARM["elbow-up-band-pulls"]!.repType).toBe("workout-rep");
     expect(LIVE_SCRIPTS_ARM["finish-and-hold"]!.repType).toBe("hold");
@@ -59,9 +70,10 @@ describe("arm live scripts", () => {
   });
 
   it("the reach-back is never held in the throwing drills (owner: a split second)", () => {
-    for (const id of ["spring-back-rhythm", "pocket-pause-throws", "towel-extension-snaps", "elbow-ahead-pull-throughs"]) {
+    for (const id of ["spring-back-rhythm", "pocket-pause-throws", "towel-extension-snaps", "elbow-ahead-pull-throughs", "standstill-reach-and-go", "x-step-to-pocket"]) {
       const step = LIVE_SCRIPTS_ARM[id]!.sequence!.steps[0]!;
       expect(step.detect.holdMs ?? 0, id).toBe(0);
+      expect(step.passThrough, id).toBe(true);
     }
   });
 });

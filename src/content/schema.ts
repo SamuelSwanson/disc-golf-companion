@@ -21,6 +21,30 @@ export const SKILL_LEVELS = ["beginner", "intermediate", "advanced"] as const;
 export const skillLevelSchema = z.enum(SKILL_LEVELS);
 export type SkillLevel = z.infer<typeof skillLevelSchema>;
 
+/**
+ * Footwork stage of a drill, in progression order: body-only work first, then throws from a
+ * standstill, then one step into the plant, then the full x-step / run-up. The Drills page's
+ * "Progression" view, filters, cards and detail page all read these constants.
+ */
+export const DRILL_STAGES = ["no-throw", "standstill", "one-step", "run-up"] as const;
+export const drillStageSchema = z.enum(DRILL_STAGES);
+export type DrillStage = z.infer<typeof drillStageSchema>;
+
+export const DRILL_STAGE_LABELS: Record<DrillStage, string> = {
+  "no-throw": "No throw (body only)",
+  standstill: "Standstill",
+  "one-step": "One step",
+  "run-up": "X-step / run-up",
+};
+
+/** One plain line per stage, shown under its heading in the Progression view. */
+export const DRILL_STAGE_HINTS: Record<DrillStage, string> = {
+  "no-throw": "Positions, band work and slow dry reps. No disc leaves your hand.",
+  standstill: "Feet already set in your throwing stance. No steps.",
+  "one-step": "One step into the plant, then throw.",
+  "run-up": "Your full x-step or run-up.",
+};
+
 /** Topics shared by drills and resources; used for filtering. */
 export const TOPICS = [
   "plant-and-brace",
@@ -109,6 +133,8 @@ export const drillSchema = z.object({
   name: z.string().min(1),
   objective: z.string().min(1),
   skillLevel: skillLevelSchema,
+  /** Footwork stage (see DRILL_STAGES): where the drill sits in the standstill → run-up progression. */
+  stage: drillStageSchema,
   equipment: z.array(z.string().min(1)).min(1),
   setup: z.string().min(1),
   steps: z.array(z.string().min(1)).min(2),

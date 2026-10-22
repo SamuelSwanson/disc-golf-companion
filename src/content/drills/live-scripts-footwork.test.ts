@@ -15,6 +15,10 @@ const FOOTWORK_IDS = [
   "closed-plant-step-throughs",
   "hips-lead-rotations",
   "standstill-ladder",
+  // Progression drills (#42)
+  "standstill-brace-turns",
+  "standstill-hips-first-throws",
+  "x-step-plant-then-hips",
 ];
 
 const ALL: Record<string, NonNullable<Drill["live"]>> = { ...LIVE_SCRIPTS_FOOTWORK, "fire-hips-pull-through": getDrill("fire-hips-pull-through")!.live! };
@@ -34,12 +38,21 @@ describe("footwork live scripts", () => {
   });
 
   it("uses the agreed mode per drill type", () => {
-    for (const id of ["one-step-brace", "closed-plant-step-throughs", "hips-lead-rotations", "standstill-ladder", "fire-hips-pull-through"]) {
+    for (const id of ["one-step-brace", "closed-plant-step-throughs", "hips-lead-rotations", "standstill-ladder", "fire-hips-pull-through", "standstill-brace-turns"]) {
       expect(ALL[id]!.repType, id).toBe("sequence");
     }
     expect(ALL["plant-and-freeze"]!.repType).toBe("hold");
     expect(ALL["x-step-rhythm-walkthrough"]!.repType).toBe("full-speed-rep");
     expect(ALL["approach-speed-ramp"]!.repType).toBe("full-speed-rep");
+    expect(ALL["standstill-hips-first-throws"]!.repType).toBe("full-speed-rep");
+    expect(ALL["x-step-plant-then-hips"]!.repType).toBe("full-speed-rep");
+  });
+
+  it("real-speed timing checks use the full ideal range (no coach pauses to stretch the gaps)", () => {
+    const linked = (id: string, check: string) => ALL[id]!.checks.find((c) => c.id === check)!;
+    expect(linked("x-step-plant-then-hips", "hips-after-plant").pass).toEqual(IDEAL_RANGES["plant-to-hips-fire"].target);
+    expect(linked("x-step-plant-then-hips", "hips-before-shoulders").pass).toEqual(IDEAL_RANGES["hips-before-shoulders"].target);
+    expect(linked("standstill-hips-first-throws", "hips-before-shoulders").pass).toEqual(IDEAL_RANGES["hips-before-shoulders"].target);
   });
 
   it("run-ups use a full-body side view; hip-timing checks are rear-view unless the drill can only be filmed from the side", () => {

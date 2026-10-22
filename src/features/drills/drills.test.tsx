@@ -4,8 +4,9 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import DrillsPage from "./DrillsPage";
 import DrillDetailPage from "./DrillDetailPage";
 import { RecommendationList } from "./RecommendationList";
-import { filterDrills, EMPTY_FILTERS } from "./filterDrills";
+import { filterDrills, groupByStage, EMPTY_FILTERS } from "./filterDrills";
 import { ALL_DRILLS } from "../../content/drills";
+import { DRILL_STAGES, DRILL_STAGE_LABELS, SKILL_LEVELS } from "../../content/schema";
 import { hiddenObservationsLimitation } from "../../core/coaching/engine";
 import type { CoachingResult } from "../../core/coaching/types";
 
@@ -37,6 +38,35 @@ describe("filterDrills", () => {
     expect(filterDrills(ALL_DRILLS, { ...EMPTY_FILTERS, query: "PLANT foot" }).length).toBeGreaterThan(0);
     expect(filterDrills(ALL_DRILLS, { ...EMPTY_FILTERS, query: "zzzz" })).toEqual([]);
   });
+  it("filters by stage, alone and combined with other filters", () => {
+    const one = filterDrills(ALL_DRILLS, { ...EMPTY_FILTERS, stage: "one-step" });
+    expect(one.length).toBeGreaterThan(0);
+    expect(one.every((d) => d.stage === "one-step")).toBe(true);
+    expect(one.map((d) => d.id)).toContain("one-step-brace");
+    const fhStandstill = filterDrills(ALL_DRILLS, { ...EMPTY_FILTERS, stage: "standstill", style: "forehand" });
+    expect(fhStandstill.every((d) => d.stage === "standstill" && d.styles.includes("forehand"))).toBe(true);
+    // The stage label is searchable too.
+    expect(filterDrills(ALL_DRILLS, { ...EMPTY_FILTERS, query: "run-up" }).map((d) => d.id)).toContain("approach-speed-ramp");
+  });
+});
+
+describe("groupByStage", () => {
+  it("lists every stage in progression order and leaves out the filming guide", () => {
+    const groups = groupByStage(ALL_DRILLS);
+    expect(groups.map((g) => g.stage)).toEqual([...DRILL_STAGES]);
+    for (const g of groups) expect(g.drills.every((d) => d.stage === g.stage)).toBe(true);
+    const all = groups.flatMap((g) => g.drills.map((d) => d.id));
+    expect(all).not.toContain("filming-setup");
+    expect(all).toHaveLength(ALL_DRILLS.length - 1);
+  });
+  it("orders beginner drills first within a stage, and keeps empty stages", () => {
+    for (const g of groupByStage(ALL_DRILLS)) {
+      const levels = g.drills.map((d) => SKILL_LEVELS.indexOf(d.skillLevel));
+      expect(levels).toEqual([...levels].sort((a, b) => a - b));
+    }
+    const onlyRunUp = groupByStage(ALL_DRILLS.filter((d) => d.stage === "run-up"));
+    expect(onlyRunUp.map((g) => g.drills.length > 0)).toEqual([false, false, false, true]);
+  });
 });
 
 describe("DrillsPage", () => {
@@ -57,6 +87,28 @@ describe("DrillsPage", () => {
     const n = ALL_DRILLS.filter((d) => d.skillLevel === "advanced").length;
     expect(screen.getByRole("status")).toHaveTextContent(`${n} of`);
   });
+
+  it("filters by stage select and shows the stage on cards", () => {
+    at("/drills");
+    fireEvent.change(screen.getByLabelText("Stage"), { target: { value: "run-up" } });
+    const n = ALL_DRILLS.filter((d) => d.stage === "run-up").length;
+    expect(screen.getByRole("status")).toHaveTextContent(`${n} of`);
+    expect(screen.getAllByText("Stage: X-step / run-up")).toHaveLength(n);
+  });
+
+  it("Progression tab groups drills by stage, top to bottom", () => {
+    at("/drills");
+    fireEvent.click(screen.getByRole("tab", { name: "Progression" }));
+    expect(screen.getByText(/Start at the top\. Move down a stage when the drill feels easy/)).toBeInTheDocument();
+    const stages = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent?.trim());
+    expect(stages).toEqual(DRILL_STAGES.map((st, i) => `${i + 1} ${DRILL_STAGE_LABELS[st]}`));
+    const runUp = screen.getByRole("heading", { level: 2, name: /X-step \/ run-up/ }).closest("li")!;
+    expect(within(runUp).getByRole("link", { name: /Approach Speed Ramp/ })).toBeInTheDocument();
+    expect(within(runUp).queryByRole("link", { name: /Standstill Distance Ladder/ })).toBeNull();
+    // Filters apply here too; an emptied stage says so.
+    fireEvent.change(screen.getByLabelText("Stage"), { target: { value: "standstill" } });
+    expect(screen.getAllByText("No drills at this stage match your filters.")).toHaveLength(3);
+  });
 });
 
 describe("DrillDetailPage", () => {
@@ -67,6 +119,7 @@ describe("DrillDetailPage", () => {
       expect(screen.getByRole("heading", { name: h })).toBeInTheDocument();
     }
     expect(screen.getByText(/Origin: app-original/)).toBeInTheDocument();
+    expect(screen.getByText("Stage: Standstill")).toBeInTheDocument();
     expect(screen.getByText(/Stop if you feel pain/)).toBeInTheDocument();
     expect(screen.getByText(/not scientifically validated/)).toBeInTheDocument();
     const ext = screen.getByRole("link", { name: /Correct Backhand Timing/ });

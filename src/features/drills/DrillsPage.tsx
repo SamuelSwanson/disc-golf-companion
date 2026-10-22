@@ -1,12 +1,25 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { ALL_DRILLS } from "../../content/drills";
-import { SKILL_LEVELS, TOPICS, TOPIC_LABELS, type SkillLevel, type Topic } from "../../content/schema";
+import {
+  DRILL_STAGES,
+  DRILL_STAGE_HINTS,
+  DRILL_STAGE_LABELS,
+  SKILL_LEVELS,
+  TOPICS,
+  TOPIC_LABELS,
+  type Drill,
+  type DrillStage,
+  type SkillLevel,
+  type Topic,
+} from "../../content/schema";
 import { MEASUREMENT_CATALOG, type MeasurementId } from "../../core/measurements/catalog";
 import type { ThrowStyle } from "../../core/pose/types";
 import { Badge, Button, Card, Notice } from "../../ui/components";
-import { EMPTY_FILTERS, filterDrills, type DrillFilters } from "./filterDrills";
+import { Tabs } from "../../ui/Tabs";
+import { EMPTY_FILTERS, filterDrills, groupByStage, type DrillFilters } from "./filterDrills";
 import { SKILL_COLORS, SKILL_LABELS, STYLE_LABELS } from "./labels";
+import { StageBadge } from "./StageBadge";
 import s from "./drills.module.css";
 
 const MEASUREMENT_OPTIONS = [...new Set(ALL_DRILLS.flatMap((d) => d.relatedMeasurementIds))]
@@ -15,11 +28,75 @@ const MEASUREMENT_OPTIONS = [...new Set(ALL_DRILLS.flatMap((d) => d.relatedMeasu
 
 const TOPIC_OPTIONS = TOPICS.filter((t) => ALL_DRILLS.some((d) => d.topics.includes(t)));
 
+type Heading = "h2" | "h3";
+
+function DrillCard({ drill: d, heading: H }: { drill: Drill; heading: Heading }) {
+  return (
+    <Link to={`/drills/${d.id}`} className={s.cardLink}>
+      <Card className={s.cardInner}>
+        <H>{d.name}</H>
+        <p>{d.objective}</p>
+        <div className={s.badges}>
+          <Badge color={SKILL_COLORS[d.skillLevel]}>{SKILL_LABELS[d.skillLevel]}</Badge>
+          <StageBadge stage={d.stage} />
+          {d.styles.map((st) => (
+            <Badge key={st}>{STYLE_LABELS[st]}</Badge>
+          ))}
+          {d.topics.slice(0, 2).map((t) => (
+            <Badge key={t} color="var(--text-muted)">
+              {TOPIC_LABELS[t]}
+            </Badge>
+          ))}
+        </div>
+      </Card>
+    </Link>
+  );
+}
+
+function DrillGrid({ drills, heading = "h2" }: { drills: Drill[]; heading?: Heading }) {
+  return (
+    <ul className={s.grid}>
+      {drills.map((d) => (
+        <li key={d.id}>
+          <DrillCard drill={d} heading={heading} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Drills grouped by footwork stage, top to bottom: no throw → standstill → one step → run-up. */
+function Progression({ drills }: { drills: Drill[] }) {
+  return (
+    <div className={s.progression}>
+      <p className={s.intro}>
+        Start at the top. Move down a stage when the drill feels easy and the coach stops correcting you. Setting up the phone? See{" "}
+        <Link to="/drills/filming-setup">Film a Good Analysis Clip</Link>.
+      </p>
+      <ol className={s.stages}>
+        {groupByStage(drills).map(({ stage, drills: inStage }, i) => (
+          <li key={stage} className={s.stage}>
+            <h2>
+              <span className={s.stageNumber} aria-hidden>
+                {i + 1}
+              </span>{" "}
+              {DRILL_STAGE_LABELS[stage]}
+            </h2>
+            <p className={s.stageHint}>{DRILL_STAGE_HINTS[stage]}</p>
+            {inStage.length ? <DrillGrid drills={inStage} heading="h3" /> : <p className="muted">No drills at this stage match your filters.</p>}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 export default function DrillsPage() {
   const [filters, setFilters] = useState<DrillFilters>(EMPTY_FILTERS);
   const results = useMemo(() => filterDrills(ALL_DRILLS, filters), [filters]);
   const set = <K extends keyof DrillFilters>(k: K, v: DrillFilters[K]) => setFilters((f) => ({ ...f, [k]: v }));
   const active = JSON.stringify(filters) !== JSON.stringify(EMPTY_FILTERS);
+  const empty = <Notice>No drills match these filters. Try clearing one.</Notice>;
 
   return (
     <div className={s.page}>
@@ -41,6 +118,17 @@ export default function DrillsPage() {
             {SKILL_LEVELS.map((l) => (
               <option key={l} value={l}>
                 {SKILL_LABELS[l]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={s.field}>
+          Stage
+          <select value={filters.stage} onChange={(e) => set("stage", e.target.value as DrillStage | "")}>
+            <option value="">All stages</option>
+            {DRILL_STAGES.map((st) => (
+              <option key={st} value={st}>
+                {DRILL_STAGE_LABELS[st]}
               </option>
             ))}
           </select>
@@ -88,33 +176,13 @@ export default function DrillsPage() {
         )}
       </div>
 
-      {results.length === 0 ? (
-        <Notice>No drills match these filters. Try clearing one.</Notice>
-      ) : (
-        <ul className={s.grid}>
-          {results.map((d) => (
-            <li key={d.id}>
-              <Link to={`/drills/${d.id}`} className={s.cardLink}>
-                <Card className={s.cardInner}>
-                  <h2>{d.name}</h2>
-                  <p>{d.objective}</p>
-                  <div className={s.badges}>
-                    <Badge color={SKILL_COLORS[d.skillLevel]}>{SKILL_LABELS[d.skillLevel]}</Badge>
-                    {d.styles.map((st) => (
-                      <Badge key={st}>{STYLE_LABELS[st]}</Badge>
-                    ))}
-                    {d.topics.slice(0, 2).map((t) => (
-                      <Badge key={t} color="var(--text-muted)">
-                        {TOPIC_LABELS[t]}
-                      </Badge>
-                    ))}
-                  </div>
-                </Card>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
+      <Tabs
+        label="How to show the drills"
+        items={[
+          { id: "all", label: "All drills", content: results.length === 0 ? empty : <DrillGrid drills={results} /> },
+          { id: "progression", label: "Progression", content: results.length === 0 ? empty : <Progression drills={results} /> },
+        ]}
+      />
     </div>
   );
 }
