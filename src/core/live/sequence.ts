@@ -17,7 +17,7 @@
  *   that stalls is dropped silently. Tempo doesn't apply. The engine gives one cue after each rep.
  */
 import { ConditionTracker } from "./condition";
-import type { PoseCondition, SequenceSpec, Tempo } from "./types";
+import type { LiveView, PoseCondition, SequenceSpec, Tempo } from "./types";
 
 export interface TempoParams {
   /** Pause between the body completing one step and HEARING the next call. */
@@ -378,4 +378,21 @@ export class SequenceRunner {
     for (const tr of this.trackers) tr.reset();
     this.readyTracker?.reset();
   }
+}
+
+/**
+ * The sequence as one camera view runs it: each step's `detectByView[view]` (else `detect`), and the
+ * view's ready position and ready cue (else the shared ones). Steps keep their ids, calls and
+ * checks, so a drill can coach the same movement from the side and from behind.
+ */
+export function sequenceForView(seq: SequenceSpec, view: LiveView): SequenceSpec {
+  const { readyByView, readyCueByView, ...rest } = seq;
+  const ready = readyByView?.[view] ?? seq.ready;
+  const readyCue = readyCueByView?.[view] ?? seq.readyCue;
+  return {
+    ...rest,
+    ...(ready ? { ready } : {}),
+    ...(readyCue ? { readyCue } : {}),
+    steps: seq.steps.map(({ detectByView, ...st }) => ({ ...st, detect: detectByView?.[view] ?? st.detect })),
+  };
 }

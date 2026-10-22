@@ -46,7 +46,7 @@ describe("arm angles (side view)", () => {
   });
 
   it("refuses in views where the angle can't be seen, and when points are hidden", () => {
-    expect(computeMetric("shoulder-arm-angle", pocket(ELBOW_AHEAD), ctx({ view: "rear" })).reason).toBe("wrong-view");
+    expect(computeMetric("shoulder-arm-angle", pocket(ELBOW_AHEAD), ctx({ view: "front" })).reason).toBe("wrong-view");
     const hidden = makePose({ rightElbow: { ...ELBOW_AHEAD, visibility: 0.2 } });
     expect(computeMetric("shoulder-arm-angle", hidden, ctx()).reason).toBe("not-visible");
     expect(computeMetric("shoulder-arm-angle", null, ctx()).reason).toBe("not-visible");

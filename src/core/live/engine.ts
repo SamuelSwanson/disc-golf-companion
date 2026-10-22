@@ -22,7 +22,7 @@ import { computeSource } from "./metrics";
 import { CueThrottler, estimateSpeechMs, type CueRequest } from "./cueThrottler";
 import type { EventTimes, TimedFrame } from "./events";
 import { RepCounter, type RepPhase } from "./repCounter";
-import { SequenceRunner, type SequencePhase, type SequenceStepResult } from "./sequence";
+import { SequenceRunner, sequenceForView, type SequencePhase, type SequenceStepResult } from "./sequence";
 import {
   checkUnit,
   isLiveCheck,
@@ -149,7 +149,8 @@ export class LiveViewEngine {
     this.latencyMs = opts.speechLatencyMs ?? 250;
     if (script.repType === "sequence") {
       if (!script.sequence) throw new Error("A sequence drill needs `sequence`");
-      this.runner = new SequenceRunner(script.sequence, {
+      // Per-view step detectors and ready position (detectByView / readyByView).
+      this.runner = new SequenceRunner(sequenceForView(script.sequence, v.view), {
         tempo: opts.tempo ?? script.sequence.defaultTempo,
         speechLatencyMs: this.latencyMs,
         speechMs: (text) => estimateSpeechMs(text, undefined, this.throttler.rate),

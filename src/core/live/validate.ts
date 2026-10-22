@@ -6,11 +6,13 @@
  * must only need body parts its FRAMING shows, and must be measurable from that camera position.
  */
 import { getIdealRange, LIVE_TO_CAMERA_VIEW, unitsMatch } from "./ideal";
+import { sequenceForView } from "./sequence";
 import { conditionParts, measureParts, missingParts, rolePart, sourceParts, windowParts, type BodyPart } from "./framing";
 import {
   checkUnit,
   isAngleSource,
   LIVE_EVENT_IDS,
+  LOW_CONFIDENCE_SOURCES,
   SOURCE_VIEWS,
   SOURCES_NEEDING_TARGET,
   viewFraming,
@@ -27,6 +29,13 @@ function sourceOk(s: SourceRef, view: LiveView): boolean {
 }
 function needsTarget(s: SourceRef): boolean {
   return !isAngleSource(s) && SOURCES_NEEDING_TARGET.includes(s);
+}
+function lowConfidence(s: SourceRef): boolean {
+  return !isAngleSource(s) && LOW_CONFIDENCE_SOURCES.includes(s);
+}
+/** The step id an event refers to: `step:<id>` (step reached) or `step:<id>:end` (its hold done). */
+function stepOfEvent(e: EventRef): string | null {
+  return e.startsWith("step:") ? e.slice(5).replace(/:end$/, "") : null;
 }
 
 function checkSources(c: LiveCheckSpec): SourceRef[] {
@@ -78,6 +87,18 @@ export function validateLiveScript(s: LiveScript): string[] {
   if (s.repType !== "sequence" && s.sequence) out.push("`sequence` is only used when repType is \"sequence\"");
   for (const st of s.sequence?.steps ?? []) {
     for (const cid of st.checks ?? []) if (!ids.includes(cid)) out.push(`Sequence step ${st.id} lists unknown check ${cid}`);
+    for (const v of Object.keys(st.detectByView ?? {})) {
+      if (!views.includes(v as LiveView)) out.push(`Sequence step ${st.id} has a detector for the ${v} view, which the drill doesn't use`);
+    }
+  }
+  for (const v of [...Object.keys(s.sequence?.readyByView ?? {}), ...Object.keys(s.sequence?.readyCueByView ?? {})]) {
+    if (!views.includes(v as LiveView)) out.push(`The sequence has a start position or cue for the ${v} view, which the drill doesn't use`);
+  }
+
+  // Low-confidence values are for gentle cues only, so their checks come after all the others.
+  const firstLow = s.checks.findIndex((c) => checkSources(c).some(lowConfidence));
+  if (firstLow >= 0 && s.checks.slice(firstLow).some((c) => !checkSources(c).some(lowConfidence))) {
+    out.push(`Check ${s.checks[firstLow]!.id} uses a low-confidence value, so it must come after all the other checks`);
   }
 
   for (const c of s.checks) {
@@ -86,8 +107,9 @@ export function validateLiveScript(s: LiveScript): string[] {
       for (const v of c.views) if (!sourceOk(src, v)) out.push(`Check ${c.id}: its value can't be measured from the ${v} view`);
     }
     for (const e of checkEvents(c)) {
-      if (e.startsWith("step:")) {
-        if (s.repType !== "sequence" || !stepIds.includes(e.slice(5))) out.push(`Check ${c.id} refers to unknown sequence step ${e}`);
+      const step = stepOfEvent(e);
+      if (step !== null) {
+        if (s.repType !== "sequence" || !stepIds.includes(step)) out.push(`Check ${c.id} refers to unknown sequence step ${e}`);
       } else if (!(LIVE_EVENT_IDS as readonly string[]).includes(e)) out.push(`Check ${c.id} refers to unknown event ${e}`);
       if (e === "reach-back" && c.views.some((v) => v !== "side")) out.push(`Check ${c.id}: reach-back can only be found from the side view`);
     }
@@ -111,8 +133,11 @@ export function validateLiveScript(s: LiveScript): string[] {
       if (missingParts(framing, [rolePart(r)]).length) out.push(`Required point ${r} is outside ${framing} framing (${v.view} view)`);
     }
     if (s.repType === "sequence") {
-      const conds = [...(s.sequence?.steps.map((st) => st.detect) ?? []), ...(s.sequence?.ready ? [s.sequence.ready] : [])];
+      // Each view runs the sequence with its own detectors (detectByView / readyByView).
+      const seq = s.sequence ? sequenceForView(s.sequence, v.view) : null;
+      const conds = [...(seq?.steps.map((st) => st.detect) ?? []), ...(seq?.ready ? [seq.ready] : [])];
       for (const cond of conds) {
+        if (lowConfidence(cond.source)) out.push(`A sequence detector uses a low-confidence value (${v.view} view); use it only in checks`);
         const miss = missingParts(framing, conditionParts(cond));
         if (miss.length) out.push(`A sequence detector needs the ${miss.join(", ")}, which ${framing} framing doesn't show (${v.view} view)`);
         if (!sourceOk(cond.source, v.view)) out.push(`A sequence detector can't be measured from the ${v.view} view`);
@@ -123,6 +148,7 @@ export function validateLiveScript(s: LiveScript): string[] {
     } else {
       const miss = missingParts(framing, sourceParts(v.rep.signal));
       if (miss.length) out.push(`The rep signal needs the ${miss.join(", ")}, which ${framing} framing doesn't show (${v.view} view)`);
+      if (lowConfidence(v.rep.signal)) out.push(`The rep signal uses a low-confidence value (${v.view} view); use it only in checks`);
       if (!sourceOk(v.rep.signal, v.view)) out.push(`The rep signal can't be measured from the ${v.view} view`);
       if (needsTarget(v.rep.signal) && !v.needsTarget) out.push(`The rep signal needs the target side (${v.view} view: set needsTarget)`);
       if (s.repType === "hold" && v.rep.holdMs === undefined) out.push(`Hold drills need rep.holdMs (${v.view})`);

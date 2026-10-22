@@ -6,13 +6,15 @@
  * refuses to give a number (returns a BlockReason) when the camera view can't show it reliably,
  * instead of producing a number that would only be noise.
  */
-import { jointAngleDeg, leanFromVerticalDeg, type Point2 } from "../geometry/angles";
+import { jointAngleDeg, leanFromVerticalDeg, lineAngleDeg, type Point2 } from "../geometry/angles";
+import { ARM_ANGLE_PARAMS } from "../measurements/ctx";
 import { FOOT_ANGLE_PARAMS, footAngleFrame, rearToeSide } from "../measurements/footAngle";
 import { getThrowSides, sideLandmarks } from "../pose/sides";
 import { LM, MIN_RELIABLE_VISIBILITY, type Landmark } from "../pose/types";
 import { resolveRole } from "./framing";
 import {
   isAngleSource,
+  LIVE_METRIC_IDS,
   SOURCE_VIEWS,
   type Framing,
   type JointRole,
@@ -153,16 +155,27 @@ function sides(ctx: LiveContext) {
  * Gate for the two arm angles: the chest line must face the camera enough to be seen at close to
  * its real length, and the upper arm must not point at the camera. Otherwise the 2D angle says
  * little about the real one.
+ * Rear view: the back must turn toward the camera far enough that the shoulder line is no longer
+ * edge-on (the same limit Video Analysis uses). The setup width isn't used there: from behind the
+ * person usually stands side-on during setup, so it says nothing about their full width.
  */
 function armGate(l: Landmark[], ctx: LiveContext, S: Pt, E: Pt, bh: number): MetricValue | null {
   const sw = shoulderWidthBh(l, ctx);
   if (sw === null) return { value: null, reason: "not-visible" };
   const P = LIVE_METRIC_PARAMS;
+  if (ctx.view === "rear") {
+    if (sw < LINE_METRIC_PARAMS.rearArmMinShoulderWidthBh) return { value: null, reason: "turned" };
+    return armToCamera(S, E, bh, ctx.aspect);
+  }
   if (sw < P.minShoulderWidthBh) return { value: null, reason: "turned" };
   if (ctx.maxShoulderWidth && sw < P.minShoulderWidthFraction * ctx.maxShoulderWidth) return { value: null, reason: "turned" };
-  const upper = Math.hypot((E.x - S.x) * ctx.aspect, E.y - S.y) / bh;
-  if (upper < P.minUpperArmBh) return { value: null, reason: "arm-toward-camera" };
-  return null;
+  return armToCamera(S, E, bh, ctx.aspect);
+}
+
+/** The upper arm looks too short: it points at (or away from) the camera. */
+function armToCamera(S: Pt, E: Pt, bh: number, aspect: number): MetricValue | null {
+  const upper = Math.hypot((E.x - S.x) * aspect, E.y - S.y) / bh;
+  return upper < LIVE_METRIC_PARAMS.minUpperArmBh ? { value: null, reason: "arm-toward-camera" } : null;
 }
 
 /** One live metric for one frame. */
@@ -228,6 +241,12 @@ export function computeMetric(id: LiveMetricId, l: Landmark[] | null, ctx: LiveC
       if (ankles / bh < LIVE_METRIC_PARAMS.minAnkleSpreadBh) return { value: null, reason: "turned" };
       return { value: (Math.abs(lk.x - rk.x) * a) / ankles };
     }
+    case "disc-line":
+    case "facing-target":
+    case "shoulder-tilt":
+    case "head-ahead-of-plant":
+    case "wrist-roll":
+      return lineMetric(id, l, ctx, bh);
   }
 }
 
@@ -293,7 +312,7 @@ export function computeAngle(roles: readonly [JointRole, JointRole, JointRole], 
   return Number.isFinite(v) ? { value: v } : { value: null, reason: "not-visible" };
 }
 
-const METRIC_SET = new Set<string>(["shoulder-arm-angle", "arm-torso-angle", "plant-foot-direction", "plant-knee-angle", "plant-knee-ahead", "knee-angle", "trunk-lean", "knee-width-ratio"]);
+const METRIC_SET = new Set<string>(LIVE_METRIC_IDS);
 
 /** Any source (named metric, named signal or joint angle) for one frame. */
 export function computeSource(src: SourceRef, l: Landmark[] | null, ctx: LiveContext): MetricValue {
@@ -311,7 +330,7 @@ export function pointBh(l: Landmark[] | null, which: "hip-mid" | "shoulder-mid" 
   if (!l) return null;
   const bh = bodyHeight(l, ctx);
   if (!bh) return null;
-  const p = which === "head" ? reliable(l, LM.nose) : which === "hip-mid" ? pairMid(l, LM.leftHip, LM.rightHip) : pairMid(l, LM.leftShoulder, LM.rightShoulder);
+  const p = which === "head" ? headPoint(l, ctx.view) : which === "hip-mid" ? pairMid(l, LM.leftHip, LM.rightHip) : pairMid(l, LM.leftShoulder, LM.rightShoulder);
   return p ? { x: (p.x * ctx.aspect) / bh, y: p.y / bh } : null;
 }
 
@@ -335,4 +354,129 @@ export function detectTargetDir(l: Landmark[] | null, ctx: Pick<LiveContext, "st
   const avg = sum / n;
   if (Math.abs(avg) < 0.02) return null;
   return avg > 0 ? 1 : -1;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lines and angles held through the throw (mostly for rear-view drills)
+// ---------------------------------------------------------------------------------------------
+
+/** Placeholder tuning (untested on real clips). */
+export const LINE_METRIC_PARAMS = {
+  /** Square-on shoulder width (body-heights) assumed when setup didn't see the shoulders square-on. */
+  fullShoulderWidthBh: 0.18,
+  /** Rear-view arm angles: a shoulder line narrower than this (bh) is edge-on (Video Analysis' limit). */
+  rearArmMinShoulderWidthBh: ARM_ANGLE_PARAMS.edgeOnShoulderBodyHeights,
+  /** Side-view facing-target: the nose must sit this far (bh) toward or away from the target to tell opening from coiling… */
+  facingNoseMinBh: 0.02,
+  /** …unless the turn is this small (deg), where the direction hardly matters. */
+  facingUnclearMaxDeg: 30,
+  /** Shoulder tilt: the shoulder line must look at least this fraction of its square-on width (a narrower line exaggerates the tilt). */
+  tiltMinWidthFraction: 0.7,
+  /** Wrist roll: an index-to-pinky knuckle line shorter than this (bh) means the hand is seen edge-on. */
+  minHandSpanBh: 0.025,
+} as const;
+
+const NOT_VISIBLE: MetricValue = { value: null, reason: "not-visible" };
+const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+const toDeg = (r: number) => (r * 180) / Math.PI;
+
+/**
+ * The head: the nose, or (rear view only) the middle of the ears, because from behind the nose is
+ * often hidden. Other views keep to the nose so a window never mixes two different points.
+ */
+export function headPoint(l: Landmark[], view: LiveContext["view"]): Point2 | null {
+  const n = reliable(l, LM.nose);
+  if (n || view !== "rear") return n;
+  const a = reliable(l, LM.leftEar), b = reliable(l, LM.rightEar);
+  return a && b ? mid(a, b) : (a ?? b ?? null);
+}
+
+/** Square-on shoulder width (bh): the widest setup saw, if that looked square-on; else the assumed width. */
+function fullShoulderWidth(ctx: LiveContext): number {
+  const m = ctx.maxShoulderWidth;
+  return m !== null && m >= LIVE_METRIC_PARAMS.minShoulderWidthBh ? m : LINE_METRIC_PARAMS.fullShoulderWidthBh;
+}
+
+/**
+ * Tilt of the line p → q from horizontal, −90…90°, + when q is higher. Uses lineAngleDeg, folded so
+ * it doesn't matter which side of p q is on (so a mirrored, opposite-handed thrower reads the same).
+ */
+export function tiltFromHorizontalDeg(p: Point2, q: Point2, aspect: number): number {
+  const a = lineAngleDeg(p, q, aspect);
+  return a > 90 ? 180 - a : a < -90 ? -180 - a : a;
+}
+
+/**
+ * How far the shoulders have turned toward the target, degrees: 0 = side-on, 90 = chest square to
+ * the target, negative = turned away (coiled). The same meaning in every view:
+ * - rear / front: from the signed shoulder width (a back turned to a rear camera has the RIGHT
+ *   shoulder on image-right, whatever the style), as asin(width ÷ square-on width). A front camera
+ *   off to the side (front-oblique) adds its own angle to the reading.
+ * - side (chest to the phone when side-on): acos(width ÷ square-on width); opening and coiling
+ *   look the same width, so the sign comes from the nose pointing toward or away from the target.
+ *   Without a target side it gives the size of the turn only (never negative).
+ */
+function facingTarget(l: Landmark[], ctx: LiveContext, bh: number): MetricValue {
+  const ls = reliable(l, LM.leftShoulder), rs = reliable(l, LM.rightShoulder);
+  if (!ls || !rs) return NOT_VISIBLE;
+  const P = LINE_METRIC_PARAMS, a = ctx.aspect, full = fullShoulderWidth(ctx);
+  if (ctx.view !== "side") {
+    const s = ctx.view === "rear" ? 1 : -1;
+    return { value: toDeg(Math.asin(clamp1(((rs.x - ls.x) * a * s) / bh / full))) };
+  }
+  const size = toDeg(Math.acos(clamp1((Math.abs(ls.x - rs.x) * a) / bh / full)));
+  if (ctx.targetDir === null) return { value: size };
+  const n = reliable(l, LM.nose);
+  const lead = n ? ((n.x - (ls.x + rs.x) / 2) * a * ctx.targetDir) / bh : 0;
+  if (Math.abs(lead) < P.facingNoseMinBh) return size <= P.facingUnclearMaxDeg ? { value: size } : { value: null, reason: "direction-unclear" };
+  return { value: lead > 0 ? size : -size };
+}
+
+type LineMetricId = "disc-line" | "facing-target" | "shoulder-tilt" | "head-ahead-of-plant" | "wrist-roll";
+
+/** The line metrics (see LIVE_METRIC_IDS). `bh` = body scale for this frame. */
+function lineMetric(id: LineMetricId, l: Landmark[], ctx: LiveContext, bh: number | null): MetricValue {
+  if (!bh) return { value: null, reason: "no-scale" };
+  const sd = sides(ctx);
+  const a = ctx.aspect;
+  switch (id) {
+    case "disc-line": {
+      // Rear view, camera on the target line: the line runs straight up the picture through the
+      // hips (you stand on it). + = toward the side your back faces when side-on (the disc swings
+      // out behind you), − = the chest side.
+      const W = reliable(l, sd.arm.wrist), hp = pairMid(l, LM.leftHip, LM.rightHip);
+      if (!W || !hp) return NOT_VISIBLE;
+      const back = -rearToeSide(ctx.style, ctx.handedness);
+      return { value: ((W.x - hp.x) * a * back) / bh };
+    }
+    case "facing-target":
+      return facingTarget(l, ctx, bh);
+    case "shoulder-tilt": {
+      // + = the lead (non-throwing) shoulder higher than the throwing shoulder.
+      const T = reliable(l, sd.arm.shoulder), O = reliable(l, sd.offArm.shoulder);
+      if (!T || !O) return NOT_VISIBLE;
+      if ((Math.abs(T.x - O.x) * a) / bh < LINE_METRIC_PARAMS.tiltMinWidthFraction * fullShoulderWidth(ctx)) return { value: null, reason: "turned" };
+      return { value: tiltFromHorizontalDeg(T, O, a) };
+    }
+    case "head-ahead-of-plant": {
+      // Side view: the head along the target line vs the plant foot's toes. − = behind the ball of the foot.
+      if (ctx.targetDir === null) return { value: null, reason: "no-target" };
+      const H = headPoint(l, ctx.view), toe = reliable(l, sd.plant.toe);
+      if (!H || !toe) return NOT_VISIBLE;
+      return { value: ((H.x - toe.x) * a * ctx.targetDir) / bh };
+    }
+    case "wrist-roll": {
+      // LOW CONFIDENCE: tilt of the knuckle line (pinky → index) from horizontal; + = index side higher.
+      const left = getThrowSides(ctx.style, ctx.handedness).throwingArm === "left";
+      const I = reliable(l, left ? LM.leftIndex : LM.rightIndex);
+      const K = reliable(l, left ? LM.leftPinky : LM.rightPinky);
+      const Th = reliable(l, left ? LM.leftThumb : LM.rightThumb);
+      if (!I || !K || !Th) return NOT_VISIBLE;
+      const dist = (p: Point2, q: Point2) => Math.hypot((p.x - q.x) * a, p.y - q.y);
+      if (dist(I, K) / bh < LINE_METRIC_PARAMS.minHandSpanBh) return { value: null, reason: "turned" };
+      // The thumb sits on the index side of the hand; nearer the pinky means the points are muddled.
+      if (dist(Th, I) > dist(Th, K)) return { value: null, reason: "too-noisy" };
+      return { value: tiltFromHorizontalDeg(K, I, a) };
+    }
+  }
 }
