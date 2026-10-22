@@ -13,35 +13,27 @@
  * - A sequence's step detectors must work in every view of the drill (one sequence per drill), so
  *   sequence drills here use one camera view each.
  */
-import { IDEAL_RANGES, type Band } from "../../core/measurements/idealRanges";
+import { IDEAL_RANGES } from "../../core/measurements/idealRanges";
 import type { EventRef } from "../../core/live/types";
 import type { Drill } from "../schema";
-import { reachBackStep, type SequenceStep } from "./live-shared";
+import {
+  FEET_TOGETHER,
+  HIPS_OPEN_REAR,
+  HIPS_OPEN_SIDE,
+  HOLD_STILL,
+  PLANT_DOWN_REAR,
+  PLANT_FOOT_CLOSED_CHECK,
+  hipsAfterPlantCheck,
+  hipsBeforeShouldersCheck,
+  ideal,
+  idealLowerLimit,
+  reachBackStep,
+  watchMargin,
+  type LiveCheck,
+  type SequenceStep,
+} from "./live-shared";
 
 type LiveScript = NonNullable<Drill["live"]>;
-type LiveCheck = LiveScript["checks"][number];
-type IdealKey = keyof typeof IDEAL_RANGES;
-
-/** Amber width that never reaches past the range's watch band (the narrower side wins). */
-function watchMargin(key: IdealKey): number {
-  const r = IDEAL_RANGES[key];
-  const t: Band = r.target, w: Band = r.watch;
-  const m: number[] = [];
-  if (t.min !== undefined && w.min !== undefined) m.push(t.min - w.min);
-  if (t.max !== undefined && w.max !== undefined) m.push(w.max - t.max);
-  return m.length ? Math.min(...m) : 0;
-}
-
-/** Link a check to an ideal range. `pass` / `warnMargin` are only the fallback for styles the range doesn't cover. */
-function ideal(key: IdealKey): { idealRangeId: IdealKey; pass: Band; warnMargin: number } {
-  return { idealRangeId: key, pass: { ...IDEAL_RANGES[key].target }, warnMargin: watchMargin(key) };
-}
-
-/** Only the lower limit of an ideal range (used where the upper limit can't apply, e.g. slow coached tempo). */
-function idealLowerLimit(key: IdealKey): { pass: Band; warnMargin: number } {
-  const r = IDEAL_RANGES[key];
-  return { pass: { min: r.target.min }, warnMargin: (r.target.min ?? 0) - (r.watch.min ?? r.target.min ?? 0) };
-}
 
 const SAFETY_DRY = "Dry reps, or throw into a net. Keep the phone out of the disc's line.";
 
@@ -54,16 +46,6 @@ const REAR_RUNUP_PLACEMENT =
   "Put the phone behind your plant spot on your target line, looking toward the target, 7 to 9 metres back, at about hip height. Do the setup standing on your plant spot, then start your run-up at least 3 metres in front of the phone.";
 /** Rear view: a rep = the shoulders look narrow (side-on) for a while, then open up again. PLACEHOLDER numbers. */
 const REAR_SIDE_ON_REP = { signal: "shoulder-width", armAbove: 0.17, activeMax: 0.12, exitMargin: 0.03, minActiveMs: 700 } as const;
-
-// Detectors shared by several sequences (PLACEHOLDER values, untested on real sessions).
-/** Still: the hips have stopped travelling (finish held). Works in every view. */
-const HOLD_STILL = { source: "hip-position", transform: "abs-rate", max: 0.06, hysteresis: 0.03, holdMs: 1000 } as const;
-/** Side view: side-on hips face the phone and look wide; they look narrower as they open. */
-const HIPS_OPEN_SIDE = { source: "hip-width", transform: "rate", max: -0.08, hysteresis: 0.03, holdMs: 100 } as const;
-/** Rear view: side-on hips look narrow from behind and widen as they open. */
-const HIPS_OPEN_REAR = { source: "hip-width", transform: "rate", min: 0.08, hysteresis: 0.03, holdMs: 100 } as const;
-/** Feet together before the rep (side view). */
-const FEET_TOGETHER = { source: "stride-width", max: 0.18, hysteresis: 0.03, holdMs: 500 } as const;
 
 // Sequence steps shared by several drills.
 const FIRE_HIPS_STEP: SequenceStep = { id: "hips", cue: "Fire the hips", reCue: "Turn the hips toward the target.", detect: HIPS_OPEN_SIDE, timeoutMs: 4000 };
@@ -161,64 +143,6 @@ const ARM_WAITS_FOR_HIPS_CHECK: LiveCheck = {
     pass: ["Hips led the arm. Nice.", "Good, hips first."],
     fixed: "Better, the hips led.",
     cantSee: "I couldn't see your hips start that time.",
-  },
-  tryDrillId: "hips-lead-rotations",
-};
-
-/** Plant → hips fire at real speed, the full ideal range (rear view). */
-const HIPS_AFTER_PLANT_CHECK: LiveCheck = {
-  id: "hips-after-plant",
-  label: "Plant, then hips",
-  measures:
-    "Time from the plant (foot stops moving) to the hips starting to open (hip line starts widening quickly), in milliseconds; negative means the hips went first. Rear view only: side-on hips look narrow from behind and widen clearly as they open.",
-  measure: { kind: "gap", from: "plant", to: "hip-turn-start" },
-  ...ideal("plant-to-hips-fire"),
-  views: ["rear"],
-  cues: {
-    belowMin: ["Hips opened before the plant. Land first.", "Land first, then fire the hips."],
-    aboveMax: ["Plant, then fire the hips. Don't wait.", "Let the hips go right after the plant."],
-    pass: ["Good. Plant, then hips.", "Nice timing."],
-    fixed: "Better timing.",
-    cantSee: "I couldn't time the hips on that one.",
-  },
-  tryDrillId: "fire-hips-pull-through",
-};
-
-/** Plant foot direction in the first 0.1 s after landing, the ideal range (rear view). */
-const PLANT_FOOT_CLOSED_CHECK: LiveCheck = {
-  id: "plant-foot-closed",
-  label: "Plant foot across the line",
-  measures:
-    "Angle between the plant foot (heel to toe) and the target line in the first 0.1 s after landing: 90° is perpendicular, more is closed (toe away from the target). Rear view only: from behind the foot's sideways direction is seen at full size.",
-  measure: { kind: "value", source: "plant-foot-direction", aggregate: "median" },
-  window: { from: "plant", to: "plant", endOffsetMs: 100 },
-  ...ideal("plant-foot-angle"),
-  views: ["rear"],
-  cues: {
-    belowMin: ["Turn the plant toe away from the target.", "Land with the toe across the line."],
-    aboveMax: ["Ease the toe back toward square.", "That's very closed. Square it up a little."],
-    pass: ["Good plant foot.", "Foot across the line, nice."],
-    fixed: "Better, the foot is across the line.",
-    cantSee: "I can't see your plant foot clearly from here.",
-  },
-  tryDrillId: "closed-plant-step-throughs",
-};
-
-/** Hips start before the shoulders at real speed, the full ideal range (rear view). */
-const HIPS_BEFORE_SHOULDERS_CHECK: LiveCheck = {
-  id: "hips-before-shoulders",
-  label: "Hips start before shoulders",
-  measures:
-    "Time from the hips starting to open to the shoulders starting to open, in milliseconds; zero or negative means they turned together or the shoulders went first. Rear view only: from behind, side-on hips and shoulders look narrow and visibly widen as they open.",
-  measure: { kind: "gap", from: "hip-turn-start", to: "shoulder-turn-start" },
-  ...ideal("hips-before-shoulders"),
-  views: ["rear"],
-  cues: {
-    belowMin: ["Hips and shoulders turned together. Hips first.", "Let the hips go first. Shoulders follow.", "The shoulders led. Start with the hips."],
-    aboveMax: ["Let the shoulders follow the hips straight away.", "Hips first, then the shoulders right after."],
-    pass: ["Hips first. Nice.", "Good order: hips, then shoulders."],
-    fixed: "Better, the hips led.",
-    cantSee: "I couldn't time your turn that time.",
   },
   tryDrillId: "hips-lead-rotations",
 };
@@ -463,7 +387,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
       },
     ],
     checks: [
-      HIPS_AFTER_PLANT_CHECK,
+      hipsAfterPlantCheck("full"),
       PLANT_FOOT_CLOSED_CHECK,
       {
         id: "plant-knee-soft",
@@ -561,22 +485,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
           cantSee: "I can't see your plant foot clearly from here.",
         },
       },
-      {
-        id: "hips-after-plant",
-        label: "Hips not before the plant",
-        measures:
-          "Time from the plant (foot stops moving) to the hips starting to open (hip line starts widening quickly), in milliseconds; negative means the hips went first. Rear view only: side-on hips look narrow from behind and widen clearly as they open. Only the lower limit of the ideal range is used, because the coach's pause makes the gap long at slow tempo.",
-        measure: { kind: "gap", from: "plant", to: "hip-turn-start" },
-        ...idealLowerLimit("plant-to-hips-fire"),
-        views: ["rear"],
-        cues: {
-          belowMin: ["Hips opened before the plant. Land first.", "Land first, then fire the hips."],
-          pass: ["Good. Plant, then hips.", "Nice order."],
-          fixed: "Better, plant first.",
-          cantSee: "I couldn't time the hips on that one.",
-        },
-        tryDrillId: "fire-hips-pull-through",
-      },
+      hipsAfterPlantCheck("lower"),
       {
         id: "plant-foot-steady",
         label: "Foot doesn't spin open",
@@ -607,7 +516,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
           cue: "Step in. Land first.",
           reCue: "Plant the foot across the line.",
           // Wide on purpose: the check judges the angle; this only notices that the foot is down across the line.
-          detect: { source: "plant-foot-direction", min: 50, max: 170, hysteresis: 8, holdMs: 250 },
+          detect: PLANT_DOWN_REAR,
           timeoutMs: 5000,
         },
         { id: "hips", cue: "Plant, then fire the hips", reCue: "Turn the hips to the target.", detect: HIPS_OPEN_REAR, timeoutMs: 4000 },
@@ -818,7 +727,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         needsTarget: true,
       },
     ],
-    checks: [HIPS_BEFORE_SHOULDERS_CHECK, ARM_WAITS_FOR_HIPS_CHECK],
+    checks: [hipsBeforeShouldersCheck("full"), ARM_WAITS_FOR_HIPS_CHECK],
     nextDrillId: "fire-hips-pull-through",
   },
 
@@ -842,7 +751,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         needsTarget: false,
       },
     ],
-    checks: [HIPS_AFTER_PLANT_CHECK, PLANT_FOOT_CLOSED_CHECK, HIPS_BEFORE_SHOULDERS_CHECK],
+    checks: [hipsAfterPlantCheck("full"), PLANT_FOOT_CLOSED_CHECK, hipsBeforeShouldersCheck("full")],
     nextDrillId: "approach-speed-ramp",
   },
 };
