@@ -37,6 +37,34 @@ export function sessionSetupText(issue: SetupIssue, facing: Facing): { say: stri
   }
 }
 
+export interface ThrowFeedbackInput {
+  /** 0-based number of the scored throw within its set. */
+  index: number;
+  score: number;
+  /** The throw's top coaching observation title, if any. */
+  note: string | null;
+  /** The previous scored throw's note in this set (to say "again" rather than repeat it). */
+  previousNote: string | null;
+  /** Retest throws: the before-drills session score to compare with. */
+  beforeScore: number | null;
+}
+
+/** What the coach says after a scored throw: the score, a comparison on the retest, and one thing it saw. */
+export function throwFeedback(f: ThrowFeedbackInput): string {
+  let line = `Throw ${throwWord(f.index)}: ${f.score}`;
+  if (f.beforeScore !== null) {
+    const d = f.score - f.beforeScore;
+    line += d === 0 ? `, the same as before` : d > 0 ? `, up from ${f.beforeScore}` : `, down from ${f.beforeScore}`;
+  }
+  line += ".";
+  if (f.note) line += f.note === f.previousNote ? ` Again: ${lowerFirst(f.note)}.` : ` ${f.note}.`;
+  return line;
+}
+
+function lowerFirst(s: string): string {
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}
+
 /** "right-hand backhand". */
 export function playerWords(style: "backhand" | "forehand", handedness: "right" | "left"): string {
   return `${handedness}-hand ${style}`;

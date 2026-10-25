@@ -37,6 +37,7 @@ import type { Handedness, Landmark, ThrowSetup, ThrowStyle } from "../../../core
 import {
   combineFindings,
   combineGuesses,
+  NOT_TECHNIQUE_RULES,
   HandRaiseGesture,
   parseCommand,
   type SessionCommand,
@@ -78,7 +79,7 @@ import { saveSession } from "./persistence";
 import { buildReport, type SessionLogEntry, type SessionLogKind, type SessionReport } from "./report";
 import type { SaveState } from "../../live-coach/lib/persistence";
 import { newId } from "../../../data/backup/backup";
-import { playerWords, SESSION_PLACEMENT, sessionSetupText, throwWord, type SessionView } from "./wording";
+import { playerWords, SESSION_PLACEMENT, sessionSetupText, throwFeedback, throwWord, type SessionView } from "./wording";
 
 export const TEST_THROWS = 3;
 /** Give up on scoring after this many tries per set (unscorable throws don't count toward the 3). */
@@ -191,6 +192,11 @@ function isMobile(): boolean {
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** The one thing worth saying about a throw: its top technique observation, if any. */
+function topNote(t: TestThrow): string | null {
+  return t.measured.coaching?.observations.find((o) => !NOT_TECHNIQUE_RULES.includes(o.ruleId))?.title ?? null;
+}
 
 export class GuidedSessionController {
   private snap: SessionSnapshot;
@@ -834,8 +840,14 @@ export class GuidedSessionController {
       result = this.throwsOf(set).at(-1)!;
       if (announce) lines.push(announce);
     }
-    const scored = this.throwsOf(set).filter((t) => t.measured.score.score !== null).length;
-    if (result?.measured.score.score != null) lines.unshift(`Throw ${throwWord(scored - 1)}: ${result.measured.score.score}.`);
+    const scoredThrows = this.throwsOf(set).filter((t) => t.measured.score.score !== null);
+    const scored = scoredThrows.length;
+    if (result?.measured.score.score != null) {
+      const before = set === "after" ? this.part(this.snap.before).score.score : null;
+      lines.unshift(
+        throwFeedback({ index: scored - 1, score: result.measured.score.score, note: topNote(result), previousNote: scored >= 2 ? topNote(scoredThrows[scored - 2]!) : null, beforeScore: before }),
+      );
+    }
     else lines.unshift("I couldn't see that throw well enough to score it. Keep your whole body in the picture, from the run-up to the follow-through.");
     if (scored >= TEST_THROWS || this.attempts >= MAX_ATTEMPTS) {
       this.set({ stage: "talking" });
