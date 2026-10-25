@@ -49,6 +49,7 @@ import { arcLandmarks, overlayLayout, poseBounds, sameLayout, type OverlayLayout
 import { saveLiveSessionSummary, type SaveState } from "./persistence";
 import { loadPrefs, savePrefs, type LivePrefs, type ModelPref, type OverlayPref } from "./prefs";
 import { Voice, type VoicePrefs } from "./voice";
+import { keepScreenOn } from "../../../platform/native";
 import { formatValue, MOVE_PHONE, setupText, VIEW_LABEL } from "./wording";
 
 export type Stage = "intro" | "starting" | "setup" | "brief" | "reps" | "moving" | "summary" | "error";
@@ -420,8 +421,10 @@ export class LiveSessionController {
 
   private async requestWakeLock(): Promise<void> {
     try {
-      const wl = (navigator as Navigator & { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock;
-      if (wl) this.wakeLock = await wl.request("screen");
+      // Web: Screen Wake Lock; phone app: the keep-awake plugin (see platform/native.ts).
+      const release = await keepScreenOn();
+      void this.wakeLock?.release();
+      this.wakeLock = { release: async () => release() };
     } catch {
       /* not supported or denied: the screen may sleep; the UI suggests keeping it awake */
     }

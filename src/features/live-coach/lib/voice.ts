@@ -1,9 +1,12 @@
 /**
  * Voice output with the browser's built-in speech synthesis (free, on-device on most systems),
- * plus an optional short beep via Web Audio. Everything fails soft: if speech isn't available
- * the caller still shows captions, and onEnd is still called (after an estimated time).
+ * plus an optional short beep via Web Audio. In the phone app the Android WebView has no speech
+ * synthesis, so the phone's own text-to-speech engine is used (Capacitor plugin). Everything fails
+ * soft: if speech isn't available the caller still shows captions, and onEnd is still called
+ * (after an estimated time).
  */
 import { estimateSpeechMs, SpeechLatencyMeter } from "../../../core/live";
+import { isNativeApp } from "../../../platform/native";
 
 export interface VoicePrefs {
   muted: boolean;
@@ -26,9 +29,20 @@ export function speechAvailable(): boolean {
 }
 
 type AudioCtor = typeof AudioContext;
+type NativeTts = typeof import("@capacitor-community/text-to-speech").TextToSpeech;
+
+let nativeTts: Promise<NativeTts | null> | null = null;
+function loadNativeTts(): Promise<NativeTts | null> {
+  nativeTts ??= import("@capacitor-community/text-to-speech").then((m) => m.TextToSpeech).catch(() => null);
+  return nativeTts;
+}
 
 export class Voice {
-  readonly supported = speechAvailable();
+  /** Phone app: the phone's text-to-speech engine instead of the WebView's (missing on Android). */
+  private readonly native = isNativeApp();
+  readonly supported = this.native || speechAvailable();
+  /** Native speech has no "cancel this one" handle: a newer speak() or cancel() bumps this. */
+  private nativeGen = 0;
   private audio: AudioContext | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private current: SpeechSynthesisUtterance | null = null;
@@ -37,7 +51,8 @@ export class Voice {
 
   /** Call from a tap/click: browsers only allow sound after a user gesture. */
   unlock(): void {
-    if (this.supported) {
+    if (this.native) void loadNativeTts();
+    else if (this.supported) {
       try {
         const u = new SpeechSynthesisUtterance(" ");
         u.volume = 0;
@@ -73,6 +88,18 @@ export class Voice {
       this.timer = setTimeout(finish, estimateSpeechMs(text, undefined, prefs.rate));
       return;
     }
+    if (this.native) {
+      const gen = ++this.nativeGen;
+      // No "started speaking" event natively, so the speech delay stays at its default estimate.
+      void loadNativeTts().then((tts) => {
+        if (!tts || gen !== this.nativeGen) return;
+        // The native call resolves when the utterance has been spoken (or was flushed by a newer one).
+        tts
+          .speak({ text, lang: navigator.language || "en-US", rate: Math.min(1.4, Math.max(0.7, prefs.rate)), volume: Math.min(1, Math.max(0, prefs.volume)) })
+          .then(() => gen === this.nativeGen && finish(), () => gen === this.nativeGen && finish());
+      });
+      return;
+    }
     try {
       const u = new SpeechSynthesisUtterance(text);
       u.volume = Math.min(1, Math.max(0, prefs.volume));
@@ -99,7 +126,10 @@ export class Voice {
       this.current.onstart = null;
       this.current = null;
     }
-    if (this.supported) {
+    if (this.native) {
+      this.nativeGen++;
+      void loadNativeTts().then((tts) => tts?.stop().catch(() => undefined));
+    } else if (this.supported) {
       try {
         window.speechSynthesis.cancel();
       } catch {

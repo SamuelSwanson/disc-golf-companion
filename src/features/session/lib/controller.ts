@@ -73,7 +73,8 @@ import { loadPrefs, savePrefs, type LivePrefs, type ModelPref } from "../../live
 import { Voice, type VoicePrefs } from "../../live-coach/lib/voice";
 import { formatValue } from "../../live-coach/lib/wording";
 import { measureThrow, poseThrow, type MeasuredThrow, type PosedThrow } from "./analyseThrow";
-import { CommandListener } from "./listener";
+import { createCommandListener } from "./listener";
+import { isNativeApp, keepScreenOn } from "../../../platform/native";
 import { loadSessionPrefs, saveSessionPrefs, type SessionPrefs } from "./prefs";
 import { saveSession } from "./persistence";
 import { buildReport, type SessionLogEntry, type SessionLogKind, type SessionReport } from "./report";
@@ -232,7 +233,7 @@ export class GuidedSessionController {
   private token = 0;
   /** The spoken step in progress, restarted after a pause (cancelling speech drops its "done"). */
   private chain: { lines: string[]; k: number; then?: () => void } | null = null;
-  private listener = new CommandListener((text) => this.onHeard(text));
+  private listener = createCommandListener((text) => this.onHeard(text), isNativeApp());
   private gesture = new HandRaiseGesture(16 / 9);
   /** Where the gesture is listening; a raise must be held within one stage. */
   private gestureStage: string | null = null;
@@ -718,8 +719,10 @@ export class GuidedSessionController {
 
   private async requestWakeLock(): Promise<void> {
     try {
-      const wl = (navigator as Navigator & { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock;
-      if (wl) this.wakeLock = await wl.request("screen");
+      // Web: Screen Wake Lock; phone app: the keep-awake plugin (see platform/native.ts).
+      const release = await keepScreenOn();
+      void this.wakeLock?.release();
+      this.wakeLock = { release: async () => release() };
     } catch {
       /* not supported or denied: the screen may sleep */
     }

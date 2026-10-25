@@ -10,6 +10,7 @@ import live from "../live-coach/live.module.css";
 import { formatValue, REASON_TEXT, STATUS_WORD, TEMPO_LABEL, VIEW_LABEL } from "../live-coach/lib/wording";
 import { SessionHistory } from "./components/SessionHistory";
 import { downloadReport } from "./lib/report";
+import { isNativeApp } from "../../platform/native";
 import { GuidedSessionController, TEST_THROWS, type SessionSnapshot, type TestThrow } from "./lib/controller";
 import { playerWords, SESSION_PLACEMENT, SESSION_VIEW_LABEL, type SessionView } from "./lib/wording";
 import s from "./session.module.css";
@@ -168,9 +169,10 @@ function HandsFree({ snap, controller }: { snap: SessionSnapshot; controller: Gu
       </label>
       {c.speechSupported ? (
         <p className="muted" style={{ marginBottom: 0 }}>
-          Spoken commands use your browser's speech recognition. In Chrome and Edge, that sends the microphone audio to Google or Microsoft to turn
-          it into text (Safari may send it to Apple). The camera picture never leaves this device. Earbuds work best: the coach's voice from a
-          speaker can be mistaken for you.
+          {isNativeApp()
+            ? "Spoken commands use your phone's speech recognition. Many phones do this on the device; some send the microphone audio to Google to turn it into text. "
+            : "Spoken commands use your browser's speech recognition. In Chrome and Edge, that sends the microphone audio to Google or Microsoft to turn it into text (Safari may send it to Apple). "}
+          The camera picture never leaves this device. Earbuds work best: the coach's voice from a speaker can be mistaken for you.
         </p>
       ) : (
         <p className="muted" style={{ marginBottom: 0 }}>

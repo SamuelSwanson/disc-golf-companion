@@ -37,7 +37,7 @@ export function speechRecognitionAvailable(): boolean {
   return recognitionCtor() !== null;
 }
 
-export class CommandListener {
+export class CommandListener implements CommandListenerLike {
   readonly supported = speechRecognitionAvailable();
   private rec: Recognition | null = null;
   private running = false;
@@ -96,4 +96,71 @@ export class CommandListener {
     }
     this.rec = null;
   }
+}
+
+/** What the session needs from a listener (browser or phone app). */
+export interface CommandListenerLike {
+  readonly supported: boolean;
+  blocked: boolean;
+  start(): void;
+  stop(): void;
+}
+
+type NativeRecognition = typeof import("@capacitor-community/speech-recognition").SpeechRecognition;
+
+/**
+ * Phone app: the Android WebView has no speech recognition, so the phone's own recognizer is used
+ * (Capacitor plugin). It listens for one phrase at a time, so it is started again after each.
+ * Android may play its short "listening" tone each time; on-device recognition depends on the phone.
+ */
+export class NativeCommandListener implements CommandListenerLike {
+  readonly supported = true;
+  blocked = false;
+  private running = false;
+  private plugin: NativeRecognition | null = null;
+
+  constructor(private readonly onHeard: (text: string) => void) {}
+
+  start(): void {
+    if (this.running || this.blocked) return;
+    this.running = true;
+    void this.loop();
+  }
+
+  stop(): void {
+    this.running = false;
+    void this.plugin?.stop().catch(() => undefined);
+  }
+
+  private async loop(): Promise<void> {
+    try {
+      const { SpeechRecognition } = await import("@capacitor-community/speech-recognition");
+      this.plugin = SpeechRecognition;
+      if (!(await SpeechRecognition.available()).available) return this.block();
+      const perm = await SpeechRecognition.requestPermissions();
+      if (perm.speechRecognition !== "granted") return this.block();
+      while (this.running) {
+        try {
+          const r = await SpeechRecognition.start({ language: navigator.language || "en-US", maxResults: 1, partialResults: false, popup: false });
+          const said = r?.matches?.[0];
+          if (said && this.running) this.onHeard(said);
+        } catch {
+          // Nothing heard, or the recognizer was busy: pause briefly before listening again.
+          await new Promise((res) => setTimeout(res, 400));
+        }
+      }
+    } catch {
+      this.block();
+    }
+  }
+
+  private block(): void {
+    this.blocked = true;
+    this.running = false;
+  }
+}
+
+/** The right listener for where the app is running. */
+export function createCommandListener(onHeard: (text: string) => void, native: boolean): CommandListenerLike {
+  return native ? new NativeCommandListener(onHeard) : new CommandListener(onHeard);
 }
