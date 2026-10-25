@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db, SCHEMA_VERSION } from "../db";
 import { saveAnalysis } from "../repositories/analyses";
 import { getSettings, updateSettings } from "../repositories/settings";
-import { makeAnalysis, makeFrames, makeLiveSession, resetDb } from "../testing/fixtures";
+import { makeAnalysis, makeFrames, makeGuidedSession, makeLiveSession, resetDb } from "../testing/fixtures";
 import { DEFAULT_SETTINGS } from "../types";
 import {
   applyImport,
@@ -292,6 +292,42 @@ describe("deepEqual", () => {
     expect(deepEqual({ a: 1 }, { a: 2 })).toBe(false);
     expect(deepEqual([1, 2], [1, 2, 3])).toBe(false);
     expect(deepEqual(null, {})).toBe(false);
+  });
+});
+
+describe("Guided Sessions in backups", () => {
+  it("are exported and re-imported; ones already here are left alone", async () => {
+    const a = makeGuidedSession();
+    const b = makeGuidedSession({ after: null, change: null, items: [] });
+    await db.guidedSessions.bulkPut([a, b]);
+    const backup = parsedOrThrow(await exportText());
+    expect(backup.guidedSessions.map((g) => g.id).sort()).toEqual([a.id, b.id].sort());
+
+    await db.guidedSessions.delete(a.id);
+    const plan = await planImport(backup);
+    expect(plan.newGuidedSessions.map((g) => g.id)).toEqual([a.id]);
+    expect(plan.existingGuidedSessions).toBe(1);
+    const r = await applyImport(plan, { conflict: "skip" });
+    expect(r.guidedSessionsAdded).toBe(1);
+    expect(deepEqual(await db.guidedSessions.get(a.id), a)).toBe(true);
+  });
+
+  it("an older backup without Guided Sessions still imports", async () => {
+    const old = { app: "disc-golf-companion", formatVersion: 1, schemaVersion: 4, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [], settings: null, liveSessions: [] };
+    const parsed = parsedOrThrow(JSON.stringify(old));
+    expect(parsed.guidedSessions).toEqual([]);
+  });
+
+  it("rejects a damaged Guided Session and repeated ids", () => {
+    const env = (guidedSessions: unknown[]) =>
+      JSON.stringify({ app: "disc-golf-companion", formatVersion: 1, schemaVersion: 5, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [], guidedSessions });
+    const bad = parseBackup(env([{ ...makeGuidedSession(), before: { score: 140, throwScores: [], spread: null } }]));
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.details[0]).toMatch(/Guided Session #1/);
+    const g = makeGuidedSession();
+    const dup = parseBackup(env([g, g]));
+    expect(dup.ok).toBe(false);
+    if (!dup.ok) expect(dup.error.code).toBe("duplicate-ids");
   });
 });
 

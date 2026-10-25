@@ -71,6 +71,42 @@ export interface LiveSessionRecord extends LiveSessionSummary {
   tempo: Tempo | null;
 }
 
+/** One set of test throws (before or after the drills) in a saved Guided Session. */
+export interface GuidedThrowSet {
+  /** Median of the scored throws, 0–100; null when none could be scored. */
+  score: number | null;
+  /** Each attempt's score (null = not scored). */
+  throwScores: (number | null)[];
+  spread: number | null;
+}
+
+/**
+ * A finished Guided Session (test throws → drills → retest). Summary only: no video and no pose
+ * frames are ever stored.
+ */
+export interface GuidedSessionRecord {
+  id: string;
+  startedAt: string;
+  endedAt: string;
+  view: "side" | "rear";
+  style: "backhand" | "forehand";
+  handedness: "right" | "left";
+  /** auto: hand and style were worked out from the throws. */
+  playerSource: "auto" | "user";
+  before: GuidedThrowSet;
+  /** Null when the session ended before the retest. */
+  after: GuidedThrowSet | null;
+  /** After − before, and whether it beat the throw-to-throw wobble. */
+  change: { delta: number; clear: boolean } | null;
+  /** What to work on, from the test throws. */
+  focus: { ruleId: string; title: string; seenIn: number; throws: number }[];
+  drills: { id: string; status: "todo" | "now" | "done" | "skipped"; reps: number }[];
+  /** Per target range: mean points (0 off target … 1 on target) before and after. */
+  items: { key: string; label: string; before: number; after: number; delta: number }[];
+  /** Camera frame rate the test throws were measured at (median), if known. */
+  captureFps: number | null;
+}
+
 export interface SettingsRecord {
   id: "settings";
   defaultHandedness: "right" | "left";

@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSyntheticThrow } from "../../../core/events/testing/syntheticThrow";
 import { makePose } from "../../../core/live/testing/synthetic";
 import type { Landmark } from "../../../core/pose/types";
+import { db } from "../../../data/db";
+import { resetDb } from "../../../data/testing/fixtures";
 import { GuidedSessionController, TEST_THROWS, type SessionSnapshot } from "./controller";
 
 const synthetic = makeSyntheticThrow({ fps: 60, style: "backhand", handedness: "right", targetDirection: "image-right" });
@@ -62,7 +64,8 @@ async function throwOnce(c: GuidedSessionController, x: Internals) {
   await stand(c, x, (s) => s.stage !== "analysing", 10000);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await resetDb();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   clock = 1000;
   // One clock for poses, timers and the controller's performance.now().
@@ -134,6 +137,13 @@ describe("GuidedSessionController", () => {
     // Same throw before and after: no change.
     expect(done.results!.change).toEqual({ delta: 0, clear: false });
     expect(done.results!.items.length).toBeGreaterThan(0);
+    // Saved to the history (summary only).
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(c.getSnapshot().saved).toBe("saved"));
+    const saved = await db.guidedSessions.toArray();
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ style: "backhand", handedness: "right", change: { delta: 0, clear: false } });
+    expect(saved[0]!.after!.throwScores).toHaveLength(TEST_THROWS);
     c.dispose();
   }, 60000);
 

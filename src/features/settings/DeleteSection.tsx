@@ -23,7 +23,7 @@ export function DeleteSection({ onDeleted }: { onDeleted: () => void }) {
       const r = await deleteAllData();
       setTyped("");
       setDone(
-        `All data was deleted from this device (${r.analysesDeleted} ${r.analysesDeleted === 1 ? "analysis" : "analyses"}, ${r.liveSessionsDeleted} Live Coach ${r.liveSessionsDeleted === 1 ? "session" : "sessions"}). Settings are back to their defaults.`,
+        `All data was deleted from this device (${r.analysesDeleted} ${r.analysesDeleted === 1 ? "analysis" : "analyses"}, ${r.liveSessionsDeleted} Live Coach ${r.liveSessionsDeleted === 1 ? "session" : "sessions"}, ${r.guidedSessionsDeleted} Guided ${r.guidedSessionsDeleted === 1 ? "Session" : "Sessions"}). Settings are back to their defaults.`,
       );
       onDeleted();
     } catch (e) {

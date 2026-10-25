@@ -1,5 +1,7 @@
 # Next session plan
 
+> **2026-10-24: product pivot.** The hands-free **Guided Session** (test throws → drills → retest, before/after score) is now the main flow. See `docs/GUIDED-SESSION.md` and milestone "0. Guided Session (hands-free)" (#47–#51). It is built on branch `guided-session` but untested on a real camera. Next: owner testing on a laptop, then tune the placeholder numbers listed in that doc.
+
 > **2026-10-15: work is tracked in GitHub Issues now** (40 issues in 5 milestones; `gh issue list`). This file is background. The repo is **private**, so the GitHub Pages site is offline until hosting moves to Cloudflare Pages (issue #20). The owner has a Cloudflare account and plans to get a domain.
 
 Last updated 2026-10-14. Everything is committed and pushed, and the live site is up to date.

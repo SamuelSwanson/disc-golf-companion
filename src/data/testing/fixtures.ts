@@ -1,7 +1,7 @@
 /** Test-only helpers for building realistic records. Not used by the app itself. */
 import type { Landmark, PoseFrame } from "../../core/pose/types";
 import { db } from "../db";
-import type { LiveSessionRecord, VideoAnalysisRecord } from "../types";
+import type { GuidedSessionRecord, LiveSessionRecord, VideoAnalysisRecord } from "../types";
 
 export function makeFrames(count: number, withPersonEvery = 1): PoseFrame[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -90,8 +90,32 @@ export function makeLiveSession(overrides: Partial<LiveSessionRecord> = {}): Liv
   };
 }
 
+let guidedCounter = 0;
+
+export function makeGuidedSession(overrides: Partial<GuidedSessionRecord> = {}): GuidedSessionRecord {
+  guidedCounter++;
+  return {
+    id: `guided-${guidedCounter}`,
+    startedAt: new Date(Date.UTC(2026, 9, guidedCounter, 10)).toISOString(),
+    endedAt: new Date(Date.UTC(2026, 9, guidedCounter, 10, 12)).toISOString(),
+    view: "side",
+    style: "backhand",
+    handedness: "right",
+    playerSource: "auto",
+    before: { score: 58, throwScores: [55, 58, 61], spread: 6 },
+    after: { score: 67, throwScores: [64, 67, null, 70], spread: 6 },
+    change: { delta: 9, clear: true },
+    focus: [{ ruleId: "short-reach-back", title: "Reach-back looked short", seenIn: 2, throws: 3 }],
+    drills: [{ id: "reach-back-line-check", status: "done", reps: 10 }],
+    items: [{ key: "reach-back-distance", label: "Full reach-back distance", before: 0.33, after: 1, delta: 0.67 }],
+    captureFps: 30,
+    ...overrides,
+  };
+}
+
 export async function resetDb(): Promise<void> {
   await db.liveSessions.clear();
+  await db.guidedSessions.clear();
   await db.analyses.clear();
   await db.settings.clear();
   await db.trainingItems.clear();

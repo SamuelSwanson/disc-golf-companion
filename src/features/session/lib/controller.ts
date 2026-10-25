@@ -72,6 +72,9 @@ import { formatValue } from "../../live-coach/lib/wording";
 import { measureThrow, poseThrow, type MeasuredThrow, type PosedThrow } from "./analyseThrow";
 import { CommandListener } from "./listener";
 import { loadSessionPrefs, saveSessionPrefs, type SessionPrefs } from "./prefs";
+import { saveSession } from "./persistence";
+import type { SaveState } from "../../live-coach/lib/persistence";
+import { newId } from "../../../data/backup/backup";
 import { playerWords, SESSION_PLACEMENT, sessionSetupText, throwWord, type SessionView } from "./wording";
 
 export const TEST_THROWS = 3;
@@ -163,6 +166,8 @@ export interface SessionSnapshot {
   speechSupported: boolean;
   cameraCount: number;
   startedAt: string;
+  /** Whether the finished session was saved to the history. */
+  saved: SaveState;
 }
 
 /** What the setup stage is preparing for. */
@@ -214,6 +219,8 @@ export class GuidedSessionController {
   private gesture = new HandRaiseGesture(16 / 9);
   /** What the coach said lately, to ignore its own voice coming back through the microphone. */
   private recentSpeech: string[] = [];
+  /** History id for this session (re-saves overwrite the same entry). */
+  private savedId = newId();
 
   constructor() {
     const prefs = loadPrefs();
@@ -248,6 +255,7 @@ export class GuidedSessionController {
       speechSupported: this.voice.supported,
       cameraCount: 0,
       startedAt: "",
+      saved: "pending",
     };
     this.applyPlayer("backhand", "right");
   }
@@ -755,7 +763,15 @@ export class GuidedSessionController {
       return { ...t, measured: measureThrow(t.posed, setup, this.snap.videoAspect) };
     });
     this.set({ before: redo(this.snap.before), after: redo(this.snap.after) });
-    if (this.snap.results) this.set({ results: this.buildResults() });
+    if (this.snap.results) {
+      this.set({ results: this.buildResults() });
+      this.save();
+    }
+  }
+
+  /** Saves (or re-saves, after a correction on the results screen) the session summary. */
+  private save(): void {
+    void saveSession(this.snap, this.savedId).then((saved) => this.set({ saved }));
   }
 
   // ---------- flow: plan and drills ----------
@@ -877,6 +893,7 @@ export class GuidedSessionController {
     const results = this.buildResults();
     this.set({ stage: "results", results, setup: null, drillHud: null });
     this.releaseDevices();
+    this.save();
     const lines: string[] = [];
     const b = results.before.score.score, a = results.after?.score.score ?? null;
     if (results.after && a !== null && b !== null) {

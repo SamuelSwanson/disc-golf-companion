@@ -8,6 +8,7 @@ import { Button, Card, Notice } from "../../ui/components";
 import { VoiceSettings } from "../live-coach/components/VoiceSettings";
 import live from "../live-coach/live.module.css";
 import { formatValue, REASON_TEXT, STATUS_WORD, TEMPO_LABEL, VIEW_LABEL } from "../live-coach/lib/wording";
+import { SessionHistory } from "./components/SessionHistory";
 import { GuidedSessionController, TEST_THROWS, type SessionSnapshot, type TestThrow } from "./lib/controller";
 import { playerWords, SESSION_PLACEMENT, SESSION_VIEW_LABEL, type SessionView } from "./lib/wording";
 import s from "./session.module.css";
@@ -65,7 +66,7 @@ function Session({ onAgain }: { onAgain: () => void }) {
       </div>
 
       {cameraOn && <Running snap={snap} controller={controller} />}
-      {snap.stage === "results" && snap.results && <Results snap={snap} onAgain={onAgain} />}
+      {snap.stage === "results" && snap.results && <Results snap={snap} controller={controller} onAgain={onAgain} />}
     </div>
   );
 }
@@ -144,6 +145,7 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
           Start
         </Button>
       </div>
+      <SessionHistory />
     </>
   );
 }
@@ -349,7 +351,7 @@ function fmt(v: number, unit: MeasurementUnit): string {
   }
 }
 
-function Results({ snap, onAgain }: { snap: SessionSnapshot; onAgain: () => void }) {
+function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; controller: GuidedSessionController; onAgain: () => void }) {
   const r = snap.results!;
   const b = r.before.score, a = r.after?.score ?? null;
   return (
@@ -452,6 +454,19 @@ function Results({ snap, onAgain }: { snap: SessionSnapshot; onAgain: () => void
             </ul>
           </>
         )}
+      </Card>
+
+      <Card>
+        <details>
+          <summary>
+            Scored as a <strong>{playerWords(snap.style, snap.handedness)}</strong>
+            {snap.playerSource === "auto" ? " (worked out from your throws)" : ""}. Wrong? Fix it and every throw is re-scored.
+          </summary>
+          <PlayerPicker snap={snap} onPick={(st, h) => controller.setPlayer(st, h)} />
+        </details>
+        <p className="muted" style={{ marginBottom: 0 }}>
+          {snap.saved === "saved" ? "Saved to your history on this device." : snap.saved === "failed" ? "Couldn’t save this session to your history." : ""}
+        </p>
       </Card>
 
       <ThrowTable title="Test throws, one by one" throws={snap.before} />

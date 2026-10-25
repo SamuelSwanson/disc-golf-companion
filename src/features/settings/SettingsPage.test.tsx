@@ -68,7 +68,7 @@ describe("SettingsPage", () => {
     fireEvent.change(input, { target: { value: "DELETE" } });
     expect(button).toBeEnabled();
     fireEvent.click(button);
-    expect(await screen.findByText(/All data was deleted from this device \(2 analyses, 0 Live Coach sessions\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/All data was deleted from this device \(2 analyses, 0 Live Coach sessions, 0 Guided Sessions\)/)).toBeInTheDocument();
     expect(await db.analyses.count()).toBe(0);
     expect((await getSettings()).units).toBe("mph");
   });

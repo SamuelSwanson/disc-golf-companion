@@ -11,10 +11,11 @@
  *   "analyses": [ VideoAnalysisRecord, ... ],
  *   "settings": SettingsRecord | null,
  *   "liveSessions": [ LiveSessionRecord, ... ]   // since schemaVersion 4; optional
+ *   "guidedSessions": [ GuidedSessionRecord, ... ]   // since schemaVersion 5; optional
  * }
  *
- * Compatibility: `liveSessions` was added without changing the envelope (formatVersion stays 1).
- * Older backups simply have no live sessions; older app versions ignore the extra key.
+ * Compatibility: `liveSessions` and `guidedSessions` were added without changing the envelope
+ * (formatVersion stays 1). Older backups simply have none; older app versions ignore the extra keys.
  *
  * Design notes:
  * - Records use `z.looseObject`, so fields added by a newer version of the app are KEPT
@@ -28,7 +29,7 @@ import { KEY_LABEL_EVENTS, THROW_EVENT_TYPES } from "../../core/events/types";
 import type { MeasurementUnit } from "../../core/measurements/types";
 import type { PoseFrame } from "../../core/pose/types";
 import { LIVE_VIEWS, TEMPOS } from "../../core/live/types";
-import type { LiveSessionRecord, SettingsRecord, VideoAnalysisRecord } from "../types";
+import type { GuidedSessionRecord, LiveSessionRecord, SettingsRecord, VideoAnalysisRecord } from "../types";
 
 export const BACKUP_APP_ID = "disc-golf-companion";
 export const BACKUP_FORMAT_VERSION = 1;
@@ -199,6 +200,28 @@ export const liveSessionRecordSchema = z.looseObject({
   tempo: z.enum(TEMPOS).nullable(),
 });
 
+// ---------- Guided Sessions ----------
+
+const score100 = finite.refine((n) => n >= 0 && n <= 100, { message: "score must be between 0 and 100" });
+const throwSet = z.looseObject({ score: score100.nullable(), throwScores: z.array(score100.nullable()), spread: finite.nullable() });
+
+export const guidedSessionRecordSchema = z.looseObject({
+  id: z.string().min(1).max(200),
+  startedAt: isoDate,
+  endedAt: isoDate,
+  view: z.enum(["side", "rear"]),
+  style: z.enum(["backhand", "forehand"]),
+  handedness: z.enum(["right", "left"]),
+  playerSource: z.enum(["auto", "user"]),
+  before: throwSet,
+  after: throwSet.nullable(),
+  change: z.looseObject({ delta: finite, clear: z.boolean() }).nullable(),
+  focus: z.array(z.looseObject({ ruleId: z.string(), title: z.string(), seenIn: count, throws: count })),
+  drills: z.array(z.looseObject({ id: z.string(), status: z.enum(["todo", "now", "done", "skipped"]), reps: count })),
+  items: z.array(z.looseObject({ key: z.string(), label: z.string(), before: finite, after: finite, delta: finite })),
+  captureFps: finite.nullable(),
+});
+
 // ---------- Envelope ----------
 
 /** First pass: checks the outer shape only. Records are validated one by one afterwards so
@@ -212,6 +235,8 @@ export const envelopeSchema = z.object({
   settings: z.unknown().optional(),
   /** Added with database schema 4. Absent in older backups. */
   liveSessions: z.array(z.unknown()).optional(),
+  /** Added with database schema 5. Absent in older backups. */
+  guidedSessions: z.array(z.unknown()).optional(),
 });
 
 export interface Backup {
@@ -223,6 +248,8 @@ export interface Backup {
   settings: SettingsRecord | null;
   /** Saved Live Coach sessions (empty for backups made before schema 4). */
   liveSessions: LiveSessionRecord[];
+  /** Saved Guided Sessions (empty for backups made before schema 5). */
+  guidedSessions: GuidedSessionRecord[];
 }
 
 // Compile-time check that the schema output still fits the stored record types.
@@ -234,3 +261,5 @@ void _analysisFits;
 void _settingsFits;
 const _liveFits: SchemaFits<z.infer<typeof liveSessionRecordSchema>, LiveSessionRecord> = true;
 void _liveFits;
+const _guidedFits: SchemaFits<z.infer<typeof guidedSessionRecordSchema>, GuidedSessionRecord> = true;
+void _guidedFits;

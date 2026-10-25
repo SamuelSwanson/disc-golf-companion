@@ -11,7 +11,7 @@ import {
   markBackupDone,
   requestPersistentStorage,
 } from "./storage";
-import { makeAnalysis, makeLiveSession, resetDb } from "./testing/fixtures";
+import { makeAnalysis, makeGuidedSession, makeLiveSession, resetDb } from "./testing/fixtures";
 
 beforeEach(resetDb);
 
@@ -57,10 +57,13 @@ describe("deleteAllData", () => {
   it("removes all analyses and Live Coach sessions, and resets settings", async () => {
     await db.analyses.bulkPut([makeAnalysis(), makeAnalysis()]);
     await db.liveSessions.bulkPut([makeLiveSession(), makeLiveSession(), makeLiveSession()]);
+    await db.guidedSessions.bulkPut([makeGuidedSession()]);
     await updateSettings({ units: "kmh", lastBackupAt: "2026-10-01T00:00:00.000Z" });
     const r = await deleteAllData();
     expect(r.analysesDeleted).toBe(2);
     expect(r.liveSessionsDeleted).toBe(3);
+    expect(r.guidedSessionsDeleted).toBe(1);
+    expect(await db.guidedSessions.count()).toBe(0);
     expect(await db.analyses.count()).toBe(0);
     expect(await db.liveSessions.count()).toBe(0);
     const s = await getSettings();

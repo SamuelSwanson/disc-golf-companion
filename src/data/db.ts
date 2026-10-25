@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
-import type { LiveSessionRecord, SettingsRecord, VideoAnalysisRecord } from "./types";
+import type { GuidedSessionRecord, LiveSessionRecord, SettingsRecord, VideoAnalysisRecord } from "./types";
 import type { AppStateRecord, TrainingItemRecord } from "./training/types";
 
 /**
@@ -17,6 +17,8 @@ export class AppDatabase extends Dexie {
   appState!: EntityTable<AppStateRecord, "id">;
   /** Finished Live Coach sessions (summary only: no video, no pose frames). */
   liveSessions!: EntityTable<LiveSessionRecord, "id">;
+  /** Finished Guided Sessions (summary only: no video, no pose frames). */
+  guidedSessions!: EntityTable<GuidedSessionRecord, "id">;
 
   constructor(name = "disc-golf-companion") {
     super(name);
@@ -44,9 +46,12 @@ export class AppDatabase extends Dexie {
     // Version 4: Live Coach session history. One NEW table; existing tables are unchanged, so no
     // upgrade function is needed. Indexed by end time (recent sessions) and drill (per-drill trend).
     this.version(4).stores({ liveSessions: "id, endedAt, drillId" });
+    // Version 5: Guided Session history. One NEW table; existing tables are unchanged, so no
+    // upgrade function is needed. Indexed by end time (recent sessions).
+    this.version(5).stores({ guidedSessions: "id, endedAt" });
   }
 }
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const db = new AppDatabase();
