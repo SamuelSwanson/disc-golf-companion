@@ -21,6 +21,7 @@ interface Internals {
   ring: unknown;
   beginThrowSetup(): void;
   onPose(l: Landmark[] | null, t: number): void;
+  onHeard(text: string): void;
 }
 
 let clock = 0;
@@ -97,15 +98,24 @@ describe("GuidedSessionController", () => {
     expect(planned.drills.length).toBeGreaterThan(0);
     expect(planned.drills[0]!.status).toBe("now");
 
-    // "Next drill" through every drill.
+    // Move through every drill: the raise-hand gesture for the first, the spoken "next" or the
+    // button for the rest.
     for (let i = 0; i < planned.drills.length; i++) {
       await stand(c, x, (s) => s.drillIndex === i && s.plan!.drills[i]!.status === "now", 30000);
       if (i === 0) {
         // Set up, briefed, and coaching reps.
         await stand(c, x, (s) => s.stage === "drill" && s.drillHud !== null, 60000);
         expect(c.getSnapshot().drillHud).toMatchObject({ count: 0, target: planned.drills[0]!.repTarget });
+        for (let ms = 0; ms < 1500 && c.getSnapshot().plan!.drills[0]!.status === "now"; ms += FRAME) {
+          x.onPose(makePose({ rightWrist: { x: 0.45, y: 0.05 } }), (clock += FRAME));
+          await vi.advanceTimersByTimeAsync(FRAME);
+        }
+      } else if (i === 1) {
+        c.setControl({ voiceCommands: true });
+        x.onHeard("next drill please");
+      } else {
+        c.nextDrill();
       }
-      c.nextDrill();
       expect(c.getSnapshot().plan!.drills[i]!.status).toBe("skipped");
     }
 
@@ -139,6 +149,34 @@ describe("GuidedSessionController", () => {
     expect(again.measured.setup.style).toBe("forehand");
     expect(again.posed).toBe(first.posed);
     expect(c.getSnapshot().playerSource).toBe("user");
+    c.dispose();
+  }, 30000);
+
+  it("pauses and carries on by voice, and ignores its own voice", async () => {
+    const { c, x } = setupController();
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    x.onHeard("stop");
+    expect(c.getSnapshot().paused).toBe("user");
+    // The coach's own "Paused. Say carry on…" heard back through the speaker must not resume it.
+    x.onHeard("say carry on or tap resume");
+    expect(c.getSnapshot().paused).toBe("user");
+    x.onHeard("okay carry on");
+    expect(c.getSnapshot().paused).toBeNull();
+    expect(c.getSnapshot().control.heard).toBe("okay carry on");
+    c.dispose();
+  }, 30000);
+
+  it("takes a spoken hand / style correction", async () => {
+    const { c, x } = setupController();
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    await throwOnce(c, x);
+    x.onHeard("no I'm left handed");
+    const s = c.getSnapshot();
+    expect(s.handedness).toBe("left");
+    expect(s.playerSource).toBe("user");
+    expect(s.before[0]!.measured.setup.handedness).toBe("left");
     c.dispose();
   }, 30000);
 

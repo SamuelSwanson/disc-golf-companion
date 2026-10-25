@@ -36,6 +36,9 @@ import type { Handedness, Landmark, ThrowSetup, ThrowStyle } from "../../../core
 import {
   combineFindings,
   combineGuesses,
+  HandRaiseGesture,
+  parseCommand,
+  type SessionCommand,
   compareItems,
   compareScores,
   guessThrower,
@@ -67,6 +70,8 @@ import { loadPrefs, savePrefs, type LivePrefs, type ModelPref } from "../../live
 import { Voice, type VoicePrefs } from "../../live-coach/lib/voice";
 import { formatValue } from "../../live-coach/lib/wording";
 import { measureThrow, poseThrow, type MeasuredThrow, type PosedThrow } from "./analyseThrow";
+import { CommandListener } from "./listener";
+import { loadSessionPrefs, saveSessionPrefs, type SessionPrefs } from "./prefs";
 import { playerWords, SESSION_PLACEMENT, sessionSetupText, throwWord, type SessionView } from "./wording";
 
 export const TEST_THROWS = 3;
@@ -126,7 +131,10 @@ export interface SessionSnapshot {
   /** Which throws the test-throw stages are collecting. */
   set: ThrowSet;
   error: { code: CameraErrorCode | "model"; message: string } | null;
-  paused: boolean;
+  /** hidden: the tab is in the background; user: "pause" was asked for. */
+  paused: "hidden" | "user" | null;
+  /** Hands-free control settings, and what the command listener last heard. */
+  control: SessionPrefs & { speechSupported: boolean; micBlocked: boolean; heard: string | null };
   view: SessionView;
   /** Which way the person is standing relative to the phone right now. */
   orientation: LiveView;
@@ -202,6 +210,10 @@ export class GuidedSessionController {
   private token = 0;
   /** The spoken step in progress, restarted after a pause (cancelling speech drops its "done"). */
   private chain: { lines: string[]; k: number; then?: () => void } | null = null;
+  private listener = new CommandListener((text) => this.onHeard(text));
+  private gesture = new HandRaiseGesture(16 / 9);
+  /** What the coach said lately, to ignore its own voice coming back through the microphone. */
+  private recentSpeech: string[] = [];
 
   constructor() {
     const prefs = loadPrefs();
@@ -209,7 +221,8 @@ export class GuidedSessionController {
       stage: "intro",
       set: "before",
       error: null,
-      paused: false,
+      paused: null,
+      control: { ...loadSessionPrefs(), speechSupported: this.listener.supported, micBlocked: false, heard: null },
       view: "side",
       orientation: "side",
       style: "backhand",
@@ -310,6 +323,20 @@ export class GuidedSessionController {
     this.set({ prefs, mirrored: facing === "user" });
   }
 
+  /** Hands-free settings. Spoken commands start or stop listening straight away during a session. */
+  setControl(p: Partial<SessionPrefs>): void {
+    const c = { ...this.snap.control, ...p };
+    saveSessionPrefs({ voiceCommands: c.voiceCommands, gesture: c.gesture });
+    this.set({ control: c });
+    if (p.voiceCommands !== undefined) this.syncListener();
+  }
+
+  private syncListener(): void {
+    const on = this.snap.control.voiceCommands && this.stream !== null && this.snap.paused !== "hidden";
+    if (on) this.listener.start();
+    else this.listener.stop();
+  }
+
   attach(video: HTMLVideoElement | null, canvas: HTMLCanvasElement | null): void {
     this.video = video;
     this.canvas = canvas;
@@ -366,6 +393,8 @@ export class GuidedSessionController {
     if (this.disposed) return this.releaseDevices();
     void this.requestWakeLock();
     this.set({ cameraCount: await countCameras() });
+    this.gesture.setAspect(this.snap.videoAspect);
+    this.syncListener();
     this.beginThrowSetup();
     this.loop();
   }
@@ -426,6 +455,7 @@ export class GuidedSessionController {
   }
 
   private releaseDevices(): void {
+    this.listener.stop();
     this.ring.dispose();
     this.live?.close();
     this.live = null;
@@ -439,19 +469,100 @@ export class GuidedSessionController {
 
   private onVisibility = (): void => {
     if (document.hidden) {
-      if (this.snap.paused) return;
-      this.set({ paused: true });
-      this.voice.cancel();
-      this.throttler.clearQueue();
-      this.engine?.throttler.clearQueue();
-      this.trigger?.reset();
-    } else if (this.snap.paused) {
-      this.set({ paused: false });
+      if (this.snap.paused === "hidden") return;
+      this.hold("hidden");
+      this.syncListener();
+    } else if (this.snap.paused === "hidden") {
       void this.requestWakeLock();
-      const c = this.chain;
-      if (c) this.sayAll(c.lines.slice(c.k), c.then);
+      this.carryOn("Welcome back.");
+      this.syncListener();
     }
   };
+
+  /** "Pause": everything waits, the camera stays on. */
+  pause(): void {
+    if (this.snap.paused || !this.isRunning()) return;
+    this.hold("user");
+    this.say("Paused. Say carry on, or tap Resume, when you're ready.");
+  }
+
+  resume(): void {
+    if (this.snap.paused === "user") this.carryOn("Okay, carry on.");
+  }
+
+  private isRunning(): boolean {
+    return ["setup", "throwing", "analysing", "talking", "drill"].includes(this.snap.stage);
+  }
+
+  private hold(reason: "hidden" | "user"): void {
+    this.set({ paused: reason });
+    this.voice.cancel();
+    this.throttler.clearQueue();
+    this.engine?.throttler.clearQueue();
+    this.trigger?.reset();
+  }
+
+  /** Leave a pause: restart the interrupted spoken step, or just say `line`. */
+  private carryOn(line: string): void {
+    this.set({ paused: null });
+    this.trigger?.reset();
+    const c = this.chain;
+    if (c) this.sayAll(c.lines.slice(c.k), c.then);
+    else this.say(line);
+  }
+
+  // ---------- hands-free commands ----------
+  private onHeard(text: string): void {
+    const norm = (x: string) => x.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
+    const heard = norm(text);
+    if (!heard) return;
+    // Our own voice coming back through the microphone (no earbuds): ignore it.
+    if (this.recentSpeech.some((said) => norm(said).includes(heard))) return;
+    const cmd = parseCommand(text);
+    this.set({ control: { ...this.snap.control, heard: text } });
+    if (cmd) this.command(cmd);
+  }
+
+  /** Runs one hands-free command (spoken, or the raise-hand gesture = "next"). */
+  command(cmd: SessionCommand): void {
+    if (!this.isRunning() && cmd.kind !== "player") return;
+    if (this.snap.paused && cmd.kind !== "resume" && cmd.kind !== "finish") return;
+    switch (cmd.kind) {
+      case "next": {
+        if (this.snap.plan?.drills[this.snap.drillIndex]?.status === "now") return this.nextDrill();
+        // Skip the rest of what the coach is saying.
+        const c = this.chain;
+        if (c && this.snap.stage === "talking") {
+          this.chain = null;
+          this.token++;
+          this.voice.cancel();
+          c.then?.();
+        }
+        return;
+      }
+      case "repeat": {
+        const c = this.chain;
+        if (c) return this.sayAll(c.lines.slice(c.k), c.then);
+        if (this.snap.caption) this.say(this.snap.caption);
+        return;
+      }
+      case "pause":
+        return this.pause();
+      case "resume":
+        return this.resume();
+      case "finish":
+        this.set({ paused: null });
+        return this.finishNow();
+      case "missed":
+        return this.scoreLastSeconds();
+      case "player": {
+        const style = cmd.style ?? this.snap.style, hand = cmd.handedness ?? this.snap.handedness;
+        this.setPlayer(style, hand);
+        if (this.isRunning() && this.snap.stage !== "analysing") this.say(`Got it: ${playerWords(style, hand)}.`);
+        return;
+      }
+    }
+  }
 
   private async requestWakeLock(): Promise<void> {
     try {
@@ -464,8 +575,14 @@ export class GuidedSessionController {
 
   // ---------- speech ----------
   private say(text: string, then?: () => void): void {
+    this.remember(text);
     this.set({ caption: text });
     this.voice.speak(text, this.snap.prefs.voice, then);
+  }
+
+  private remember(text: string): void {
+    this.recentSpeech.push(text);
+    if (this.recentSpeech.length > 4) this.recentSpeech.shift();
   }
 
   /** Says lines in order, then runs `then`. A newer flow step (token) or a pause stops it; resume restarts it. */
@@ -488,6 +605,7 @@ export class GuidedSessionController {
   }
 
   private sayCue(cue: CueRequest, throttler: CueThrottler): void {
+    this.remember(cue.text);
     this.set({ caption: cue.text });
     this.voice.speak(cue.text, this.snap.prefs.voice, () => throttler.done(performance.now()));
   }
@@ -624,7 +742,8 @@ export class GuidedSessionController {
     const key = `${guess.handedness}-${guess.style}`;
     if (key === this.announced) return null;
     this.announced = key;
-    return `Looks like a ${playerWords(guess.style, guess.handedness)}. If that's not right, change it on the screen.`;
+    const fix = this.snap.control.voiceCommands ? "just say forehand or backhand, or left hand or right hand" : "change it on the screen";
+    return `Looks like a ${playerWords(guess.style, guess.handedness)}. If that's not right, ${fix}.`;
   }
 
   /** Re-measure every test throw with the current hand, style and target side (cheap: pose is kept). */
@@ -662,6 +781,8 @@ export class GuidedSessionController {
     else lines.push(`Your score is ${before.score.score} out of 100.`);
     if (before.focus[0]) lines.push(`The main thing to work on: ${before.focus[0].title}.`);
     lines.push(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS} more throws to see what changed.`);
+    const ways = [this.snap.control.gesture && "raise a hand above your head and hold it", this.snap.control.voiceCommands && "say next"].filter(Boolean);
+    if (ways.length) lines.push(`To move on early, ${ways.join(", or ")}.`);
     this.sayAll(lines, () => this.beginDrill(0));
   }
 
@@ -798,6 +919,14 @@ export class GuidedSessionController {
     let edge: CheckStatus = "unknown";
     let arrow: 1 | -1 | null = null;
     let arc: Parameters<typeof drawOverlay>[2]["arc"] = null;
+
+    if (this.listener.blocked !== this.snap.control.micBlocked) this.set({ control: { ...this.snap.control, micBlocked: this.listener.blocked } });
+    // Raise-a-hand "next": only around drills and spoken plans, never during test throws.
+    const inDrill = this.snap.plan?.drills[this.snap.drillIndex]?.status === "now";
+    if (this.snap.control.gesture && (inDrill || stage === "talking") && this.gesture.step(l, t)) {
+      this.command({ kind: "next" });
+      return;
+    }
 
     if ((stage === "setup" || stage === "throwing") && this.setupTracker) {
       const st = this.setupTracker.step(l, t);

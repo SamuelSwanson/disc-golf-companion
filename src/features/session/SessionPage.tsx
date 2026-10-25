@@ -60,7 +60,7 @@ function Session({ onAgain }: { onAgain: () => void }) {
           <canvas ref={canvasRef} className={live.canvas} aria-hidden />
           <div className={`${live.edge} ${live[`edge_${snap.edge}`] ?? ""}`} aria-hidden />
           {snap.stage === "drill" && snap.drillHud && !snap.drillHud.personVisible && <div className={live.lostTag}>Step back into the picture</div>}
-          {snap.paused && <div className={live.pausedLayer}>Paused (app in background)</div>}
+          {snap.paused && <div className={live.pausedLayer}>{snap.paused === "hidden" ? "Paused (app in background)" : "Paused"}</div>}
         </div>
       </div>
 
@@ -138,12 +138,42 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
         />
         {!snap.speechSupported && <Notice tone="warning">This browser can't speak, so you'll need to read the screen.</Notice>}
       </Card>
+      <HandsFree snap={snap} controller={controller} />
       <div>
         <Button variant="primary" className={live.bigButton} onClick={() => void controller.start()}>
           Start
         </Button>
       </div>
     </>
+  );
+}
+
+/** Hands-free control: the raise-hand gesture and (opt-in) spoken commands. */
+function HandsFree({ snap, controller }: { snap: SessionSnapshot; controller: GuidedSessionController }) {
+  const c = snap.control;
+  return (
+    <Card>
+      <h2>Hands-free control</h2>
+      <label className={live.check}>
+        <input type="checkbox" checked={c.gesture} onChange={(e) => controller.setControl({ gesture: e.target.checked })} />
+        Raise a hand above your head and hold it to move on (next drill, or skip what the coach is saying)
+      </label>
+      <label className={live.check}>
+        <input type="checkbox" checked={c.voiceCommands} disabled={!c.speechSupported} onChange={(e) => controller.setControl({ voiceCommands: e.target.checked })} />
+        Spoken commands: “next”, “repeat”, “pause”, “carry on”, “finish”, “you missed it”, and “forehand” / “left hand” to correct the coach
+      </label>
+      {c.speechSupported ? (
+        <p className="muted" style={{ marginBottom: 0 }}>
+          Spoken commands use your browser's speech recognition. In Chrome and Edge, that sends the microphone audio to Google or Microsoft to turn
+          it into text (Safari may send it to Apple). The camera picture never leaves this device. Earbuds work best: the coach's voice from a
+          speaker can be mistaken for you.
+        </p>
+      ) : (
+        <p className="muted" style={{ marginBottom: 0 }}>
+          This browser has no speech recognition, so spoken commands aren't available. The raise-hand signal works everywhere.
+        </p>
+      )}
+    </Card>
   );
 }
 
@@ -243,7 +273,21 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
         </Card>
       )}
       {snap.caption && snap.stage !== "talking" && <p className="muted">“{snap.caption}”</p>}
+      {snap.control.voiceCommands && (
+        <p className="muted" aria-live="polite">
+          {snap.control.micBlocked
+            ? "Spoken commands are off: the microphone is blocked for this site."
+            : `Listening for commands${snap.control.heard ? ` · heard: “${snap.control.heard}”` : ""}`}
+        </p>
+      )}
       <div className={live.controls}>
+        {snap.paused === "user" ? (
+          <Button variant="primary" onClick={() => controller.resume()}>
+            Resume
+          </Button>
+        ) : (
+          <Button onClick={() => controller.pause()}>Pause</Button>
+        )}
         {snap.stage === "throwing" && <Button onClick={() => controller.scoreLastSeconds()}>It missed my throw: score the last 3 seconds</Button>}
         {inDrill && (snap.stage === "drill" || snap.stage === "setup" || snap.stage === "talking") && <Button onClick={() => controller.nextDrill()}>Next drill</Button>}
         {snap.set === "before" && snap.plan && <Button onClick={() => controller.finishNow()}>Skip to the retest</Button>}

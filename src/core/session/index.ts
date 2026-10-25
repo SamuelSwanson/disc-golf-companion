@@ -7,3 +7,4 @@ export * from "./score";
 export * from "./findings";
 export * from "./throwerGuess";
 export * from "./plan";
+export * from "./commands";
