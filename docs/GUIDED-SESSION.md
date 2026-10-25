@@ -30,7 +30,7 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 
 ## Placeholder numbers to tune with real throws
 - Throw trigger: peak wrist speed ≥ 3 body-heights/s, cooldown 2.5 s. **If it misses throws**, the "score the last 3 seconds" button (or saying "you missed it") is the fallback.
-- Clip: 2.0 s before the fastest wrist moment, 0.7 s after.
+- Clip: 2.0 s before the fastest wrist moment, 0.7 s after. The buffer keeps 4.5 s of 480-px-wide frames, only while test throws are collected (≈ 140 MB at 60 fps).
 - Score: target = 1 point, watch = ½, outside = 0. Weighted by how well the view shows each range (best 1, usable ¾, rough ½); low-quality values count half. At least 4 ranges are needed.
 - Before/after is called clear when the change is ≥ 8 points **and** at least half the larger throw-to-throw spread.
 - Hand/style: the faster wrist must be 1.3× the other; the lead foot must be ≥ 0.08 body heights ahead at release (side view). The style cue assumes the app's plant-foot table (backhand plants the throwing-side foot). Check this against real forehands.
@@ -40,3 +40,4 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 - Laptop webcams are usually 30 fps, so timing ranges get "low" quality and count for less.
 - From behind (rear view), the hand/style guess is never confident; the coach keeps your settings.
 - The front view (facing the phone) is only used for drills where the disc isn't released.
+- **Before mobile:** check that `createImageBitmap` resizing works on iOS Safari. If it ignores the size, the buffer holds full-size frames (several times the memory). Drawing to a small canvas instead would avoid that.
