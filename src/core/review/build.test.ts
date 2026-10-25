@@ -434,7 +434,7 @@ describe("power pocket: upper-arm angles", () => {
     expect(m.flag).toBe("nothing-flagged");
     expect(m.details).toContain("Upper arm vs chest line: about 96° (as seen by the camera). App target 90° or more — within the app's target range. Medium confidence.");
     expect(m.details).toContain(
-      "Upper arm vs torso: about 92° — a bigger angle means the elbow is further up and away from the body (as seen by the camera). App target 80° or more — within the app's target range. Medium confidence.",
+      "Upper arm vs torso: about 92° — a bigger angle means the elbow is further up and away from the body (as seen by the camera). App target 80° to 115° — within the app's target range. Medium confidence.",
     );
     expect(m.narration).toMatch(/Upper arm vs chest line: about 96 degrees\. App target 90 degrees or more, within the app's target range/);
     expect(m.narration).not.toMatch(/[~°]/);
@@ -532,7 +532,7 @@ describe("hips fire moment", () => {
     const m = hips(hipsInput(at("pelvis-rotation-start", 252)));
     expect(m.measurementIds).toEqual(expect.arrayContaining(["interval-plant-to-pelvis-start", "interval-reach-back-to-pelvis-start", "interval-pelvis-start-to-power-pocket"]));
     expect(m.details).toContain(
-      "Hips fired about 50 ms after your plant foot landed (± 3 ms). App target: hips fire from 20 ms before to 60 ms after plant — this throw is within the app's target range.",
+      "Hips fired about 50 ms after your plant foot landed (± 3 ms). App target: hips fire from 40 ms before to 40 ms after plant — this throw is just outside the target range (worth a look).",
     );
     expect(m.details).toContain(
       "Hips fired about 25 ms after full reach-back (± 3 ms). App target: hips fire from 50 ms before to 30 ms after full reach-back — this throw is within the app's target range.",
@@ -543,7 +543,7 @@ describe("hips fire moment", () => {
     // The card lists the hip-timing bands straight from the ideal-positions table.
     expect(m.details).toEqual(expect.arrayContaining(hipTimingBandLines()));
     expect(hipTimingBandLines()[0]).toBe(
-      "App hip timing — Plant → hips fire: target -20 ms to 60 ms; watch -40 ms to 100 ms; outside that = fault (watch / outside edges provisional).",
+      "App hip timing — Plant → hips fire: target -40 ms to 40 ms; watch -80 ms to 80 ms; outside that = fault (watch / outside edges provisional).",
     );
     expect(hipTimingBandLines()).toHaveLength(4);
     expect(m.narration).toMatch(/50 milliseconds/);
@@ -564,7 +564,7 @@ describe("hips fire moment", () => {
     expect(m.flag).toBe("worth-a-look");
     expect(m.annotations).toContainEqual({ kind: "marker", landmark: LM.rightHip, text: "Hips early", tone: "worth-a-look" });
     expect(m.details).toContain(
-      "Hips fired about 100 ms before your plant foot landed (± 3 ms). App target: hips fire from 20 ms before to 60 ms after plant — this throw is outside the app's watch range.",
+      "Hips fired about 100 ms before your plant foot landed (± 3 ms). App target: hips fire from 40 ms before to 40 ms after plant — this throw is outside the app's watch range.",
     );
     expect(byPhase(ms, "reach-back").observationIds).not.toContain("hips-fire-early");
   });

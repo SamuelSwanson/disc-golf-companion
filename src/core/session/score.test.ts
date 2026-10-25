@@ -29,8 +29,8 @@ describe("scoreThrow", () => {
   });
 
   it("gives half points in the watch band and none outside it", () => {
-    // Knee 135° is in watch (130–180) but not target (145–175); torso lean +40° is a fault.
-    const s = scoreThrow([m("stride-length", 0.5), m("plant-knee-angle-at-plant", 135), m("torso-lean-at-plant", 40), m("reach-back-wrist-distance", 0.3)], SIDE);
+    // Knee 125° is in watch (120–180) but not target (130–175); torso lean +40° is a fault.
+    const s = scoreThrow([m("stride-length", 0.5), m("plant-knee-angle-at-plant", 125), m("torso-lean-at-plant", 40), m("reach-back-wrist-distance", 0.3)], SIDE);
     expect(s.items.find((i) => i.key === "plant-knee-at-plant")!.verdict).toBe("watch");
     expect(s.items.find((i) => i.key === "torso-lean-at-plant")!.verdict).toBe("fault");
     expect(s.score).toBe(Math.round((100 * (1 + 0.5 + 0 + 1)) / 4));

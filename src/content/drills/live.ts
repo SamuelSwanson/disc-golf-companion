@@ -479,10 +479,10 @@ export const LIVE_DRILLS: Drill[] = [
           id: "hips-not-before-plant",
           label: "Plant, then hips",
           measures:
-            "Time from the plant (foot stops moving) to the hips starting to open, in milliseconds; negative means the hips went first (spinning out). The lower limit is the ideal range's (−20 ms). From the side the hip start is rough (best from behind), so the amber band is wider. The upper limit isn't used: at slow tempo the coach's pause makes the gap long.",
+            "Time from the plant (foot stops moving) to the hips starting to open, in milliseconds; negative means the hips went first (spinning out). The lower limit is the ideal range's (−40 ms). From the side the hip start is rough (best from behind), so the amber band is wider. The upper limit isn't used: at slow tempo the coach's pause makes the gap long.",
           measure: { kind: "gap", from: "plant", to: "hip-turn-start" },
-          // Lower limit from IDEAL "plant-to-hips-fire" (target min −20 ms); amber widened to 60 ms for the rough side view.
-          pass: { min: -20 },
+          // Lower limit from IDEAL "plant-to-hips-fire" (target min −40 ms); amber widened to 60 ms for the rough side view.
+          pass: { min: -40 },
           warnMargin: 60,
           views: ["side"],
           cues: {
@@ -538,12 +538,13 @@ export const LIVE_DRILLS: Drill[] = [
             "Angle at the throwing shoulder between the torso (shoulder to hip) and the upper arm, in the pocket; about 90° means up and away, much less means hugging. Side view, read only while your chest faces the phone, so the coach treats it as a rough reading.",
           measure: { kind: "value", source: "arm-torso-angle", aggregate: "median" },
           idealRangeId: "arm-torso-angle",
-          // Fallback only (IDEAL "arm-torso-angle": target ≥ 80°, watch ≥ 70°).
-          pass: { min: 80 },
+          // Fallback only (IDEAL "arm-torso-angle": target 80–115°, watch ≥ 70°).
+          pass: { min: 80, max: 115 },
           warnMargin: 10,
           views: ["side"],
           cues: {
             belowMin: ["Elbow up and away from your side.", "Make space under the elbow.", "Don't hug the ribs. Elbow up."],
+            aboveMax: ["Elbow a touch lower, level with the shoulder.", "Let the shoulder settle down."],
             pass: ["Good space under the elbow.", "Elbow up, nice."],
             fixed: "Better, elbow away from the body.",
             cantSee: "I can't see your elbow clearly. Face the phone a bit more.",

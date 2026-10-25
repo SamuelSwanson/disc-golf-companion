@@ -65,7 +65,8 @@ describe("rules read their thresholds from the ideal-positions table", () => {
       ["elbow-hugging", "min-arm-torso-angle-pull", "below", 60, 10],
       ["torso-before-pelvis", "interval-pelvis-to-torso-start", "below", 0, 30],
       ["arm-before-torso", "interval-torso-to-arm", "below", 0, 30],
-      ["hips-fire-early", "interval-plant-to-pelvis-start", "below", -40, 30],
+      // Moved −40 → −80 ms on 2026-10-25 (research-based target change, issue #1).
+      ["hips-fire-early", "interval-plant-to-pelvis-start", "below", -80, 30],
       ["hips-fire-late", "interval-reach-back-to-pelvis-start", "above", 60, 30],
       ["hips-fire-late", "interval-pelvis-start-to-power-pocket", "below", 20, 30],
       ["short-final-stride", "stride-length", "below", 0.3, 0.1],

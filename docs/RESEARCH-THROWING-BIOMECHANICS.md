@@ -1,6 +1,9 @@
 # Throwing biomechanics: what the research says about our targets
 
-Written October 2026 as a research note. **No code was changed.** This note checks the provisional
+Written October 2026 as a research note. **Applied 2026-10-25** (owner: "use your recommendations"):
+proposals 1–6 and 8 in section 5 are now in `idealRanges.ts`, with `plant-to-hips-fire` moved in
+full (fault edge −80 ms). Not done yet: proposal 9 (a new power-pocket elbow measurement) and the
+smaller wording items. This note checks the provisional
 numbers in `src/core/measurements/idealRanges.ts` (plain version: `docs/MEASUREMENTS.md` §6)
 against published work on disc golf, baseball pitching and batting, the tennis backhand and boxing.
 

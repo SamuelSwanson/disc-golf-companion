@@ -51,10 +51,10 @@ describe("hip-fire timing", () => {
   });
 
   it("a value past the limit by less than its ± uncertainty is too close to call", () => {
-    // 60 fps hand marks: ±8.3 ms each, ±11.8 ms combined. −45 ms is only 5 ms past the −40 ms limit.
-    const close = coach(60, [["plant-foot-contact", 1000], ["pelvis-rotation-start", 955]]);
+    // 60 fps hand marks: ±8.3 ms each, ±11.8 ms combined. −85 ms is only 5 ms past the −80 ms limit.
+    const close = coach(60, [["plant-foot-contact", 1000], ["pelvis-rotation-start", 915]]);
     expect(obs(close.report, "hips-fire-early")?.confidence).toBe("insufficient-evidence");
-    expect(close.report.limitations.join(" ")).toMatch(/too close to the -40 ms limit/);
+    expect(close.report.limitations.join(" ")).toMatch(/too close to the -80 ms limit/);
     const clear = coach(60, [["plant-foot-contact", 1000], ["pelvis-rotation-start", 900]]);
     expect(obs(clear.report, "hips-fire-early")?.confidence).toBe("possible");
   });

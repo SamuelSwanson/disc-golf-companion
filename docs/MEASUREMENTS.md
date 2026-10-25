@@ -707,8 +707,9 @@ rule fires as soon as the value leaves the target.
 **Where the numbers come from.** *Owner* = the owner's coaching model. *Biomechanics* = general
 reasoning about the direction of an effect (e.g. hips before shoulders), **not** a measured norm.
 *Provisional* = a hand-picked starting value, **to tune from labelled pro / own throws** (Labels &
-Accuracy page, `npm run benchmark`). No number here comes from a published study of disc golfers, and
-none is a pro statistic. Every value is a flat (2D) reading, so camera view matters — the "Views"
+Accuracy page, `npm run benchmark`). Since 2026-10-25 several targets lean on studies of **other** throws
+(baseball pitching, batting, the one-handed tennis backhand): see docs/RESEARCH-THROWING-BIOMECHANICS.md.
+No number here comes from a published study of disc golfers, and none is a pro statistic. Every value is a flat (2D) reading, so camera view matters — the "Views"
 column says how well each view shows it (best / usable / rough).
 
 ### Plant
@@ -716,35 +717,37 @@ column says how well each view shows it (best / usable / rough).
 |---|---|---|---|---|---|---|
 | `stride-length` | `stride-length` | ≥ 0.4 BH | 0.3–0.4 | < 0.3 | provisional / provisional | side |
 | `plant-foot-angle` (backhand) | `plant-foot-angle-at-plant` | 80–115° (perpendicular to slightly closed) | 70–80°, 115–130° | < 70° (open), > 130° | **owner** / provisional | rear best, front-oblique, side rough |
-| `plant-knee-at-plant` | `plant-knee-angle-at-plant` | 145–175° (soft bend) | 130–145°, 175–180° | < 130° | biomechanics / provisional | side |
+| `plant-foot-angle-forehand` | `plant-foot-angle-at-plant` | 0–35° (pointing roughly at the target, like a pitcher's front foot) | 35–50° | > 50° (across the line) | biomechanics (pitching) / provisional | rear best, front-oblique, side rough |
+| `plant-knee-at-plant` | `plant-knee-angle-at-plant` | 130–175° (athletic bend; pitchers land at 131–137°) | 120–130°, 175–180° | < 120° | biomechanics (pitching) / provisional | side |
 | `torso-lean-at-plant` | `torso-lean-at-plant` | −20° to +5° (upright or slightly back) | −30 to −20°, +5 to +15° | < −30°, > +15° | biomechanics / provisional | side |
 | `plant-foot-slide` | `plant-foot-drift`, `plant-foot-slide-early` | ≤ 0.03 BH | 0.03–0.05 | > 0.05 (~9 cm) | biomechanics / provisional | side best, rear |
 | `plant-foot-turn` (backhand) | `plant-foot-rotation-after-plant`, `plant-foot-turn-early` | −15° to +15° | ±15–30° | beyond ±30° | biomechanics / provisional | rear best, front-oblique |
-| `plant-knee-give` | `plant-knee-flex-change`, `plant-knee-give-early` | ≥ −10° | −15 to −10° | < −15° (folding) | biomechanics / provisional | side |
+| `plant-knee-give` | `plant-knee-flex-change`, `plant-knee-give-early` | ≥ 0° (holds or straightens) | −15 to 0° | < −15° (folding) | biomechanics (pitching; one disc golf study) / provisional | side |
 | `plant-to-brace` | `interval-plant-to-brace` | ≤ 100 ms | 100–150 ms | > 150 ms | provisional / provisional | any (timing) |
 
 ### Hips fire
 | Range | Measurements | Target | Watch | Fault | Source | Views |
 |---|---|---|---|---|---|---|
-| `plant-to-hips-fire` | `interval-plant-to-pelvis-start` | −20 to +60 ms (at or just after plant) | −40 to −20, +60 to +100 ms | < −40 (spinning out), > +100 ms | **owner** / provisional | rear best, front-oblique, side rough |
+| `plant-to-hips-fire` | `interval-plant-to-pelvis-start` | −40 to +40 ms (around the plant) | −80 to −40, +40 to +80 ms | < −80 (spinning out), > +80 ms | **owner** (backed by pitching research) / provisional | rear best, front-oblique, side rough |
 | `reach-back-to-hips-fire` | `interval-reach-back-to-pelvis-start` | −50 to +30 ms (≈ same moment) | −100 to −50, +30 to +60 ms | > +60 (arm-led), < −100 ms | **owner** / provisional | all, mark events by hand |
 | `hips-fire-to-pocket` | `interval-pelvis-start-to-power-pocket` | ≥ 50 ms | 20–50 ms | < 20 ms | **owner** / provisional | all |
-| `hips-before-shoulders` | `interval-pelvis-to-torso-start`, `hip-shoulder-separation-lag` | 10–120 ms | 0–10, 120–200 ms | < 0 (shoulders first), > 200 ms | biomechanics / provisional | rear best, front-oblique |
+| `hips-before-shoulders` | `interval-pelvis-to-torso-start`, `hip-shoulder-separation-lag` | 15–80 ms (pitchers ≈ 24–60 ms) | 0–15, 80–150 ms | < 0 (shoulders first), > 150 ms | biomechanics (pitching) / provisional | rear best, front-oblique |
 
 ### Full reach-back
 | Range | Measurements | Target | Watch | Fault | Source | Views |
 |---|---|---|---|---|---|---|
-| `plant-to-reach-back` | `interval-plant-to-reach-back` | 0–60 ms (just after plant) | −40–0, 60–120 ms | < −40, > 120 ms | **owner** / provisional | side best |
+| `plant-to-reach-back` | `interval-plant-to-reach-back` | −30 to +60 ms (at the plant) | −40 to −30, 60–120 ms | < −40, > 120 ms | **owner** + coaching / provisional | side best |
 | `reach-back-distance` (backhand) | `reach-back-wrist-distance` | ≥ 0.25 BH | 0.15–0.25 | < 0.15 | provisional / provisional | side |
 | `reach-back-hold` (backhand) | `reach-back-hold-time` | ≤ 80 ms (a split second) | 80–120 ms | > 120 ms (dragging) | **owner** / provisional | side, 120 fps+ |
 
-### Power pocket (the pull) — backhand
+### Power pocket (the pull) — backhand unless marked
 | Range | Measurements | Target | Watch | Fault | Source | Views |
 |---|---|---|---|---|---|---|
 | `shoulder-arm-angle` | `shoulder-arm-angle-power-pocket`, `min-shoulder-arm-angle-pull`, `shoulder-arm-angle-pull-median` | ≥ 90° | 80–90° | < 80° | **owner** (collapse below ~90°) / provisional | rear best (camera a little above shoulder height), front-oblique, side rough |
 | `shoulder-arm-in-range` | `shoulder-arm-angle-pull-in-range` | ≥ 80% of the late pull | 50–80% | < 50% | **owner** / provisional | as above |
-| `arm-torso-angle` | `arm-torso-angle-power-pocket`, `arm-torso-angle-pull-median` | ≥ 80° (owner's ~90° less 10° for 2D) | 70–80° | < 70° (hugging) | **owner** / provisional | rear best, front-oblique, side rough |
+| `arm-torso-angle` | `arm-torso-angle-power-pocket`, `arm-torso-angle-pull-median` | 80–115° (owner's ~90°, with room for 2D; pitchers ≈ 90–94°) | 70–80°, > 115° | < 70° (hugging) | **owner** / provisional | rear best, front-oblique, side rough |
 | `arm-torso-pull-min` | `min-arm-torso-angle-pull` | ≥ 70° | 60–70° | < 60° | **owner** / provisional | as above |
+| `arm-torso-angle-forehand` | `arm-torso-angle-power-pocket`, `arm-torso-angle-pull-median` | ≥ 70° (forehand elbow may tuck more) | 60–70° | < 60° (pinned) | biomechanics (pitching) / provisional | front-oblique best, rear, side rough |
 | `elbow-ahead-share` | `elbow-ahead-share-pull` | ≥ 80% of the late pull | 50–80% | < 50% | **owner** / provisional | side |
 | `torso-before-arm` | `interval-torso-to-arm` | ≥ 10 ms | 0–10 ms | < 0 (arm first) | biomechanics / provisional | rear best |
 

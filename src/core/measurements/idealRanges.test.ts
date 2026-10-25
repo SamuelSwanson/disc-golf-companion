@@ -69,15 +69,29 @@ describe("ideal ranges table", () => {
     const hips = IDEAL_RANGES["plant-to-hips-fire"];
     expect(classifyIdeal(hips, 0)).toBe("target");
     expect(classifyIdeal(hips, 30)).toBe("target");
-    expect(classifyIdeal(hips, -60)).toBe("fault");
+    // Research (2026-10-25): a slightly early start is normal; well before the plant is spinning out.
+    expect(classifyIdeal(hips, -30)).toBe("target");
+    expect(classifyIdeal(hips, -60)).toBe("watch");
+    expect(classifyIdeal(hips, -100)).toBe("fault");
     // Hips fire ≈ full reach-back.
     expect(classifyIdeal(IDEAL_RANGES["reach-back-to-hips-fire"], 0)).toBe("target");
     expect(classifyIdeal(IDEAL_RANGES["reach-back-to-hips-fire"], 90)).toBe("fault");
     // Reach-back is a split second; a long hold is a fault.
     expect(classifyIdeal(IDEAL_RANGES["reach-back-hold"], 50)).toBe("target");
     expect(classifyIdeal(IDEAL_RANGES["reach-back-hold"], 200)).toBe("fault");
-    // Full reach-back just after plant.
+    // Full reach-back at the plant (a frame or so before is fine).
     expect(classifyIdeal(IDEAL_RANGES["plant-to-reach-back"], 30)).toBe("target");
+    expect(classifyIdeal(IDEAL_RANGES["plant-to-reach-back"], -20)).toBe("target");
+    // Forehand (2026-10-25): its own plant-foot and arm ranges, from pitching.
+    expect(idealFor("plant-foot-angle-at-plant", "forehand")?.key).toBe("plant-foot-angle-forehand");
+    expect(idealFor("plant-foot-angle-at-plant", "backhand")?.key).toBe("plant-foot-angle");
+    expect(classifyIdeal(IDEAL_RANGES["plant-foot-angle-forehand"], 17)).toBe("target");
+    expect(classifyIdeal(IDEAL_RANGES["plant-foot-angle-forehand"], 70)).toBe("fault");
+    expect(idealFor("arm-torso-angle-power-pocket", "forehand")?.key).toBe("arm-torso-angle-forehand");
+    expect(classifyIdeal(IDEAL_RANGES["arm-torso-angle-forehand"], 75)).toBe("target");
+    // The front knee holding or straightening is on target; folding is not.
+    expect(classifyIdeal(IDEAL_RANGES["plant-knee-give"], 5)).toBe("target");
+    expect(classifyIdeal(IDEAL_RANGES["plant-knee-give"], -8)).toBe("watch");
   });
 
   it("classifies target / watch / fault with inclusive edges", () => {

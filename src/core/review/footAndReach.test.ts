@@ -118,7 +118,7 @@ describe("window (multi-frame) values on the cards", () => {
       "Plant foot moved about 4% of your height in the first 150 ms after landing. App target 3% or less of your height (provisional) — just outside the target range (worth a look). Medium confidence.",
     );
     expect(card.details).toContain(
-      "Plant knee bent about 20° more in the first 150 ms after landing. App target -10° or more (provisional) — outside the app's watch range. Medium confidence.",
+      "Plant knee bent about 20° more in the first 150 ms after landing. App target 0° or more (provisional) — outside the app's watch range. Medium confidence.",
     );
   });
 
