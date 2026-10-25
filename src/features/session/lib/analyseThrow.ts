@@ -31,10 +31,14 @@ export interface MeasuredThrow {
   errors: string[];
 }
 
+/** Media times are usable when every frame has one and they only go up (a looped clip jumps back to 0). */
+function mediaTimesUsable(frames: readonly BufferedFrame[]): boolean {
+  return frames.every((f, i) => f.mediaTimeS !== null && (i === 0 || f.mediaTimeS > frames[i - 1]!.mediaTimeS!));
+}
+
 /** Frame rate from camera media times, else from the frame clock. */
 export function bufferedFps(frames: readonly BufferedFrame[]): number | null {
-  const media = frames.map((f) => f.mediaTimeS).filter((x): x is number => x !== null);
-  const fromMedia = media.length === frames.length ? estimateFpsFromMediaTimes(media) : null;
+  const fromMedia = mediaTimesUsable(frames) ? estimateFpsFromMediaTimes(frames.map((f) => f.mediaTimeS!)) : null;
   if (fromMedia) return fromMedia;
   const gaps: number[] = [];
   for (let i = 1; i < frames.length; i++) gaps.push(frames[i]!.t - frames[i - 1]!.t);
@@ -52,9 +56,10 @@ function withOffset(d: PoseDetector, offsetMs: number): PoseDetector {
 
 export async function poseThrow(buffered: BufferedFrame[], detector: PoseDetector, timestampOffsetMs: number): Promise<PosedThrow> {
   const fps = bufferedFps(buffered) ?? 30;
-  const start = buffered[0]?.mediaTimeS ?? null;
+  const media = mediaTimesUsable(buffered);
+  const start = buffered[0]?.mediaTimeS ?? 0;
   const t0 = buffered[0]?.t ?? 0;
-  const timeOf = (f: BufferedFrame) => (start !== null && f.mediaTimeS !== null ? (f.mediaTimeS - start) * 1000 : f.t - t0);
+  const timeOf = (f: BufferedFrame) => (media ? (f.mediaTimeS! - start) * 1000 : f.t - t0);
   let frames: PoseFrame[];
   try {
     ({ frames } = await processFrames({

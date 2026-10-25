@@ -52,6 +52,8 @@ export class ThrowTrigger {
   private fixedScale: number | null = null;
   /** Recent wrist speeds (any size), so a missed throw can still be found afterwards. */
   private recent: { t: number; speed: number }[] = [];
+  /** The faster wrist at the latest pose (body heights per second); null when it couldn't be measured. */
+  lastSpeed: number | null = null;
 
   constructor(
     private aspect: number,
@@ -78,6 +80,7 @@ export class ThrowTrigger {
     const scale = this.scale(l);
     const prev = this.prev;
     this.prev = cur;
+    this.lastSpeed = null;
 
     if (t < this.quietUntil) return null;
 
@@ -90,6 +93,7 @@ export class ThrowTrigger {
         if (stepBh > P.maxStepBh) continue;
         const speed = stepBh / dt;
         this.recent.push({ t: (prev.t + t) / 2, speed });
+        this.lastSpeed = Math.max(this.lastSpeed ?? 0, speed);
         if (speed >= P.minPeakBhPerS && (!this.candidate || speed > this.candidate.peakBhPerS)) {
           // Samples are pairs of poses; the middle of the pair is when that speed happened.
           this.candidate = { peakT: (prev.t + t) / 2, wrist: side, peakBhPerS: speed };
@@ -116,6 +120,13 @@ export class ThrowTrigger {
     let best: { t: number; speed: number } | null = null;
     for (const r of this.recent) if (r.t >= from && r.t <= to && (!best || r.speed > best.speed)) best = r;
     return best?.t ?? null;
+  }
+
+  /** The highest wrist speed between `from` and `to` (body heights per second), or null. */
+  peakSpeedBetween(from: number, to: number): number | null {
+    let best: number | null = null;
+    for (const r of this.recent) if (r.t >= from && r.t <= to) best = Math.max(best ?? 0, r.speed);
+    return best;
   }
 
   /** Start listening afresh, cooldown included (e.g. once a throw has been measured, or after a pause). */

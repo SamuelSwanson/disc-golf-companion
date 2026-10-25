@@ -240,6 +240,18 @@ describe("GuidedSessionController", () => {
     expect(s.stage).toBe("results");
     expect(s.results!.after).toBeNull();
     expect(s.results!.before.score.n).toBe(1);
+
+    // The session report has the log, the wrist-speed trace and the throw's skeleton (no images).
+    const r = c.report();
+    expect(r.kind).toBe("guided-session-report");
+    expect(r.throws).toHaveLength(1);
+    expect(r.throws[0]!.frames.length).toBeGreaterThan(0);
+    expect(r.throws[0]!.score).toBe(s.before[0]!.measured.score.score);
+    expect(r.log.some((e) => e.kind === "trigger")).toBe(true);
+    expect(r.log.some((e) => e.kind === "stage" && e.detail === "results")).toBe(true);
+    expect(r.wristSpeed.length).toBeGreaterThan(0);
+    expect(r.params.trigger.minPeakBhPerS).toBeGreaterThan(0);
+    expect(JSON.stringify(r)).not.toMatch(/ImageBitmap|data:image/);
     c.dispose();
   }, 30000);
 });

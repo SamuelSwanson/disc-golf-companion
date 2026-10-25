@@ -9,6 +9,7 @@ import { VoiceSettings } from "../live-coach/components/VoiceSettings";
 import live from "../live-coach/live.module.css";
 import { formatValue, REASON_TEXT, STATUS_WORD, TEMPO_LABEL, VIEW_LABEL } from "../live-coach/lib/wording";
 import { SessionHistory } from "./components/SessionHistory";
+import { downloadReport } from "./lib/report";
 import { GuidedSessionController, TEST_THROWS, type SessionSnapshot, type TestThrow } from "./lib/controller";
 import { playerWords, SESSION_PLACEMENT, SESSION_VIEW_LABEL, type SessionView } from "./lib/wording";
 import s from "./session.module.css";
@@ -140,6 +141,7 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
         {!snap.speechSupported && <Notice tone="warning">This browser can't speak, so you'll need to read the screen.</Notice>}
       </Card>
       <HandsFree snap={snap} controller={controller} />
+      <TestingTools snap={snap} controller={controller} />
       <div>
         <Button variant="primary" className={live.bigButton} onClick={() => void controller.start()}>
           Start
@@ -310,9 +312,65 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
       </details>
       <p className={live.meta}>
         {snap.cameraFps ? `Camera ${Math.round(snap.cameraFps)} fps` : ""}
-        {snap.liveFps !== null ? ` · live tracking ${Math.round(snap.liveFps)} poses/s` : ""} · Keep this tab in front; the coach pauses when you switch away.
+        {snap.liveFps !== null ? ` · live tracking ${Math.round(snap.liveFps)} poses/s` : ""}
+        {snap.sourceName ? ` · playing “${snap.sourceName}” instead of the camera` : ""} · Keep this tab in front; the coach pauses when you switch away.
       </p>
+      <details>
+        <summary>Testing tools</summary>
+        {snap.stage === "throwing" && snap.diag && <DiagStrip diag={snap.diag} />}
+        <Button size="small" onClick={() => downloadReport(controller.report())}>
+          Download session report
+        </Button>
+      </details>
     </>
+  );
+}
+
+/** Live wrist speed against the throw trigger's line, and the peak of the last 3 seconds. */
+function DiagStrip({ diag }: { diag: NonNullable<SessionSnapshot["diag"]> }) {
+  const max = Math.max(diag.threshold * 2.5, diag.peak ?? 0);
+  const pct = (v: number | null) => `${Math.min(100, ((v ?? 0) / max) * 100)}%`;
+  return (
+    <div className={s.diag}>
+      <p style={{ margin: 0 }}>
+        Wrist speed: <strong>{diag.speed === null ? "–" : diag.speed.toFixed(1)}</strong> · last 3 s peak{" "}
+        <strong>{diag.peak === null ? "–" : diag.peak.toFixed(1)}</strong> · a throw needs {diag.threshold} body heights/s
+      </p>
+      <div className={s.meter} aria-hidden>
+        <div className={s.meterPeak} style={{ width: pct(diag.peak) }} />
+        <div className={s.meterNow} style={{ width: pct(diag.speed) }} />
+        <div className={s.meterLine} style={{ left: pct(diag.threshold) }} />
+      </div>
+    </div>
+  );
+}
+
+/** Testing aid: run the session on a recorded clip instead of the camera. */
+function TestingTools({ snap, controller }: { snap: SessionSnapshot; controller: GuidedSessionController }) {
+  return (
+    <Card>
+      <details>
+        <summary>
+          <strong>Testing tools</strong>
+        </summary>
+        <p>
+          Use a recorded clip instead of the camera, to try the session or compare changes on the same throws. Use a normal-speed clip filmed like
+          the test throws (whole body, side-on or from behind). It loops, so one throw can be scored several times.
+        </p>
+        <div className={live.actions}>
+          <label className={live.field}>
+            Video file
+            <input type="file" accept="video/*" onChange={(e) => controller.setSourceFile(e.target.files?.[0] ?? null)} />
+          </label>
+          {snap.sourceName && (
+            <Button size="small" onClick={() => controller.setSourceFile(null)}>
+              Use the camera again
+            </Button>
+          )}
+        </div>
+        {snap.sourceName && <p className="muted">The session will play “{snap.sourceName}” instead of using the camera.</p>}
+      </details>
+    </Card>
   );
 }
 
@@ -476,7 +534,12 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
         <Button variant="primary" onClick={onAgain}>
           Go again
         </Button>
+        <Button onClick={() => downloadReport(controller.report())}>Download session report</Button>
       </div>
+      <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
+        The report is a file for tuning the coach: what it heard and said, when it saw throws, and each throw's skeleton and score. No camera
+        pictures. Nothing is sent anywhere unless you send the file yourself.
+      </p>
     </>
   );
 }

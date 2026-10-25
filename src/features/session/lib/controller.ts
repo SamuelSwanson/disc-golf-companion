@@ -48,6 +48,7 @@ import {
   sessionScore,
   tempoLadder,
   ThrowTrigger,
+  THROW_TRIGGER_PARAMS,
   turnLine,
   type ItemChange,
   type LadderStage,
@@ -74,6 +75,7 @@ import { measureThrow, poseThrow, type MeasuredThrow, type PosedThrow } from "./
 import { CommandListener } from "./listener";
 import { loadSessionPrefs, saveSessionPrefs, type SessionPrefs } from "./prefs";
 import { saveSession } from "./persistence";
+import { buildReport, type SessionLogEntry, type SessionLogKind, type SessionReport } from "./report";
 import type { SaveState } from "../../live-coach/lib/persistence";
 import { newId } from "../../../data/backup/backup";
 import { playerWords, SESSION_PLACEMENT, sessionSetupText, throwWord, type SessionView } from "./wording";
@@ -173,6 +175,10 @@ export interface SessionSnapshot {
   startedAt: string;
   /** Whether the finished session was saved to the history. */
   saved: SaveState;
+  /** Testing aid: the recorded clip played instead of the camera, or null. */
+  sourceName: string | null;
+  /** While collecting test throws: the faster wrist's speed now and its peak over the last 3 s (body heights / s). */
+  diag: { speed: number | null; peak: number | null; threshold: number } | null;
 }
 
 /** What the setup stage is preparing for. */
@@ -225,6 +231,13 @@ export class GuidedSessionController {
   /** When the coach's current speech ends (an estimate until it really ends). */
   private speechEndsAt = 0;
   private playerPicked = false;
+  private sourceFile: File | null = null;
+  private fileUrl: string | null = null;
+  private liveModel: string | null = null;
+  private t0 = 0;
+  private logEntries: SessionLogEntry[] = [];
+  private speedTrace: [number, number][] = [];
+  private lastPrimary: string | null = null;
   /** History id for this session (re-saves overwrite the same entry). */
   private savedId = newId();
 
@@ -262,6 +275,8 @@ export class GuidedSessionController {
       cameraCount: 0,
       startedAt: "",
       saved: "pending",
+      sourceName: null,
+      diag: null,
     };
     this.applyPlayer("backhand", "right");
   }
@@ -278,8 +293,34 @@ export class GuidedSessionController {
   };
   getSnapshot = (): SessionSnapshot => this.snap;
   private set(patch: Partial<SessionSnapshot>): void {
+    if (patch.stage && patch.stage !== this.snap.stage) this.log("stage", patch.stage);
     this.snap = { ...this.snap, ...patch };
     for (const l of this.listeners) l();
+  }
+
+  // ---------- session report ----------
+  private log(kind: SessionLogKind, detail: string): void {
+    if (this.logEntries.length >= 5000) return;
+    this.logEntries.push({ t: Math.round(performance.now() - this.t0), kind, detail });
+  }
+
+  /** Everything needed to tune the session from what really happened (see report.ts). */
+  report(): SessionReport {
+    return buildReport(this.snap, {
+      log: this.logEntries,
+      wristSpeed: this.speedTrace,
+      liveModel: this.live?.model ?? this.liveModel,
+      source: this.sourceFile ? { kind: "file", name: this.sourceFile.name } : { kind: "camera" },
+      createdAt: new Date().toISOString(),
+    });
+  }
+
+  // ---------- source ----------
+  /** Testing aid: run the session on a recorded clip instead of the camera (null = camera). */
+  setSourceFile(file: File | null): void {
+    if (this.snap.stage !== "intro") return;
+    this.sourceFile = file;
+    this.set({ sourceName: file?.name ?? null });
   }
 
   // ---------- configuration ----------
@@ -385,8 +426,12 @@ export class GuidedSessionController {
     this.voice.unlock();
     this.set({ stage: "starting", error: null, before: [], after: [], plan: null, results: null, set: "before", startedAt: new Date().toISOString(), orientation: this.snap.view });
     this.attempts = 0;
+    this.t0 = performance.now();
+    this.logEntries = [];
+    this.speedTrace = [];
     try {
-      await this.openStream(this.snap.prefs.facing);
+      if (this.sourceFile) await this.openFile(this.sourceFile);
+      else await this.openStream(this.snap.prefs.facing);
     } catch (e) {
       const err = cameraErrorFrom(e);
       this.set({ stage: "error", error: { code: err.code, message: err.message } });
@@ -395,6 +440,7 @@ export class GuidedSessionController {
     const pref = this.snap.prefs.model;
     const liveModel =
       pref !== "auto" ? pref : initialLiveModel({ mobile: isMobile(), hardwareConcurrency: navigator.hardwareConcurrency, deviceMemoryGb: (navigator as Navigator & { deviceMemory?: number }).deviceMemory });
+    this.liveModel = liveModel;
     try {
       const live = new LivePoseDetector(liveModel);
       const [, analyser] = await Promise.all([
@@ -439,13 +485,36 @@ export class GuidedSessionController {
     this.set({ mirrored: actual === "user", videoAspect: v && v.videoWidth > 0 ? v.videoWidth / v.videoHeight : 16 / 9, cameraFps });
   }
 
+  /** Plays a recorded clip (looped) in place of the camera. Normal-speed clips only. */
+  private async openFile(file: File): Promise<void> {
+    const v = this.video;
+    if (!v) throw new Error("No video element to play the file in.");
+    if (this.fileUrl) URL.revokeObjectURL(this.fileUrl);
+    this.fileUrl = URL.createObjectURL(file);
+    v.srcObject = null;
+    v.src = this.fileUrl;
+    v.loop = true;
+    v.muted = true;
+    v.playsInline = true;
+    await new Promise<void>((resolve, reject) => {
+      if (v.readyState >= 1) return resolve();
+      v.addEventListener("loadedmetadata", () => resolve(), { once: true });
+      v.addEventListener("error", () => reject(new Error("This video file can't be played in this browser.")), { once: true });
+    });
+    await v.play().catch(() => undefined);
+    this.set({ mirrored: false, videoAspect: v.videoWidth > 0 ? v.videoWidth / v.videoHeight : 16 / 9, cameraFps: null });
+  }
+
   /** Testing aid: score the last few seconds now (when the automatic trigger missed a throw). */
   scoreLastSeconds(): void {
     if (this.snap.stage !== "throwing") return;
     // Spoken requests arrive a second or two after the throw: score the fastest wrist moment
     // that still has its run-up in the buffer, else simply the latest seconds.
     const now = performance.now();
-    const peakT = this.trigger?.fastestBetween(now - RING_KEEP_MS + CLIP_BEFORE_MS, now - CLIP_AFTER_MS) ?? now - CLIP_AFTER_MS;
+    const found = this.trigger?.fastestBetween(now - RING_KEEP_MS + CLIP_BEFORE_MS, now - CLIP_AFTER_MS) ?? null;
+    const peakT = found ?? now - CLIP_AFTER_MS;
+    const peak = found === null ? null : this.trigger?.peakSpeedBetween(found - 1, found + 1);
+    this.log("command", `missed throw: scoring ${Math.round(now - peakT)} ms ago${peak != null ? ` (wrist peaked at ${peak.toFixed(1)} body heights/s)` : ""}`);
     void this.onThrow({ peakT, wrist: "right", peakBhPerS: 0 }, true);
   }
 
@@ -492,6 +561,11 @@ export class GuidedSessionController {
     this.analyser = null;
     stopStream(this.stream);
     this.stream = null;
+    if (this.fileUrl) {
+      this.video?.pause();
+      URL.revokeObjectURL(this.fileUrl);
+      this.fileUrl = null;
+    }
     void this.wakeLock?.release().catch(() => undefined);
     this.wakeLock = null;
   }
@@ -550,8 +624,12 @@ export class GuidedSessionController {
     // has finished still counts, even when the coach had just suggested it ("say carry on").
     const said = norm(this.recentSpeech.join(" "));
     const shortly = performance.now() < this.speechEndsAt + ECHO_GRACE_MS;
-    if (said.includes(heard) && (heard.split(" ").length >= 3 || shortly)) return;
+    if (said.includes(heard) && (heard.split(" ").length >= 3 || shortly)) {
+      this.log("heard", `(ignored as the coach's own voice) ${text}`);
+      return;
+    }
     const cmd = parseCommand(text);
+    this.log("heard", cmd ? `${text} → ${cmd.kind}` : text);
     this.set({ control: { ...this.snap.control, heard: text } });
     if (cmd) this.command(cmd);
   }
@@ -607,6 +685,7 @@ export class GuidedSessionController {
 
   // ---------- speech ----------
   private say(text: string, then?: () => void): void {
+    this.log("say", text);
     this.remember(text);
     this.set({ caption: text });
     this.voice.speak(text, this.snap.prefs.voice, () => {
@@ -642,6 +721,7 @@ export class GuidedSessionController {
   }
 
   private sayCue(cue: CueRequest, throttler: CueThrottler): void {
+    this.log("say", cue.text);
     this.remember(cue.text);
     this.set({ caption: cue.text });
     this.voice.speak(cue.text, this.snap.prefs.voice, () => {
@@ -733,11 +813,16 @@ export class GuidedSessionController {
         const guess = guessThrower(posed.frames, this.snap.view, this.snap.videoAspect);
         const draft = { attempt: this.attempts - 1, posed, guess, manual };
         result = { ...draft, measured: measureThrow(posed, this.throwSetup(draft), this.snap.videoAspect) };
-        for (const e of result.measured.errors) console.warn("[session]", e);
+        for (const e of result.measured.errors) {
+          console.warn("[session]", e);
+          this.log("warn", e);
+        }
       } catch (e) {
         console.warn("[session] analysis failed", e);
+        this.log("warn", `Analysis failed: ${e instanceof Error ? e.message : String(e)}`);
       }
     } else {
+      this.log("warn", `Only ${frames.length} buffered frames around the throw`);
       for (const f of frames) f.bitmap.close();
     }
     if (token !== this.token || this.disposed) return;
@@ -977,6 +1062,7 @@ export class GuidedSessionController {
       this.gesture.reset();
     }
     if (this.snap.control.gesture && gestureStage && this.gesture.step(l, t)) {
+      this.log("gesture", "raised hand → next");
       this.command({ kind: "next" });
       return;
     }
@@ -985,6 +1071,10 @@ export class GuidedSessionController {
       const st = this.setupTracker.step(l, t);
       if (stage === "setup") this.maybeAdoptTarget(st, t);
       const primary = st.primary;
+      if (primary !== this.lastPrimary) {
+        this.lastPrimary = primary;
+        this.log("setup", primary ?? "all good");
+      }
       const words = primary ? sessionSetupText(primary, facingOf(l, this.snap.videoAspect)) : null;
       if (primary === "shift-image-left") arrow = -1;
       if (primary === "shift-image-right") arrow = 1;
@@ -1007,12 +1097,17 @@ export class GuidedSessionController {
           else this.beginDrillReps(st);
         }
       } else {
-        if (t - this.lastHud > 500) {
+        const tr = this.trigger;
+        const det = tr?.step(l, t) ?? null;
+        if (tr?.lastSpeed != null && this.speedTrace.length < 40000) this.speedTrace.push([Math.round(t - this.t0), Math.round(tr.lastSpeed * 100) / 100]);
+        if (t - this.lastHud > 100) {
           this.lastHud = t;
-          this.set({ liveFps: this.fps.fps() });
+          this.set({ liveFps: this.fps.fps(), diag: tr ? { speed: tr.lastSpeed, peak: tr.peakSpeedBetween(t - 3000, t), threshold: THROW_TRIGGER_PARAMS.minPeakBhPerS } : null });
         }
-        const det = this.trigger?.step(l, t);
-        if (det) void this.onThrow(det);
+        if (det) {
+          this.log("trigger", `throw: ${det.wrist} wrist peaked at ${det.peakBhPerS.toFixed(1)} body heights/s`);
+          void this.onThrow(det);
+        }
       }
     } else if (stage === "drill" && this.engine) {
       const e = this.engine;
