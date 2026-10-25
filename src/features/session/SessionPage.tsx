@@ -257,7 +257,7 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
           <p style={{ marginTop: 0 }}>{snap.choosingDrill ? "Which drill first? Say it, or tap one:" : "Drills"}</p>
           <div className={live.actions}>
             {snap.plan.drills.map((d, i) => (
-              <Button key={d.id} size="small" variant={snap.choosingDrill && i === 0 ? "primary" : "default"} disabled={d.status === "now"} onClick={() => controller.goToDrill(i)}>
+              <Button key={d.id} size="small" variant={snap.choosingDrill && i === 0 ? "primary" : "default"} disabled={d.status === "now" || snap.paused !== null} onClick={() => controller.goToDrill(i)}>
                 {i + 1}. {d.name}
                 {d.status === "done" ? " (again)" : d.status === "now" ? " (now)" : ""}
               </Button>
@@ -328,7 +328,7 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
         {snap.liveFps !== null ? ` · live tracking ${Math.round(snap.liveFps)} poses/s` : ""}
         {snap.sourceName ? ` · playing “${snap.sourceName}” instead of the camera` : ""} · Keep this tab in front; the coach pauses when you switch away.
       </p>
-      <details>
+      <details onToggle={(e) => controller.setDiagnostics((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>Testing tools</summary>
         {snap.stage === "throwing" && snap.diag && <DiagStrip diag={snap.diag} />}
         <Button size="small" onClick={() => downloadReport(controller.report())}>

@@ -36,6 +36,16 @@ describe("checks at each coached tempo (#10)", () => {
     }
   });
 
+  it("per-tempo limits keep the view's 'rough' leniency", () => {
+    const base = getDrill("hips-lead-rotations")!.live!;
+    const e = engineFor("hips-lead-rotations", "game");
+    const c = { ...check(e, "hips-before-shoulders"), rough: true };
+    const judged = e.checkAtTempo(c)!;
+    expect(judged.rough).toBe(true);
+    const own = base.checks.find((x) => x.id === "hips-before-shoulders")!.tempoPass!.game!;
+    expect(judged.watch).toEqual({ min: own.pass.min! - own.warnMargin, max: own.pass.max! + own.warnMargin });
+  });
+
   it("free reps judge every check as written", () => {
     const e = engineFor("hips-lead-rotations", "slow", true);
     const c = check(e, "hips-before-shoulders");

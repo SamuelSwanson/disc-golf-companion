@@ -160,7 +160,11 @@ describe("GuidedSessionController", () => {
     await stand(c, x, (s) => s.choosingDrill, 60000);
     const drills = c.getSnapshot().plan!.drills;
     expect(drills.length).toBeGreaterThanOrEqual(2);
-    // Said the moment the coach finishes "…say drill one or drill two…": not mistaken for an echo.
+    // Heard straight after "…say drill one or drill two…": could be the coach's own voice, ignored.
+    x.onHeard("drill two");
+    expect(c.getSnapshot().choosingDrill).toBe(true);
+    // A real answer arrives a couple of seconds later.
+    await stand(c, x, () => false, 2000);
     x.onHeard("drill two");
     expect(c.getSnapshot().choosingDrill).toBe(false);
     expect(c.getSnapshot().drillIndex).toBe(1);
@@ -170,12 +174,37 @@ describe("GuidedSessionController", () => {
     x.onHeard("one more");
     expect(c.getSnapshot().drillIndex).toBe(1);
     expect(c.getSnapshot().plan!.drills[1]!.status).toBe("now");
+    // The confirmation is spoken first, not cut off by the setup lines.
+    expect(c.getSnapshot().caption).toBe("One more round.");
 
     await stand(c, x, () => false, 3000);
     x.onHeard("next drill");
     // Drill two had no reps, so it's skipped; drill one (still to do) comes next.
     await stand(c, x, (s) => s.drillIndex === 0 && s.plan!.drills[0]!.status === "now", 20000);
     expect(c.getSnapshot().plan!.drills[1]!.status).toBe("skipped");
+    c.dispose();
+  }, 60000);
+
+  it("pausing while the coach waits for a drill pick stops the countdown", async () => {
+    const { c, x } = setupController();
+    c.setControl({ voiceCommands: true });
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    for (let i = 0; i < TEST_THROWS; i++) {
+      await throwOnce(c, x);
+      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
+    }
+    await stand(c, x, (s) => s.choosingDrill, 60000);
+    c.pause();
+    await stand(c, x, () => false, 10000);
+    expect(c.getSnapshot().drillIndex).toBe(-1);
+    // The drill buttons do nothing while paused either.
+    c.goToDrill(1);
+    expect(c.getSnapshot().drillIndex).toBe(-1);
+    c.resume();
+    expect(c.getSnapshot().caption).toMatch(/Say drill one or drill two/);
+    await stand(c, x, (s) => s.drillIndex === 0, 30000);
+    expect(c.getSnapshot().drillIndex).toBe(0);
     c.dispose();
   }, 60000);
 

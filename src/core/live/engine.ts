@@ -337,7 +337,13 @@ export class LiveViewEngine {
     const tempo = runner.tempo;
     if (c.tempos && !c.tempos.includes(tempo)) return null;
     const own = c.tempoPass?.[tempo];
-    if (own) return { ...c, pass: { ...own.pass }, warnMargin: own.warnMargin, watch: undefined, rough: undefined };
+    if (own) {
+      // Keep the view's "rough" leniency (red shown as amber): it needs a watch band, so the
+      // tempo's amber margin becomes one.
+      const w = own.warnMargin;
+      const watch = c.rough ? { min: own.pass.min === undefined ? undefined : own.pass.min - w, max: own.pass.max === undefined ? undefined : own.pass.max + w } : undefined;
+      return { ...c, pass: { ...own.pass }, warnMargin: w, watch, rough: c.rough };
+    }
     if (tempo === "slow" && this.spansCalls(c)) {
       if (c.pass.min === undefined) return null;
       return { ...c, pass: { min: c.pass.min }, ...(c.watch ? { watch: { min: c.watch.min } } : {}) };

@@ -43,8 +43,8 @@ export function parseCommand(heard: string): SessionCommand | null {
   const style: ThrowStyle | undefined = /\bforehand\b|\bside ?arm\b/.test(t) ? "forehand" : /\bback ?hand\b/.test(t) ? "backhand" : undefined;
   const handedness: Handedness | undefined = /\b(left[- ]?hand(ed)?|lefty|left)\b/.test(t) ? "left" : /\b(right[- ]?hand(ed)?|righty|right)\b/.test(t) ? "right" : undefined;
   if (style || (handedness && /\bhand(ed)?\b|\blefty\b|\brighty\b/.test(t))) return { kind: "player", style, handedness };
-  // "Drill two", "number 2", "the second one" (but not "wait a second").
-  const pick = /\b(?:drill|number) (one|two|three|1|2|3)\b/.exec(t) ?? /\b(first|second|third) (?:one|drill)\b/.exec(t);
+  // "Drill two", "number 2", "the second one", "second drill" (but not "wait a second, one more").
+  const pick = /\b(?:drill|number) (one|two|three|1|2|3)\b/.exec(t) ?? /\bthe (first|second|third)(?: one| drill)?\b/.exec(t) ?? /\b(first|second|third) drill\b/.exec(t);
   if (pick) return { kind: "drill", index: DRILL_WORDS[pick[1]!]! };
   for (const [kind, re] of PHRASES) if (re.test(t)) return { kind };
   return null;

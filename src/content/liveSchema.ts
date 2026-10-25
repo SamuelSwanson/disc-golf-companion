@@ -100,6 +100,8 @@ export const liveCheckSchema = z.object({
   }),
   tryDrillId: id.optional(),
   idealRangeId: z.string().optional(),
+  tempos: z.array(z.enum(TEMPOS)).min(1).optional(),
+  tempoPass: z.partialRecord(z.enum(TEMPOS), z.object({ pass: range, warnMargin: z.number().min(0) })).optional(),
 });
 
 export const liveViewSchema = z.object({

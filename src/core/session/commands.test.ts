@@ -42,6 +42,10 @@ describe("parseCommand", () => {
     expect(parseCommand("Drill 2")).toEqual({ kind: "drill", index: 1 });
     expect(parseCommand("let's start with the first one")).toEqual({ kind: "drill", index: 0 });
     expect(parseCommand("number three")).toEqual({ kind: "drill", index: 2 });
+    expect(parseCommand("second drill")).toEqual({ kind: "drill", index: 1 });
+    // "A second" is time, not a drill.
+    expect(parseCommand("hold on a second, one more")?.kind).not.toBe("drill");
+    expect(parseCommand("wait a second one sec")?.kind).toBe("pause");
   });
 
   it("hears hand and style corrections", () => {

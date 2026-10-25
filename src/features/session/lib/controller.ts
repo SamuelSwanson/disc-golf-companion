@@ -242,6 +242,9 @@ export class GuidedSessionController {
   private speechEndsAt = 0;
   private playerPicked = false;
   private choiceTimer: ReturnType<typeof setTimeout> | null = null;
+  private choiceOnResume = false;
+  /** The page shows the diagnostics strip: update it 10 times a second (otherwise twice). */
+  private diagnostics = false;
   /** The drill run most recently (for "one more" after it ended). */
   private lastDrillIndex = -1;
   private drillsBriefed = 0;
@@ -330,6 +333,12 @@ export class GuidedSessionController {
     });
   }
 
+  /** The page opened or closed the diagnostics strip. */
+  setDiagnostics(on: boolean): void {
+    this.diagnostics = on;
+    if (!on) this.set({ diag: null });
+  }
+
   // ---------- source ----------
   /** Testing aid: run the session on a recorded clip instead of the camera (null = camera). */
   setSourceFile(file: File | null): void {
@@ -408,7 +417,8 @@ export class GuidedSessionController {
   }
 
   private syncListener(): void {
-    const on = this.snap.control.voiceCommands && this.stream !== null && this.snap.paused !== "hidden";
+    // Listening while the session runs on the camera or on a video file (testing).
+    const on = this.snap.control.voiceCommands && (this.stream !== null || this.fileUrl !== null) && this.snap.paused !== "hidden";
     if (on) this.listener.start();
     else this.listener.stop();
   }
@@ -439,11 +449,12 @@ export class GuidedSessionController {
   /** Must be called from a tap/click (unlocks speech). */
   async start(): Promise<void> {
     this.voice.unlock();
-    this.set({ stage: "starting", error: null, before: [], after: [], plan: null, results: null, set: "before", startedAt: new Date().toISOString(), orientation: this.snap.view });
-    this.attempts = 0;
+    // Reset the report first, so it keeps the "starting" stage and times it from here.
     this.t0 = performance.now();
     this.logEntries = [];
     this.speedTrace = [];
+    this.set({ stage: "starting", error: null, before: [], after: [], plan: null, results: null, set: "before", startedAt: new Date().toISOString(), orientation: this.snap.view });
+    this.attempts = 0;
     try {
       if (this.sourceFile) await this.openFile(this.sourceFile);
       else await this.openStream(this.snap.prefs.facing);
@@ -547,10 +558,8 @@ export class GuidedSessionController {
     if (s.paused === "user") this.set({ paused: null });
     if (s.set === "before" && s.plan === null) return this.complete();
     if (s.set === "before") {
-      if (s.plan?.drills[s.drillIndex]?.status === "now") {
-        const reps = this.engine?.count ?? 0;
-        this.markDrill(s.drillIndex, reps > 0 ? "done" : "skipped", reps);
-      }
+      this.cancelChoice();
+      this.closeCurrentDrill();
       return this.beginRetest();
     }
     this.complete();
@@ -614,6 +623,11 @@ export class GuidedSessionController {
   }
 
   private hold(reason: "hidden" | "user"): void {
+    // Waiting for a drill pick: stop the countdown too, and offer the pick again on resume.
+    if (this.choiceTimer) {
+      this.cancelChoice();
+      this.choiceOnResume = true;
+    }
     this.set({ paused: reason });
     this.voice.cancel();
     this.throttler.clearQueue();
@@ -627,7 +641,11 @@ export class GuidedSessionController {
     this.trigger?.reset();
     const c = this.chain;
     if (c) this.sayAll(c.lines.slice(c.k), c.then);
-    else this.say(line);
+    else if (this.choiceOnResume) {
+      this.choiceOnResume = false;
+      const n = this.snap.plan?.drills.length ?? 0;
+      this.sayAll([`${line} Say ${Array.from({ length: n }, (_, i) => `drill ${throwWord(i)}`).join(" or ")}, or I'll start with drill one.`], () => this.awaitDrillChoice());
+    } else this.say(line);
   }
 
   // ---------- hands-free commands ----------
@@ -636,13 +654,13 @@ export class GuidedSessionController {
     const heard = norm(text);
     if (!heard) return;
     // Our own voice coming back through the microphone (no earbuds): text the coach just said
-    // (recognition can join several lines into one result). Echoes come back as longer phrases;
-    // a short command said once the coach has finished counts, even one the coach just suggested
-    // ("say carry on"). Single words also get a grace period, as results can arrive late.
+    // (recognition can join several lines into one result). Longer phrases are always ignored;
+    // short ones only while the coach speaks or just after (recognition results arrive late).
+    // A person answering a prompt ("say carry on") is heard after that: by the time they've
+    // reacted, spoken and the result has arrived, it's usually about 2 s after the coach stopped.
     const said = norm(this.recentSpeech.join(" "));
     const words = heard.split(" ").length;
-    const now = performance.now();
-    const echo = words >= 3 || now < this.speechEndsAt || (words === 1 && now < this.speechEndsAt + ECHO_GRACE_MS);
+    const echo = words >= 3 || performance.now() < this.speechEndsAt + ECHO_GRACE_MS;
     if (said.includes(heard) && echo) {
       this.log("heard", `(ignored as the coach's own voice) ${text}`);
       return;
@@ -973,7 +991,7 @@ export class GuidedSessionController {
   /** "Drill two": go to that drill now (the current one counts as done if any reps were made). */
   goToDrill(i: number): void {
     const plan = this.snap.plan;
-    if (!plan || this.snap.set === "after" || !this.isRunning()) return;
+    if (!plan || this.snap.set === "after" || !this.isRunning() || this.snap.paused) return;
     if (!plan.drills[i]) return this.say(`There ${plan.drills.length === 1 ? "is only one drill" : `are only ${plan.drills.length} drills`}.`);
     this.cancelChoice();
     this.closeCurrentDrill();
@@ -986,13 +1004,13 @@ export class GuidedSessionController {
   /** "One more": run the current (or just-finished) drill again. */
   drillAgain(): void {
     const i = this.snap.plan?.drills[this.snap.drillIndex]?.status === "now" ? this.snap.drillIndex : this.lastDrillIndex;
-    if (i < 0 || this.snap.set === "after" || !this.isRunning()) return;
+    if (i < 0 || this.snap.set === "after" || !this.isRunning() || this.snap.paused) return;
+    this.cancelChoice();
     this.closeCurrentDrill();
     this.token++;
     this.chain = null;
     this.voice.cancel();
-    this.say("One more round.");
-    this.beginDrill(i);
+    this.beginDrill(i, "One more round.");
   }
 
   /** Marks the drill in progress done (reps made) or skipped (none), adding its reps. */
@@ -1013,7 +1031,8 @@ export class GuidedSessionController {
     this.set({ plan: { ...plan, drills } });
   }
 
-  private beginDrill(i: number): void {
+  /** `lead`: said first, as part of the same spoken step (so the setup lines don't cut it off). */
+  private beginDrill(i: number, lead?: string): void {
     const p = this.snap.plan?.drills[i];
     if (!p) return this.beginRetest();
     this.cancelChoice();
@@ -1024,7 +1043,7 @@ export class GuidedSessionController {
     const v = d.drill.live!.views[d.planned.viewIndex]!;
     const turn = turnLine(this.snap.orientation, v.view);
     const framing = FRAMING_TEXT[viewFraming(v)].say;
-    this.beginSetup({ kind: "drill", index: i }, [`Drill ${throwWord(i)}: ${d.planned.name}.`, ...(turn ? [turn] : []), framing]);
+    this.beginSetup({ kind: "drill", index: i }, [...(lead ? [lead] : []), `Drill ${throwWord(i)}: ${d.planned.name}.`, ...(turn ? [turn] : []), framing]);
   }
 
   private beginDrillReps(st: SetupState): void {
@@ -1189,9 +1208,11 @@ export class GuidedSessionController {
         const tr = this.trigger;
         const det = tr?.step(l, t) ?? null;
         if (tr?.lastSpeed != null && this.speedTrace.length < 40000) this.speedTrace.push([Math.round(t - this.t0), Math.round(tr.lastSpeed * 100) / 100]);
-        if (t - this.lastHud > 100) {
+        // Every snapshot change re-renders the page: only refresh fast while the strip is shown.
+        if (t - this.lastHud > (this.diagnostics ? 100 : 500)) {
           this.lastHud = t;
-          this.set({ liveFps: this.fps.fps(), diag: tr ? { speed: tr.lastSpeed, peak: tr.peakSpeedBetween(t - 3000, t), threshold: THROW_TRIGGER_PARAMS.minPeakBhPerS } : null });
+          const diag = this.diagnostics && tr ? { speed: tr.lastSpeed, peak: tr.peakSpeedBetween(t - 3000, t), threshold: THROW_TRIGGER_PARAMS.minPeakBhPerS } : null;
+          this.set({ liveFps: this.fps.fps(), diag });
         }
         if (det) {
           this.log("trigger", `throw: ${det.wrist} wrist peaked at ${det.peakBhPerS.toFixed(1)} body heights/s`);
