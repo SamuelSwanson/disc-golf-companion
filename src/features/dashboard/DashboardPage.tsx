@@ -81,7 +81,7 @@ export default function DashboardPage() {
           </h1>
           <p className={s.heroLead}>
             The coach watches your throws, tells you what to work on, takes you through drills by voice, and shows a before and
-            after score at the end. No tripod, no filming, no uploading. Everything runs in your browser.
+            after score at the end. No tripod, no filming, no uploading. Everything runs on your device.
           </p>
           <div className={s.ctas}>
             <Link to="/session" className={[s.cta, s.ctaPrimary].join(" ")}>
