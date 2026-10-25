@@ -37,6 +37,11 @@ export function sessionSetupText(issue: SetupIssue, facing: Facing): { say: stri
   }
 }
 
+/** "right-hand backhand". */
+export function playerWords(style: "backhand" | "forehand", handedness: "right" | "left"): string {
+  return `${handedness}-hand ${style}`;
+}
+
 const ORDINAL = ["one", "two", "three", "four", "five"];
 export function throwWord(i: number): string {
   return ORDINAL[i] ?? String(i + 1);

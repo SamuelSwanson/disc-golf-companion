@@ -1,0 +1,158 @@
+/**
+ * Drives a whole Guided Session through the controller with hand-made poses: no camera, no pose
+ * model, no speech engine (jsdom has none, so the voice "speaks" on timers). The buffered frames
+ * and their pose run are faked; measuring and scoring are real.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { makeSyntheticThrow } from "../../../core/events/testing/syntheticThrow";
+import { makePose } from "../../../core/live/testing/synthetic";
+import type { Landmark } from "../../../core/pose/types";
+import { GuidedSessionController, TEST_THROWS, type SessionSnapshot } from "./controller";
+
+const synthetic = makeSyntheticThrow({ fps: 60, style: "backhand", handedness: "right", targetDirection: "image-right" });
+
+vi.mock("./analyseThrow", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./analyseThrow")>();
+  return { ...actual, poseThrow: vi.fn(async () => ({ frames: synthetic.frames, fps: synthetic.fps, detectionRate: 1 })) };
+});
+
+interface Internals {
+  analyser: unknown;
+  ring: unknown;
+  beginThrowSetup(): void;
+  onPose(l: Landmark[] | null, t: number): void;
+}
+
+let clock = 0;
+const FRAME = 33;
+
+function setupController() {
+  const c = new GuidedSessionController();
+  const x = c as unknown as Internals;
+  x.analyser = { init: async () => ({ backend: "worker", delegate: "GPU" }), detect: async () => null, close: () => undefined };
+  x.ring = {
+    take: () => Array.from({ length: 12 }, (_, i) => ({ bitmap: { close: () => undefined }, t: i, mediaTimeS: i / 60 })),
+    clear: () => undefined,
+    start: () => undefined,
+    stop: () => undefined,
+    dispose: () => undefined,
+  };
+  c.activate();
+  return { c, x };
+}
+
+/** Feeds standing poses (and lets speech timers run) until `done` or the time runs out. */
+async function stand(c: GuidedSessionController, x: Internals, done: (s: SessionSnapshot) => boolean, maxMs = 60000) {
+  for (let ms = 0; ms < maxMs && !done(c.getSnapshot()); ms += FRAME) {
+    x.onPose(makePose(), (clock += FRAME));
+    await vi.advanceTimersByTimeAsync(FRAME);
+  }
+}
+
+/** A fast right-wrist sweep, then standing still while the throw is "measured". */
+async function throwOnce(c: GuidedSessionController, x: Internals) {
+  for (let k = 0; k < 6; k++) {
+    x.onPose(makePose({ rightWrist: { x: 0.1 + 0.08 * k, y: 0.45 } }), (clock += FRAME));
+    await vi.advanceTimersByTimeAsync(FRAME);
+  }
+  await stand(c, x, (s) => s.stage === "analysing", 2000);
+  expect(c.getSnapshot().stage).toBe("analysing");
+  // The clip wait and the (fake) pose run.
+  await stand(c, x, (s) => s.stage !== "analysing", 10000);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  clock = 1000;
+  // One clock for poses, timers and the controller's performance.now().
+  vi.spyOn(performance, "now").mockImplementation(() => clock);
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe("GuidedSessionController", () => {
+  it("runs test throws → plan → drills → retest → before/after", async () => {
+    const { c, x } = setupController();
+    x.beginThrowSetup();
+    expect(c.getSnapshot().stage).toBe("setup");
+
+    await stand(c, x, (s) => s.stage === "throwing");
+    expect(c.getSnapshot().stage).toBe("throwing");
+
+    for (let i = 0; i < TEST_THROWS; i++) {
+      await throwOnce(c, x);
+      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
+    }
+    const afterBefore = c.getSnapshot();
+    expect(afterBefore.before).toHaveLength(TEST_THROWS);
+    expect(afterBefore.before.every((t) => t.measured.score.score !== null)).toBe(true);
+    // Hand and style were worked out from the throws (the synthetic thrower is a right-hand backhand).
+    expect(afterBefore.guess).toMatchObject({ handedness: "right", style: "backhand", confidence: "high" });
+
+    // The plan is spoken, then drill one's setup starts.
+    await stand(c, x, (s) => s.stage === "setup" && s.drillIndex === 0);
+    const planned = c.getSnapshot().plan!;
+    expect(planned.drills.length).toBeGreaterThan(0);
+    expect(planned.drills[0]!.status).toBe("now");
+
+    // "Next drill" through every drill.
+    for (let i = 0; i < planned.drills.length; i++) {
+      await stand(c, x, (s) => s.drillIndex === i && s.plan!.drills[i]!.status === "now", 30000);
+      if (i === 0) {
+        // Set up, briefed, and coaching reps.
+        await stand(c, x, (s) => s.stage === "drill" && s.drillHud !== null, 60000);
+        expect(c.getSnapshot().drillHud).toMatchObject({ count: 0, target: planned.drills[0]!.repTarget });
+      }
+      c.nextDrill();
+      expect(c.getSnapshot().plan!.drills[i]!.status).toBe("skipped");
+    }
+
+    // Retest.
+    await stand(c, x, (s) => s.set === "after" && s.stage === "throwing");
+    expect(c.getSnapshot().stage).toBe("throwing");
+    for (let i = 0; i < TEST_THROWS; i++) {
+      await throwOnce(c, x);
+      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
+    }
+    await stand(c, x, (s) => s.stage === "results", 30000);
+    const done = c.getSnapshot();
+    expect(done.stage).toBe("results");
+    expect(done.after).toHaveLength(TEST_THROWS);
+    expect(done.results!.after).not.toBeNull();
+    // Same throw before and after: no change.
+    expect(done.results!.change).toEqual({ delta: 0, clear: false });
+    expect(done.results!.items.length).toBeGreaterThan(0);
+    c.dispose();
+  }, 60000);
+
+  it("re-measures the throws when the person corrects hand or style", async () => {
+    const { c, x } = setupController();
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    await throwOnce(c, x);
+    const first = c.getSnapshot().before[0]!;
+    expect(first.measured.setup.style).toBe("backhand");
+    c.setPlayer("forehand", "right");
+    const again = c.getSnapshot().before[0]!;
+    expect(again.measured.setup.style).toBe("forehand");
+    expect(again.posed).toBe(first.posed);
+    expect(c.getSnapshot().playerSource).toBe("user");
+    c.dispose();
+  }, 30000);
+
+  it("finishing during the test throws shows the results without a retest", async () => {
+    const { c, x } = setupController();
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    await throwOnce(c, x);
+    await stand(c, x, (s) => s.stage === "throwing", 20000);
+    c.finishNow();
+    const s = c.getSnapshot();
+    expect(s.stage).toBe("results");
+    expect(s.results!.after).toBeNull();
+    expect(s.results!.before.score.n).toBe(1);
+    c.dispose();
+  }, 30000);
+});

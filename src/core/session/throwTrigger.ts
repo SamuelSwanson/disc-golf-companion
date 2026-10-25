@@ -103,10 +103,11 @@ export class ThrowTrigger {
     return null;
   }
 
-  /** Forget the motion so far (e.g. while the coach is talking or after a pause). */
+  /** Start listening afresh, cooldown included (e.g. once a throw has been measured, or after a pause). */
   reset(): void {
     this.prev = null;
     this.candidate = null;
+    this.quietUntil = -Infinity;
   }
 
   private scale(l: Landmark[] | null): number | null {

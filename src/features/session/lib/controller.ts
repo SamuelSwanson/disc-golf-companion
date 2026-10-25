@@ -1,20 +1,60 @@
 /**
- * Runs the Guided Session's test throws in the browser (issue #48):
- * camera → live pose (setup + throw trigger) → buffered frames → full analysis → score → voice.
+ * Runs a whole Guided Session in the browser (issues #48–#50). The phone stays put; the voice
+ * leads, and the person only looks at the screen at the end.
  *
- * Flow: setup (spoken corrections, the person moves, never the phone) → "throwing": the person
- * throws whenever they like; the live trigger spots each throw, the buffered frames around it are
- * measured and scored, and the score is spoken → after 3 scored throws, the results: session
- * score, what to work on, and drills. Holds per-frame state outside React like the Live Coach
- * controller; the page subscribes to a snapshot.
+ *   setup → 3 test throws ("before") → plan (score, what to work on, drills) →
+ *   for each drill: turn if needed → setup → brief → reps, slow → medium → game speed →
+ *   turn back → 3 retest throws ("after") → before/after results.
+ *
+ * Test throws: a live wrist-speed trigger spots each throw; the buffered camera frames around it
+ * get the full pose model once (poseThrow), then are measured and scored (measureThrow). The
+ * throwing hand, style and target side are guessed from the throws (#49) and every throw is
+ * re-measured when that guess, or the person's own choice, changes.
+ *
+ * Per-frame state lives outside React like the Live Coach controller; the page subscribes to a
+ * snapshot.
  */
-import { CueThrottler, FpsMeter, initialLiveModel, SetupTracker, type CheckStatus, type LiveContext, type SetupState } from "../../../core/live";
+import {
+  CueThrottler,
+  FpsMeter,
+  initialLiveModel,
+  isLiveCheck,
+  LiveViewEngine,
+  SetupTracker,
+  viewFraming,
+  FRAMING_TEXT,
+  type CheckStatus,
+  type CueRequest,
+  type LiveCheckState,
+  type LiveContext,
+  type LiveView,
+  type SetupState,
+} from "../../../core/live";
 import { facing as facingOf } from "../../../core/live/setup";
 import { getThrowSides } from "../../../core/pose/sides";
 import type { Handedness, Landmark, ThrowSetup, ThrowStyle } from "../../../core/pose/types";
-import { combineFindings, focusDrills, sessionScore, ThrowTrigger, type ScoreItem, type SessionFocus, type SessionScore, type ThrowDetection } from "../../../core/session";
-import type { CoachingResult } from "../../../core/coaching/types";
+import {
+  combineFindings,
+  combineGuesses,
+  compareItems,
+  compareScores,
+  guessThrower,
+  pickDrillView,
+  planDrills,
+  sessionScore,
+  tempoLadder,
+  ThrowTrigger,
+  turnLine,
+  type ItemChange,
+  type LadderStage,
+  type ScoreChange,
+  type SessionFocus,
+  type SessionScore,
+  type ThrowDetection,
+  type ThrowerGuess,
+} from "../../../core/session";
 import { getDrill } from "../../../content/drills";
+import type { Drill } from "../../../content/schema";
 import { initFirstAvailable, type PoseDetector } from "../../../video/detector";
 import { FrameRing } from "../../../video/frameRing";
 import { cameraErrorFrom, countCameras, LivePoseDetector, openCamera, stopStream, streamFacing, type CameraErrorCode, type CameraFacing } from "../../../video/liveCamera";
@@ -22,49 +62,88 @@ import { MainThreadPoseDetector } from "../../../video/mainThreadDetector";
 import { WorkerPoseDetector } from "../../../video/workerDetector";
 import { targetDirFromSide, type TargetSide } from "../../live-coach/lib/controller";
 import { drawOverlay } from "../../live-coach/lib/drawOverlay";
+import { arcLandmarks } from "../../live-coach/lib/overlayMath";
 import { loadPrefs, savePrefs, type LivePrefs, type ModelPref } from "../../live-coach/lib/prefs";
 import { Voice, type VoicePrefs } from "../../live-coach/lib/voice";
-import { analyseThrow } from "./analyseThrow";
-import { SESSION_PLACEMENT, sessionSetupText, throwWord, type SessionView } from "./wording";
+import { formatValue } from "../../live-coach/lib/wording";
+import { measureThrow, poseThrow, type MeasuredThrow, type PosedThrow } from "./analyseThrow";
+import { playerWords, SESSION_PLACEMENT, sessionSetupText, throwWord, type SessionView } from "./wording";
 
 export const TEST_THROWS = 3;
-/** Give up on scoring after this many tries (unscorable throws don't count toward the 3). */
+/** Give up on scoring after this many tries per set (unscorable throws don't count toward the 3). */
 export const MAX_ATTEMPTS = 6;
 /** Buffered frames kept around each throw's fastest moment (the run-up and plant come before it). */
 export const CLIP_BEFORE_MS = 2000;
 export const CLIP_AFTER_MS = 700;
 
-export type SessionStage = "intro" | "starting" | "setup" | "throwing" | "analysing" | "results" | "error";
+export type SessionStage = "intro" | "starting" | "setup" | "throwing" | "analysing" | "talking" | "drill" | "results" | "error";
+export type ThrowSet = "before" | "after";
 
 export interface TestThrow {
-  /** 0-based attempt number. */
+  /** 0-based attempt number within its set. */
   attempt: number;
-  score: number | null;
-  items: ScoreItem[];
-  fps: number;
-  detectionRate: number;
-  /** Fastest wrist at the trigger (null when scored by hand). */
-  wrist: "left" | "right" | null;
-  coaching: CoachingResult | null;
+  posed: PosedThrow;
+  measured: MeasuredThrow;
+  guess: ThrowerGuess | null;
+  /** Scored by the "score the last seconds" button rather than the trigger. */
+  manual: boolean;
+}
+
+export interface PlannedDrill {
+  id: string;
+  name: string;
+  viewIndex: number;
+  view: LiveView;
+  repTarget: number;
+  /** Reps done (when finished or skipped). */
+  reps: number;
+  status: "todo" | "now" | "done" | "skipped";
+}
+
+export interface DrillHud {
+  count: number;
+  target: number;
+  tempo: LadderStage["tempo"];
+  checks: LiveCheckState[];
+  personVisible: boolean;
+  stepCue: string | null;
+}
+
+export interface SetPart {
+  score: SessionScore;
+  focus: SessionFocus[];
 }
 
 export interface SessionResults {
-  score: SessionScore;
-  focus: SessionFocus[];
-  drillIds: string[];
+  before: SetPart;
+  after: SetPart | null;
+  change: ScoreChange | null;
+  items: ItemChange[];
 }
 
 export interface SessionSnapshot {
   stage: SessionStage;
+  /** Which throws the test-throw stages are collecting. */
+  set: ThrowSet;
   error: { code: CameraErrorCode | "model"; message: string } | null;
   paused: boolean;
   view: SessionView;
+  /** Which way the person is standing relative to the phone right now. */
+  orientation: LiveView;
   style: ThrowStyle;
   handedness: Handedness;
+  /** auto: hand and style follow the guess from the throws; user: as picked. */
+  playerSource: "auto" | "user";
+  /** The latest combined guess (shown so a wrong one can be corrected). */
+  guess: ThrowerGuess | null;
   targetSide: TargetSide;
   targetSideSource: "default" | "auto" | "user";
-  setup: { text: string; progress: number } | null;
-  throws: TestThrow[];
+  setup: { text: string; progress: number; framing: string } | null;
+  before: TestThrow[];
+  after: TestThrow[];
+  plan: { focus: SessionFocus[]; drills: PlannedDrill[] } | null;
+  drillIndex: number;
+  drillHud: DrillHud | null;
   results: SessionResults | null;
   caption: string;
   edge: CheckStatus;
@@ -75,8 +154,11 @@ export interface SessionSnapshot {
   prefs: LivePrefs;
   speechSupported: boolean;
   cameraCount: number;
-  notices: string[];
+  startedAt: string;
 }
+
+/** What the setup stage is preparing for. */
+type SetupFor = { kind: "throws" } | { kind: "drill"; index: number };
 
 function isMobile(): boolean {
   const uad = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData;
@@ -85,6 +167,11 @@ function isMobile(): boolean {
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** As you face the phone, the target on your right is the raw image's left (see live-coach targetDirFromSide). */
+function sideFromImageDir(dir: 1 | -1): TargetSide {
+  return dir === 1 ? "left" : "right";
+}
 
 export class GuidedSessionController {
   private snap: SessionSnapshot;
@@ -98,28 +185,45 @@ export class GuidedSessionController {
   private ring = new FrameRing({ keepMs: CLIP_BEFORE_MS + CLIP_AFTER_MS + 800, maxWidth: 640 });
   private trigger: ThrowTrigger | null = null;
   private setupTracker: SetupTracker | null = null;
+  private setupFor: SetupFor = { kind: "throws" };
   private throttler = new CueThrottler({ minGapMs: 1500, keyCooldownMs: 8000 });
+  private engine: LiveViewEngine | null = null;
+  private ladder: LadderStage[] = [];
+  private ladderIndex = 0;
+  private completingSince: number | null = null;
   private fps = new FpsMeter();
   private raf = 0;
   private lastHud = 0;
   private attempts = 0;
+  private analyses = 0;
+  private announced: string | null = null;
   private wakeLock: { release(): Promise<void> } | null = null;
   private disposed = false;
   private token = 0;
+  /** The spoken step in progress, restarted after a pause (cancelling speech drops its "done"). */
+  private chain: { lines: string[]; k: number; then?: () => void } | null = null;
 
   constructor() {
     const prefs = loadPrefs();
     this.snap = {
       stage: "intro",
+      set: "before",
       error: null,
       paused: false,
       view: "side",
+      orientation: "side",
       style: "backhand",
       handedness: "right",
+      playerSource: "auto",
+      guess: null,
       targetSide: "right",
       targetSideSource: "default",
       setup: null,
-      throws: [],
+      before: [],
+      after: [],
+      plan: null,
+      drillIndex: -1,
+      drillHud: null,
       results: null,
       caption: "",
       edge: "unknown",
@@ -130,9 +234,9 @@ export class GuidedSessionController {
       prefs,
       speechSupported: this.voice.supported,
       cameraCount: 0,
-      notices: [],
+      startedAt: "",
     };
-    this.setPlayer("backhand", "right");
+    this.applyPlayer("backhand", "right");
   }
 
   activate(): void {
@@ -152,18 +256,37 @@ export class GuidedSessionController {
   }
 
   // ---------- configuration ----------
+  /** Defaults from Settings (before the session starts). */
+  setDefaults(style: ThrowStyle, handedness: Handedness): void {
+    if (this.snap.stage === "intro") this.applyPlayer(style, handedness);
+  }
+
+  /** The person picked hand / style themselves: stop guessing, and re-measure any throws. */
   setPlayer(style: ThrowStyle, handedness: Handedness): void {
+    this.set({ playerSource: "user" });
+    this.applyPlayer(style, handedness);
+    this.remeasureAll();
+  }
+
+  /** Let the throws decide hand and style again. */
+  setAutoPlayer(on: boolean): void {
+    this.set({ playerSource: on ? "auto" : "user" });
+    if (on) this.adoptGuess();
+  }
+
+  private applyPlayer(style: ThrowStyle, handedness: Handedness): void {
     this.set({ style, handedness });
     // Side-on, facing the phone, the plant-foot side leads toward the target.
     if (this.snap.targetSideSource === "default") this.set({ targetSide: getThrowSides(style, handedness).plantFoot });
   }
 
   setView(view: SessionView): void {
-    if (this.snap.stage === "intro") this.set({ view });
+    if (this.snap.stage === "intro") this.set({ view, orientation: view });
   }
 
   setTargetSide(side: TargetSide): void {
     this.set({ targetSide: side, targetSideSource: "user" });
+    this.setupTracker?.setContext(this.setupContext());
   }
 
   setVoicePrefs(p: Partial<VoicePrefs>): void {
@@ -171,6 +294,7 @@ export class GuidedSessionController {
     savePrefs(prefs);
     if (p.muted) this.voice.cancel();
     this.throttler.rate = prefs.voice.rate;
+    if (this.engine) this.engine.throttler.rate = prefs.voice.rate;
     this.set({ prefs });
   }
 
@@ -195,15 +319,16 @@ export class GuidedSessionController {
     }
   }
 
-  /** The analysis setup for the current view and target side. */
-  throwSetup(): ThrowSetup {
+  /** The analysis setup for one test throw (its own target direction when it was guessed). */
+  throwSetup(t?: Pick<TestThrow, "guess"> | null): ThrowSetup {
     const s = this.snap;
+    const side = s.targetSideSource !== "user" && t?.guess && t.guess.targetDirection !== "away-from-camera" ? t.guess.targetDirection : null;
     const dir = targetDirFromSide(s.targetSide);
     return {
       style: s.style,
       handedness: s.handedness,
       view: s.view,
-      targetDirection: s.view === "rear" ? "away-from-camera" : dir === 1 ? "image-right" : "image-left",
+      targetDirection: s.view === "rear" ? "away-from-camera" : (side ?? (dir === 1 ? "image-right" : "image-left")),
     };
   }
 
@@ -211,7 +336,7 @@ export class GuidedSessionController {
   /** Must be called from a tap/click (unlocks speech). */
   async start(): Promise<void> {
     this.voice.unlock();
-    this.set({ stage: "starting", error: null, notices: [], throws: [], results: null });
+    this.set({ stage: "starting", error: null, before: [], after: [], plan: null, results: null, set: "before", startedAt: new Date().toISOString(), orientation: this.snap.view });
     this.attempts = 0;
     try {
       await this.openStream(this.snap.prefs.facing);
@@ -241,8 +366,7 @@ export class GuidedSessionController {
     if (this.disposed) return this.releaseDevices();
     void this.requestWakeLock();
     this.set({ cameraCount: await countCameras() });
-    if (this.video) this.ring.start(this.video);
-    this.beginSetup();
+    this.beginThrowSetup();
     this.loop();
   }
 
@@ -269,17 +393,31 @@ export class GuidedSessionController {
   /** Testing aid: score the last few seconds now (when the automatic trigger missed a throw). */
   scoreLastSeconds(): void {
     if (this.snap.stage !== "throwing") return;
-    const now = performance.now();
-    void this.onThrow({ peakT: now - CLIP_AFTER_MS, wrist: "right", peakBhPerS: 0 }, true);
+    void this.onThrow({ peakT: performance.now() - CLIP_AFTER_MS, wrist: "right", peakBhPerS: 0 }, true);
   }
 
+  /** "Next drill": end this drill now (also skips a drill still being set up). */
+  nextDrill(): void {
+    if (this.snap.plan?.drills[this.snap.drillIndex]?.status !== "now" || this.snap.set === "after") return;
+    if (this.snap.stage === "drill" || this.snap.stage === "setup" || this.snap.stage === "talking") this.endDrill((this.engine?.count ?? 0) === 0);
+  }
+
+  /** Skip whatever is left before the retest (drills), or end the session from the test throws. */
   finishNow(): void {
-    if (this.snap.stage === "setup" || this.snap.stage === "throwing") this.finish();
+    const s = this.snap;
+    if (s.stage === "intro" || s.stage === "results" || s.stage === "error" || s.stage === "starting") return;
+    if (s.set === "before" && s.plan === null) return this.complete();
+    if (s.set === "before") {
+      this.markDrill(s.drillIndex, "skipped");
+      return this.beginRetest();
+    }
+    this.complete();
   }
 
   dispose(): void {
     this.disposed = true;
     this.token++;
+    this.chain = null;
     cancelAnimationFrame(this.raf);
     document.removeEventListener("visibilitychange", this.onVisibility);
     this.voice.dispose();
@@ -301,13 +439,17 @@ export class GuidedSessionController {
 
   private onVisibility = (): void => {
     if (document.hidden) {
+      if (this.snap.paused) return;
       this.set({ paused: true });
       this.voice.cancel();
       this.throttler.clearQueue();
+      this.engine?.throttler.clearQueue();
       this.trigger?.reset();
     } else if (this.snap.paused) {
       this.set({ paused: false });
       void this.requestWakeLock();
+      const c = this.chain;
+      if (c) this.sayAll(c.lines.slice(c.k), c.then);
     }
   };
 
@@ -326,56 +468,96 @@ export class GuidedSessionController {
     this.voice.speak(text, this.snap.prefs.voice, then);
   }
 
+  /** Says lines in order, then runs `then`. A newer flow step (token) or a pause stops it; resume restarts it. */
   private sayAll(lines: string[], then?: () => void): void {
     const token = this.token;
-    const next = (k: number) => {
-      if (token !== this.token || this.disposed) return;
-      if (k >= lines.length) return then?.();
-      this.say(lines[k]!, () => next(k + 1));
+    const chain = { lines, k: 0, then };
+    this.chain = chain;
+    const next = () => {
+      if (token !== this.token || this.disposed || this.chain !== chain || this.snap.paused) return;
+      if (chain.k >= lines.length) {
+        this.chain = null;
+        return then?.();
+      }
+      this.say(lines[chain.k]!, () => {
+        chain.k++;
+        next();
+      });
     };
-    next(0);
+    next();
   }
 
-  // ---------- flow ----------
-  private context(calib?: SetupState | null): LiveContext {
+  private sayCue(cue: CueRequest, throttler: CueThrottler): void {
+    this.set({ caption: cue.text });
+    this.voice.speak(cue.text, this.snap.prefs.voice, () => throttler.done(performance.now()));
+  }
+
+  // ---------- contexts ----------
+  private currentDrill(): { drill: Drill; planned: PlannedDrill } | null {
+    const p = this.snap.plan?.drills[this.snap.drillIndex];
+    const drill = p ? getDrill(p.id) : undefined;
+    return p && drill?.live ? { drill, planned: p } : null;
+  }
+
+  private setupContext(calib?: SetupState | null): LiveContext {
     const v = this.video;
+    const d = this.setupFor.kind === "drill" ? this.currentDrill() : null;
+    const view: LiveView = d ? d.planned.view : this.snap.view;
     return {
       style: this.snap.style,
       handedness: this.snap.handedness,
-      view: this.snap.view,
-      framing: "full-body",
+      view,
+      framing: d ? viewFraming(d.drill.live!.views[d.planned.viewIndex]!) : "full-body",
       aspect: v && v.videoWidth > 0 ? v.videoWidth / v.videoHeight : this.snap.videoAspect,
-      targetDir: this.snap.view === "side" ? targetDirFromSide(this.snap.targetSide) : null,
+      targetDir: view === "side" ? targetDirFromSide(this.snap.targetSide) : null,
       bodyHeight: calib?.bodyHeight ?? null,
       maxShoulderWidth: calib?.maxShoulderWidth ?? null,
     };
   }
 
-  private beginSetup(): void {
+  // ---------- flow: test throws ----------
+  private beginSetup(setupFor: SetupFor, lines: string[]): void {
     this.token++;
-    this.set({ stage: "setup", setup: { text: "Getting the camera ready…", progress: 0 } });
-    this.setupTracker = new SetupTracker(this.context(), { needsTarget: false });
-    const text = `Let's see your throw. ${SESSION_PLACEMENT[this.snap.view]} I'll tell you when you're set.`;
-    this.set({ caption: text });
-    this.throttler.offer({ key: `placement-${Date.now()}`, text, kind: "info", priority: 90, maxDelayMs: 10000 }, performance.now());
+    this.setupFor = setupFor;
+    this.engine = null;
+    const ctx = this.setupContext();
+    const d = setupFor.kind === "drill" ? this.currentDrill() : null;
+    const required = d ? d.drill.live!.views[d.planned.viewIndex]!.requiredLandmarks : undefined;
+    this.setupTracker = new SetupTracker(ctx, { needsTarget: false, required });
+    this.set({ stage: "setup", setup: { text: "Checking…", progress: 0, framing: FRAMING_TEXT[ctx.framing].show }, drillHud: null, orientation: ctx.view });
+    // Spoken through sayAll so a pause can restart it; setup corrections wait until it's done.
+    this.sayAll(lines);
+  }
+
+  private beginThrowSetup(): void {
+    this.ring.clear();
+    if (this.video) this.ring.start(this.video);
+    this.beginSetup({ kind: "throws" }, [`Let's see your throw. ${SESSION_PLACEMENT[this.snap.view]} I'll tell you when you're set.`]);
   }
 
   private beginThrows(st: SetupState): void {
     this.voice.cancel();
     this.throttler.clearQueue();
-    const ctx = this.context(st);
+    this.token++;
+    const ctx = this.setupContext(st);
     this.trigger = new ThrowTrigger(ctx.aspect);
     this.trigger.setBodyHeight(st.bodyHeight);
+    this.attempts = 0;
     this.set({ stage: "throwing", setup: null });
-    this.sayAll([
-      "You're set.",
-      `Make ${TEST_THROWS} throws, at your normal speed. I'll score each one. Throw ${throwWord(0)}, whenever you're ready.`,
-    ]);
+    const intro = this.snap.set === "before" ? `Make ${TEST_THROWS} throws, at your normal speed. I'll score each one.` : `${TEST_THROWS} more throws, just like the first ones.`;
+    this.sayAll(["You're set.", `${intro} Throw ${throwWord(0)}, whenever you're ready.`]);
+  }
+
+  private throwsOf(set: ThrowSet): TestThrow[] {
+    return set === "before" ? this.snap.before : this.snap.after;
   }
 
   private async onThrow(det: ThrowDetection, manual = false): Promise<void> {
     const token = ++this.token;
+    this.chain = null;
+    const set = this.snap.set;
     this.attempts++;
+    this.analyses++;
     this.set({ stage: "analysing" });
     this.voice.cancel();
     this.throttler.clearQueue();
@@ -385,13 +567,14 @@ export class GuidedSessionController {
     if (token !== this.token || this.disposed) return;
     const frames = this.ring.take(det.peakT - CLIP_BEFORE_MS, det.peakT + CLIP_AFTER_MS);
     this.ring.clear();
-    const analyser = this.analyser;
     let result: TestThrow | null = null;
-    if (analyser && frames.length >= 10) {
+    if (this.analyser && frames.length >= 10) {
       try {
-        const a = await analyseThrow(frames, analyser, { setup: this.throwSetup(), aspect: this.snap.videoAspect, timestampOffsetMs: this.attempts * 600_000 });
-        result = { attempt: this.attempts - 1, score: a.score.score, items: a.score.items, fps: a.fps, detectionRate: a.detectionRate, wrist: manual ? null : det.wrist, coaching: a.coaching };
-        for (const e of a.errors) console.warn("[session]", e);
+        const posed = await poseThrow(frames, this.analyser, this.analyses * 600_000);
+        const guess = guessThrower(posed.frames, this.snap.view, this.snap.videoAspect);
+        const draft = { attempt: this.attempts - 1, posed, guess, manual };
+        result = { ...draft, measured: measureThrow(posed, this.throwSetup(draft), this.snap.videoAspect) };
+        for (const e of result.measured.errors) console.warn("[session]", e);
       } catch (e) {
         console.warn("[session] analysis failed", e);
       }
@@ -399,34 +582,195 @@ export class GuidedSessionController {
       for (const f of frames) f.bitmap.close();
     }
     if (token !== this.token || this.disposed) return;
-    const throws = result ? [...this.snap.throws, result] : this.snap.throws;
-    this.set({ throws });
-    const scored = throws.filter((t) => t.score !== null).length;
     const lines: string[] = [];
-    if (result?.score != null) lines.push(`Throw ${throwWord(scored - 1)}: ${result.score}.`);
-    else lines.push("I couldn't see that throw well enough to score it. Keep your whole body in the picture, from the run-up to the follow-through.");
-    if (scored >= TEST_THROWS || this.attempts >= MAX_ATTEMPTS) return this.sayAll(lines, () => this.finish());
+    if (result) {
+      this.set(set === "before" ? { before: [...this.snap.before, result] } : { after: [...this.snap.after, result] });
+      const announce = this.adoptGuess();
+      // adoptGuess may have re-measured this throw: read its score back.
+      result = this.throwsOf(set).at(-1)!;
+      if (announce) lines.push(announce);
+    }
+    const scored = this.throwsOf(set).filter((t) => t.measured.score.score !== null).length;
+    if (result?.measured.score.score != null) lines.unshift(`Throw ${throwWord(scored - 1)}: ${result.measured.score.score}.`);
+    else lines.unshift("I couldn't see that throw well enough to score it. Keep your whole body in the picture, from the run-up to the follow-through.");
+    if (scored >= TEST_THROWS || this.attempts >= MAX_ATTEMPTS) {
+      this.set({ stage: "talking" });
+      return this.sayAll(lines, () => (set === "before" ? this.beginPlan() : this.complete()));
+    }
     lines.push(`Throw ${throwWord(scored)}, when you're ready.`);
     this.trigger?.reset();
     this.set({ stage: "throwing" });
     this.sayAll(lines);
   }
 
-  private finish(): void {
+  /**
+   * Auto mode: follow the combined guess from all test throws when it's confident. Re-measures
+   * the throws when hand or style changed. Returns a line to say when the answer is new.
+   */
+  private adoptGuess(): string | null {
+    const guess = combineGuesses([...this.snap.before, ...this.snap.after].map((t) => t.guess));
+    this.set({ guess });
+    if (this.snap.view === "side" && this.snap.targetSideSource !== "user") {
+      const last = [...this.snap.before, ...this.snap.after].reverse().find((t) => t.guess)?.guess;
+      const d = last?.targetDirection;
+      if (d === "image-left" || d === "image-right") this.set({ targetSide: sideFromImageDir(d === "image-right" ? 1 : -1), targetSideSource: "auto" });
+    }
+    if (this.snap.playerSource !== "auto" || !guess || guess.confidence !== "high") {
+      this.remeasureAll();
+      return null;
+    }
+    this.applyPlayer(guess.style, guess.handedness);
+    this.remeasureAll();
+    const key = `${guess.handedness}-${guess.style}`;
+    if (key === this.announced) return null;
+    this.announced = key;
+    return `Looks like a ${playerWords(guess.style, guess.handedness)}. If that's not right, change it on the screen.`;
+  }
+
+  /** Re-measure every test throw with the current hand, style and target side (cheap: pose is kept). */
+  private remeasureAll(): void {
+    const redo = (ts: TestThrow[]) => ts.map((t) => {
+      const setup = this.throwSetup(t);
+      const s = t.measured.setup;
+      if (s.style === setup.style && s.handedness === setup.handedness && s.targetDirection === setup.targetDirection) return t;
+      return { ...t, measured: measureThrow(t.posed, setup, this.snap.videoAspect) };
+    });
+    this.set({ before: redo(this.snap.before), after: redo(this.snap.after) });
+    if (this.snap.results) this.set({ results: this.buildResults() });
+  }
+
+  // ---------- flow: plan and drills ----------
+  private part(throws: TestThrow[]): SetPart {
+    const scoredThrows = throws.filter((t) => t.measured.score.score !== null);
+    return { score: sessionScore(throws.map((t) => t.measured.score.score)), focus: combineFindings(scoredThrows.map((t) => t.measured.coaching)) };
+  }
+
+  private beginPlan(): void {
+    this.ring.stop();
+    this.ring.clear();
+    const before = this.part(this.snap.before);
+    const ids = planDrills(before.focus, this.snap.style, getDrill);
+    const drills: PlannedDrill[] = ids.map((id) => {
+      const d = getDrill(id)!;
+      const viewIndex = pickDrillView(d.live!, this.snap.view);
+      const v = d.live!.views[viewIndex]!;
+      return { id, name: d.name.replace(/\s*\(Live\)$/, ""), viewIndex, view: v.view, repTarget: v.repTarget, reps: 0, status: "todo" };
+    });
+    this.set({ stage: "talking", plan: { focus: before.focus, drills } });
+    const lines: string[] = [];
+    if (before.score.score === null) lines.push("I couldn't score those throws, so let's go straight to some drills.");
+    else lines.push(`Your score is ${before.score.score} out of 100.`);
+    if (before.focus[0]) lines.push(`The main thing to work on: ${before.focus[0].title}.`);
+    lines.push(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS} more throws to see what changed.`);
+    this.sayAll(lines, () => this.beginDrill(0));
+  }
+
+  private markDrill(i: number, status: PlannedDrill["status"], reps?: number): void {
+    const plan = this.snap.plan;
+    if (!plan || !plan.drills[i]) return;
+    const drills = plan.drills.map((d, k) => (k === i ? { ...d, status, reps: reps ?? d.reps } : d));
+    this.set({ plan: { ...plan, drills } });
+  }
+
+  private beginDrill(i: number): void {
+    const p = this.snap.plan?.drills[i];
+    if (!p) return this.beginRetest();
+    this.set({ drillIndex: i });
+    this.markDrill(i, "now");
+    const d = this.currentDrill()!;
+    const v = d.drill.live!.views[d.planned.viewIndex]!;
+    const turn = turnLine(this.snap.orientation, v.view);
+    const framing = FRAMING_TEXT[viewFraming(v)].say;
+    this.beginSetup({ kind: "drill", index: i }, [`Drill ${throwWord(i)}: ${d.planned.name}.`, ...(turn ? [turn] : []), framing]);
+  }
+
+  private beginDrillReps(st: SetupState): void {
+    this.voice.cancel();
+    this.throttler.clearQueue();
     this.token++;
+    const d = this.currentDrill();
+    if (!d) return this.beginRetest();
+    const script = d.drill.live!;
+    const v = script.views[d.planned.viewIndex]!;
+    this.ladder = tempoLadder(script.repType, v.repTarget);
+    this.ladderIndex = 0;
+    const lines = ["That's set up.", script.intro];
+    if (this.snap.drillIndex === 0) lines.push(script.safety);
+    lines.push(v.instructions);
+    if (this.ladder.length > 1) lines.push("We'll start slow, then speed up.");
+    lines.push("Go when you're ready.");
+    const ctx = this.setupContext(st);
+    this.set({ stage: "talking", setup: null });
+    this.sayAll(lines, () => {
+      const th = new CueThrottler();
+      th.rate = this.snap.prefs.voice.rate;
+      const first = this.ladder[0]!;
+      this.engine = new LiveViewEngine(script, d.planned.viewIndex, ctx, th, {
+        tempo: first.tempo ?? script.sequence?.defaultTempo,
+        speechLatencyMs: this.voice.latency.latencyMs,
+      });
+      this.completingSince = null;
+      this.set({ stage: "drill" });
+    });
+  }
+
+  private endDrill(skipped: boolean): void {
+    const i = this.snap.drillIndex;
+    this.markDrill(i, skipped ? "skipped" : "done", this.engine?.count ?? 0);
+    this.engine = null;
+    this.token++;
+    this.voice.cancel();
+    const next = i + 1;
+    const more = !!this.snap.plan?.drills[next];
+    this.set({ stage: "talking", drillHud: null });
+    this.sayAll([skipped ? "Okay, moving on." : "Nice work. That's the drill done."], () => (more ? this.beginDrill(next) : this.beginRetest()));
+  }
+
+  private beginRetest(): void {
+    this.engine = null;
+    this.set({ set: "after", drillIndex: -1, drillHud: null });
+    const turn = turnLine(this.snap.orientation, this.snap.view);
+    this.ring.clear();
+    if (this.video) this.ring.start(this.video);
+    this.beginSetup({ kind: "throws" }, ["Time for your retest.", ...(turn ? [turn] : []), "Stand where you threw from before."]);
+  }
+
+  // ---------- flow: results ----------
+  private buildResults(): SessionResults {
+    const before = this.part(this.snap.before);
+    const after = this.snap.after.length ? this.part(this.snap.after) : null;
+    const scoredItems = (ts: TestThrow[]) => ts.filter((t) => t.measured.score.score !== null).map((t) => t.measured.score.items);
+    return {
+      before,
+      after,
+      change: after ? compareScores(before.score, after.score) : null,
+      items: after ? compareItems(scoredItems(this.snap.before), scoredItems(this.snap.after)) : [],
+    };
+  }
+
+  private complete(): void {
+    this.token++;
+    this.chain = null;
+    this.engine = null;
     cancelAnimationFrame(this.raf);
-    const throws = this.snap.throws;
-    const score = sessionScore(throws.map((t) => t.score));
-    const focus = combineFindings(throws.filter((t) => t.score !== null).map((t) => t.coaching));
-    const drillIds = focusDrills(focus);
-    this.set({ stage: "results", results: { score, focus, drillIds }, setup: null });
+    const results = this.buildResults();
+    this.set({ stage: "results", results, setup: null, drillHud: null });
     this.releaseDevices();
     const lines: string[] = [];
-    if (score.score === null) lines.push("I couldn't score any throws this time. Check the setup tips on the screen and try again.");
-    else lines.push(`That's it. Your score is ${score.score} out of 100.`);
-    if (focus[0]) lines.push(`The main thing to work on: ${focus[0].title}.`);
-    const names = drillIds.map((id) => getDrill(id)?.name).filter((n): n is string => !!n);
-    if (names.length) lines.push(`Drills that help: ${names.map((n, i) => `${throwWord(i)}, ${n}`).join(". ")}.`);
+    const b = results.before.score.score, a = results.after?.score.score ?? null;
+    if (results.after && a !== null && b !== null) {
+      lines.push(`Complete. Before, ${b}. After, ${a}.`);
+      const c = results.change!;
+      if (c.clear) lines.push(c.delta > 0 ? `That's up ${c.delta} points. Nice work.` : `That's down ${-c.delta} points. New movements often get worse before they get better.`);
+      else lines.push("That's within the normal throw-to-throw wobble, so keep at it.");
+      const best = results.items.find((x) => x.delta >= 0.25);
+      if (best) lines.push(`Biggest improvement: ${best.label}.`);
+    } else if (b !== null) {
+      lines.push(`Your score is ${b} out of 100.`);
+      if (results.before.focus[0]) lines.push(`The main thing to work on: ${results.before.focus[0].title}.`);
+    } else {
+      lines.push("I couldn't score any throws this time. Check the setup tips on the screen and try again.");
+    }
     lines.push("The details are on the screen.");
     this.sayAll(lines);
   }
@@ -453,6 +797,7 @@ export class GuidedSessionController {
     const stage = this.snap.stage;
     let edge: CheckStatus = "unknown";
     let arrow: 1 | -1 | null = null;
+    let arc: Parameters<typeof drawOverlay>[2]["arc"] = null;
 
     if ((stage === "setup" || stage === "throwing") && this.setupTracker) {
       const st = this.setupTracker.step(l, t);
@@ -461,20 +806,24 @@ export class GuidedSessionController {
       const words = primary ? sessionSetupText(primary, facingOf(l, this.snap.videoAspect)) : null;
       if (primary === "shift-image-left") arrow = -1;
       if (primary === "shift-image-right") arrow = 1;
-      // While throwing, people walk off to fetch discs: only nag about the picture during setup.
-      if (words && stage === "setup") this.throttler.offer({ key: `setup:${primary}`, text: words.say, kind: "setup", priority: 50, maxDelayMs: 3000 }, t);
-      const cue = this.throttler.next(t);
-      if (cue) {
-        this.set({ caption: cue.text });
-        this.voice.speak(cue.text, this.snap.prefs.voice, () => this.throttler.done(performance.now()));
+      // While throwing, people walk off to fetch discs: only nag about the picture during setup,
+      // and only once the step's own instructions have been said.
+      if (stage === "setup" && !this.chain) {
+        if (words) this.throttler.offer({ key: `setup:${primary}`, text: words.say, kind: "setup", priority: 50, maxDelayMs: 3000 }, t);
+        const cue = this.throttler.next(t);
+        if (cue) this.sayCue(cue, this.throttler);
       }
       edge = primary === "no-person" ? "fail" : primary ? "warn" : "pass";
       if (stage === "setup") {
         if (t - this.lastHud > 100) {
           this.lastHud = t;
-          this.set({ setup: { text: words?.show ?? (st.progress > 0 ? "Looks good. Hold still…" : "Checking…"), progress: st.progress }, liveFps: this.fps.fps() });
+          const setup = this.snap.setup;
+          this.set({ setup: { text: words?.show ?? (st.progress > 0 ? "Looks good. Hold still…" : "Checking…"), progress: st.progress, framing: setup?.framing ?? "" }, liveFps: this.fps.fps() });
         }
-        if (st.ready) this.beginThrows(st);
+        if (st.ready && !this.chain) {
+          if (this.setupFor.kind === "throws") this.beginThrows(st);
+          else this.beginDrillReps(st);
+        }
       } else {
         if (t - this.lastHud > 500) {
           this.lastHud = t;
@@ -483,18 +832,52 @@ export class GuidedSessionController {
         const det = this.trigger?.step(l, t);
         if (det) void this.onThrow(det);
       }
+    } else if (stage === "drill" && this.engine) {
+      const e = this.engine;
+      if (this.voice.latency.measured) e.setSpeechLatency(this.voice.latency.latencyMs);
+      const out = e.step(l, t);
+      // Tempo ladder: speed up once this stage's reps are done.
+      const stageNow = this.ladder[this.ladderIndex];
+      if (stageNow && out.count >= stageNow.untilRep && this.ladderIndex < this.ladder.length - 1) {
+        this.ladderIndex++;
+        const next = this.ladder[this.ladderIndex]!;
+        if (next.tempo) e.setTempo(next.tempo);
+        if (next.say) e.throttler.offer({ key: `ladder-${this.ladderIndex}`, text: next.say, kind: "info", priority: 95, maxDelayMs: 6000 }, t);
+      }
+      // The ladder line goes through the engine's throttler, so it never talks over a step call.
+      if (out.cue) this.sayCue(out.cue, e.throttler);
+      const focus = out.focus;
+      if (focus && !focus.afterRep) {
+        const spec = e.checks.find((c) => c.id === focus.id);
+        const pts = spec && isLiveCheck(spec) ? arcLandmarks(spec.measure, this.snap.style, this.snap.handedness, l) : null;
+        if (pts) arc = { points: pts, status: focus.status, text: formatValue(focus.value, focus.unit) };
+      }
+      edge = out.personVisible ? (focus?.status ?? "unknown") : "fail";
+      if (t - this.lastHud > 100 || out.rep) {
+        this.lastHud = t;
+        this.set({
+          drillHud: { count: out.count, target: out.target, tempo: this.ladder[this.ladderIndex]?.tempo ?? null, checks: out.checks, personVisible: out.personVisible, stepCue: out.sequence?.cue ?? null },
+          liveFps: this.fps.fps(),
+        });
+      }
+      if (out.viewComplete && this.completingSince === null) this.completingSince = t;
+      if (this.completingSince !== null && t - this.completingSince > 1200 && !e.throttler.isBusy(t)) {
+        this.completingSince = null;
+        this.endDrill(false);
+      }
     }
     if (edge !== this.snap.edge) this.set({ edge });
-    if (this.canvas) drawOverlay(this.canvas, l, { mirror: this.snap.mirrored, arrow, skeleton: true });
+    if (this.canvas) drawOverlay(this.canvas, l, { mirror: this.snap.mirrored, arrow, arc, skeleton: true });
   }
 
   /** Side view, target side not chosen by hand: follow the stance once it is consistent. */
   private maybeAdoptTarget(st: SetupState, t: number): void {
-    if (this.snap.view !== "side" || this.snap.targetSideSource === "user" || st.detectedTargetDir === null) return;
-    const side: TargetSide = st.detectedTargetDir === -1 ? "right" : "left";
+    const view = this.setupContext().view;
+    if (view !== "side" || this.snap.targetSideSource === "user" || st.detectedTargetDir === null) return;
+    const side = sideFromImageDir(st.detectedTargetDir);
     if (side === this.snap.targetSide && this.snap.targetSideSource === "auto") return;
     this.set({ targetSide: side, targetSideSource: "auto" });
-    this.setupTracker?.setContext(this.context());
+    this.setupTracker?.setContext(this.setupContext());
     this.throttler.offer({ key: "target-auto", text: `Got it. The target is on your ${side}.`, kind: "info", priority: 40, maxDelayMs: 4000, cooldownMs: 20000 }, t);
   }
 }

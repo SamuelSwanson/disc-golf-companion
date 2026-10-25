@@ -12,3 +12,14 @@
 .target { color: var(--band-target); }
 .watch { color: var(--band-watch); }
 .fault { color: var(--band-fault); }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: 0.9rem; }
+.steps li { padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: 999px; }
+.step_now { border-color: var(--accent) !important; background: var(--accent); color: var(--accent-contrast); font-weight: 700; }
+.step_done { color: var(--text-muted); }
+.step_done::before { content: "✓ "; }
+.step_skipped { color: var(--text-muted); text-decoration: line-through; }
+.step_todo { color: var(--text-muted); }
+.repCount { margin: 0; font-size: clamp(2.5rem, 10vw, 4rem); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.repCount small { font-size: 0.45em; color: var(--text-muted); }
+.beforeAfter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); }
+.arrow { font-size: 2.5rem; color: var(--text-muted); }

@@ -7,11 +7,12 @@ import { getSettings } from "../../data/repositories/settings";
 import { Button, Card, Notice } from "../../ui/components";
 import { VoiceSettings } from "../live-coach/components/VoiceSettings";
 import live from "../live-coach/live.module.css";
+import { formatValue, REASON_TEXT, STATUS_WORD, TEMPO_LABEL, VIEW_LABEL } from "../live-coach/lib/wording";
 import { GuidedSessionController, TEST_THROWS, type SessionSnapshot, type TestThrow } from "./lib/controller";
-import { SESSION_PLACEMENT, SESSION_VIEW_LABEL, type SessionView } from "./lib/wording";
+import { playerWords, SESSION_PLACEMENT, SESSION_VIEW_LABEL, type SessionView } from "./lib/wording";
 import s from "./session.module.css";
 
-/** Route: /session — the hands-free Guided Session (issue #47). This step: scored test throws (#48). */
+/** Route: /session — the hands-free Guided Session (issue #47): test throws → drills → retest. */
 export default function SessionPage() {
   const [run, setRun] = useState(0);
   // A new key gives a fresh session (camera, throws) for "Go again".
@@ -23,7 +24,7 @@ function Session({ onAgain }: { onAgain: () => void }) {
   useEffect(() => {
     controller.activate();
     getSettings()
-      .then((st) => controller.setPlayer(st.defaultStyle, st.defaultHandedness))
+      .then((st) => controller.setDefaults(st.defaultStyle, st.defaultHandedness))
       .catch(() => undefined);
     return () => controller.dispose();
   }, [controller]);
@@ -34,7 +35,7 @@ function Session({ onAgain }: { onAgain: () => void }) {
     controller.attach(videoRef.current, canvasRef.current);
   });
 
-  const cameraOn = snap.stage === "starting" || snap.stage === "setup" || snap.stage === "throwing" || snap.stage === "analysing";
+  const cameraOn = ["starting", "setup", "throwing", "analysing", "talking", "drill"].includes(snap.stage);
 
   return (
     <div className={`${live.page} ${live.session}`}>
@@ -51,11 +52,14 @@ function Session({ onAgain }: { onAgain: () => void }) {
         </Notice>
       )}
 
+      {cameraOn && snap.stage !== "starting" && <Steps snap={snap} />}
+
       <div className={cameraOn ? live.stageWrap : live.hidden}>
-        <div className={live.stage} style={{ aspectRatio: `${snap.videoAspect}`, width: `min(100%, calc(62vh * ${snap.videoAspect}))` }}>
+        <div className={live.stage} style={{ aspectRatio: `${snap.videoAspect}`, width: `min(100%, calc(58vh * ${snap.videoAspect}))` }}>
           <video ref={videoRef} className={`${live.video} ${snap.mirrored ? live.mirror : ""}`} muted playsInline autoPlay aria-label="Live camera preview" />
           <canvas ref={canvasRef} className={live.canvas} aria-hidden />
           <div className={`${live.edge} ${live[`edge_${snap.edge}`] ?? ""}`} aria-hidden />
+          {snap.stage === "drill" && snap.drillHud && !snap.drillHud.personVisible && <div className={live.lostTag}>Step back into the picture</div>}
           {snap.paused && <div className={live.pausedLayer}>Paused (app in background)</div>}
         </div>
       </div>
@@ -66,33 +70,47 @@ function Session({ onAgain }: { onAgain: () => void }) {
   );
 }
 
+function PlayerPicker({ snap, onPick }: { snap: SessionSnapshot; onPick: (style: SessionSnapshot["style"], hand: SessionSnapshot["handedness"]) => void }) {
+  return (
+    <>
+      <div className={s.pickRow}>
+        <span>Style</span>
+        {(["backhand", "forehand"] as const).map((st) => (
+          <Button key={st} size="small" aria-pressed={snap.style === st} onClick={() => onPick(st, snap.handedness)}>
+            {st === "backhand" ? "Backhand" : "Forehand"}
+          </Button>
+        ))}
+      </div>
+      <div className={s.pickRow}>
+        <span>Throwing hand</span>
+        {(["right", "left"] as const).map((h) => (
+          <Button key={h} size="small" aria-pressed={snap.handedness === h} onClick={() => onPick(snap.style, h)}>
+            {h === "right" ? "Right" : "Left"}
+          </Button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 function Intro({ snap, controller }: { snap: SessionSnapshot; controller: GuidedSessionController }) {
   return (
     <>
       <p className={live.intro}>
-        Hands-free: prop your phone or laptop up, step back, and listen. The coach gets you into the picture, then you make {TEST_THROWS} throws at
-        your normal speed. Each one is scored automatically, and at the end you hear your score, the main thing to work on, and drills that help.
+        About 10 minutes, hands-free. Prop your phone or laptop up, step back, and listen: the coach gets you into the picture, scores {TEST_THROWS}{" "}
+        test throws, takes you through two drills from slow to game speed, then scores {TEST_THROWS} more throws so you can see what changed. The phone
+        never moves: when a drill needs a different angle, you turn.
       </p>
       <Card>
         <h2>You</h2>
+        <label className={live.check}>
+          <input type="checkbox" checked={snap.playerSource === "auto"} onChange={(e) => controller.setAutoPlayer(e.target.checked)} />
+          Work out my hand and style from my throws
+        </label>
+        <p className="muted">{snap.playerSource === "auto" ? "Until then, the coach assumes:" : "The coach will use:"}</p>
+        <PlayerPicker snap={snap} onPick={(st, h) => (snap.playerSource === "auto" ? controller.setDefaults(st, h) : controller.setPlayer(st, h))} />
         <div className={s.pickRow}>
-          <span>Style</span>
-          {(["backhand", "forehand"] as const).map((st) => (
-            <Button key={st} size="small" aria-pressed={snap.style === st} onClick={() => controller.setPlayer(st, snap.handedness)}>
-              {st === "backhand" ? "Backhand" : "Forehand"}
-            </Button>
-          ))}
-        </div>
-        <div className={s.pickRow}>
-          <span>Throwing hand</span>
-          {(["right", "left"] as const).map((h) => (
-            <Button key={h} size="small" aria-pressed={snap.handedness === h} onClick={() => controller.setPlayer(snap.style, h)}>
-              {h === "right" ? "Right" : "Left"}
-            </Button>
-          ))}
-        </div>
-        <div className={s.pickRow}>
-          <span>Camera</span>
+          <span>Test throws</span>
           {(["side", "rear"] as const).map((v: SessionView) => (
             <Button key={v} size="small" aria-pressed={snap.view === v} onClick={() => controller.setView(v)}>
               {SESSION_VIEW_LABEL[v]}
@@ -129,24 +147,54 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
   );
 }
 
+const scoredCount = (ts: TestThrow[]) => ts.filter((t) => t.measured.score.score !== null).length;
+
+/** The session's steps, with where we are. */
+function Steps({ snap }: { snap: SessionSnapshot }) {
+  const plan = snap.plan;
+  const inBefore = snap.set === "before" && !plan;
+  const items: { label: string; state: "done" | "now" | "todo" | "skipped" }[] = [
+    { label: `Test throws ${scoredCount(snap.before)}/${TEST_THROWS}`, state: inBefore ? "now" : "done" },
+    ...(plan?.drills ?? [{ name: "Drills", status: "todo" as const }]).map((d) => ({ label: d.name, state: d.status })),
+    { label: `Retest ${scoredCount(snap.after)}/${TEST_THROWS}`, state: snap.set === "after" ? "now" : "todo" },
+  ];
+  return (
+    <ol className={s.steps} aria-label="Session steps">
+      {items.map((it, i) => (
+        <li key={i} className={s[`step_${it.state}`]}>
+          {it.label}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Running({ snap, controller }: { snap: SessionSnapshot; controller: GuidedSessionController }) {
-  const scored = snap.throws.filter((t) => t.score !== null).length;
+  const set = snap.set === "before" ? snap.before : snap.after;
+  const drill = snap.plan?.drills[snap.drillIndex];
+  const inDrill = !!drill && drill.status === "now";
+  const hud = snap.drillHud;
   return (
     <>
       {snap.stage === "starting" && <p className={live.setupIssue}>Starting the camera and loading the pose models…</p>}
       {snap.stage === "setup" && snap.setup && (
         <Card className={live.setupBox}>
+          {inDrill && (
+            <p style={{ margin: 0 }}>
+              <strong>{drill.name}</strong> · {VIEW_LABEL[drill.view]} · {snap.setup.framing}
+            </p>
+          )}
           <p className={live.setupIssue} aria-live="polite">
             {snap.setup.text}
           </p>
           <div className={live.progress} aria-label="Setup progress">
             <div style={{ width: `${Math.round(snap.setup.progress * 100)}%` }} />
           </div>
-          {snap.view === "side" && (
+          {snap.orientation === "side" && (
             <>
               <p style={{ marginBottom: 0 }}>
                 <strong>Where is the target?</strong> As you stand facing the phone, the target is on your…
-                {snap.targetSideSource === "auto" && <span className="muted"> (detected from your stance)</span>}
+                {snap.targetSideSource === "auto" && <span className="muted"> (detected)</span>}
               </p>
               <div className={live.targetButtons}>
                 {(["left", "right"] as const).map((side) => (
@@ -162,17 +210,58 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
       {(snap.stage === "throwing" || snap.stage === "analysing") && (
         <Card>
           <p className={live.setupIssue} aria-live="polite">
-            {snap.stage === "analysing" ? "Scoring that throw…" : `Throw ${scored + 1} of ${TEST_THROWS}: whenever you're ready`}
+            {snap.stage === "analysing"
+              ? "Scoring that throw…"
+              : `${snap.set === "after" ? "Retest" : "Test"} throw ${scoredCount(set) + 1} of ${TEST_THROWS}: whenever you're ready`}
           </p>
-          <ThrowChips throws={snap.throws} />
+          <ThrowChips throws={set} />
         </Card>
       )}
-      {snap.caption && <p className="muted">“{snap.caption}”</p>}
+      {snap.stage === "talking" && <p className={live.setupIssue}>{snap.caption}</p>}
+      {snap.stage === "drill" && drill && hud && (
+        <Card>
+          <p style={{ margin: 0 }}>
+            <strong>{drill.name}</strong>
+            {hud.tempo ? ` · ${TEMPO_LABEL[hud.tempo]}` : ""}
+          </p>
+          <p className={s.repCount} aria-live="polite">
+            {hud.count}
+            <small>/{hud.target}</small>
+          </p>
+          {hud.stepCue && <p className={live.setupIssue}>{hud.stepCue}</p>}
+          <ul className={live.checkRows}>
+            {hud.checks.map((c) => (
+              <li key={c.id}>
+                <span>{c.label}</span>
+                <span>
+                  {STATUS_WORD[c.status]} {c.value !== null ? formatValue(c.value, c.unit) : c.reason ? `— ${REASON_TEXT[c.reason]}` : ""}
+                  {c.afterRep ? " (last rep)" : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {snap.caption && snap.stage !== "talking" && <p className="muted">“{snap.caption}”</p>}
       <div className={live.controls}>
         {snap.stage === "throwing" && <Button onClick={() => controller.scoreLastSeconds()}>It missed my throw: score the last 3 seconds</Button>}
+        {inDrill && (snap.stage === "drill" || snap.stage === "setup" || snap.stage === "talking") && <Button onClick={() => controller.nextDrill()}>Next drill</Button>}
+        {snap.set === "before" && snap.plan && <Button onClick={() => controller.finishNow()}>Skip to the retest</Button>}
+        {(snap.set === "after" || !snap.plan) && <Button onClick={() => controller.finishNow()}>Finish</Button>}
         <Button onClick={() => controller.setVoicePrefs({ muted: !snap.prefs.voice.muted })}>{snap.prefs.voice.muted ? "Unmute" : "Mute"}</Button>
-        <Button onClick={() => controller.finishNow()}>Finish</Button>
       </div>
+      <details>
+        <summary>
+          Throwing: {playerWords(snap.style, snap.handedness)} ({snap.playerSource === "auto" ? (snap.guess?.confidence === "high" ? "worked out from your throws" : "not sure yet") : "your choice"})
+        </summary>
+        <PlayerPicker snap={snap} onPick={(st, h) => controller.setPlayer(st, h)} />
+        {snap.playerSource === "user" && (
+          <Button size="small" onClick={() => controller.setAutoPlayer(true)}>
+            Work it out from my throws instead
+          </Button>
+        )}
+        {snap.guess && snap.guess.doubts.length > 0 && <p className="muted">{snap.guess.doubts.join(" ")}</p>}
+      </details>
       <p className={live.meta}>
         {snap.cameraFps ? `Camera ${Math.round(snap.cameraFps)} fps` : ""}
         {snap.liveFps !== null ? ` · live tracking ${Math.round(snap.liveFps)} poses/s` : ""} · Keep this tab in front; the coach pauses when you switch away.
@@ -186,9 +275,9 @@ function ThrowChips({ throws }: { throws: TestThrow[] }) {
   return (
     <ul className={s.chips}>
       {throws.map((t) => (
-        <li key={t.attempt} className={t.score === null ? s.chipMissed : undefined}>
-          {t.score === null ? "Not scored" : t.score}
-          <small>{Math.round(t.fps)} fps</small>
+        <li key={t.attempt} className={t.measured.score.score === null ? s.chipMissed : undefined}>
+          {t.measured.score.score ?? "Not scored"}
+          <small>{Math.round(t.posed.fps)} fps</small>
         </li>
       ))}
     </ul>
@@ -218,104 +307,111 @@ function fmt(v: number, unit: MeasurementUnit): string {
 
 function Results({ snap, onAgain }: { snap: SessionSnapshot; onAgain: () => void }) {
   const r = snap.results!;
-  const scored = snap.throws.filter((t) => t.score !== null);
-  const rows = new Map<string, { label: string; phase: string }>();
-  for (const t of scored) for (const i of t.items) if (!rows.has(i.key)) rows.set(i.key, { label: i.label, phase: IDEAL_PHASE_LABELS[i.phase] });
+  const b = r.before.score, a = r.after?.score ?? null;
   return (
     <>
       <Card>
-        <p className={s.scoreLabel}>Your score</p>
-        <p className={s.score}>{r.score.score ?? "–"}</p>
+        {r.after ? (
+          <div className={s.beforeAfter}>
+            <div>
+              <p className={s.scoreLabel}>Before</p>
+              <p className={s.score}>{b.score ?? "–"}</p>
+              <ThrowChips throws={snap.before} />
+            </div>
+            <div aria-hidden className={s.arrow}>
+              →
+            </div>
+            <div>
+              <p className={s.scoreLabel}>After</p>
+              <p className={s.score}>{a?.score ?? "–"}</p>
+              <ThrowChips throws={snap.after} />
+            </div>
+          </div>
+        ) : (
+          <>
+            <p className={s.scoreLabel}>Your score</p>
+            <p className={s.score}>{b.score ?? "–"}</p>
+            <ThrowChips throws={snap.before} />
+          </>
+        )}
+        {r.change && (
+          <p style={{ marginTop: "var(--space-3)" }}>
+            <strong>
+              {r.change.delta > 0 ? "+" : ""}
+              {r.change.delta} points.
+            </strong>{" "}
+            {r.change.clear ? "That's more than your throws usually vary." : "That's within your normal throw-to-throw wobble, so it may be noise."}
+          </p>
+        )}
         <p className="muted" style={{ marginBottom: 0 }}>
-          Median of {r.score.n} scored throw{r.score.n === 1 ? "" : "s"}
-          {r.score.spread !== null ? ` (they ranged over ${r.score.spread} points)` : ""}. The score is the share of the app's target ranges your
-          throws hit, from what this camera view can see. The ranges are early, hand-picked placeholders, so use it to compare your own throws, not
-          against other players.
+          Each score is the median of the scored throws: the share of the app's target ranges they hit, from what this camera view can see. The ranges
+          are early, hand-picked placeholders, so use it to compare your own throws, not against other players.
         </p>
-        <ThrowChips throws={snap.throws} />
       </Card>
+
+      {r.items.length > 0 && (
+        <Card>
+          <h2>What changed</h2>
+          <div className={s.tableWrap}>
+            <table className={live.summaryTable}>
+              <thead>
+                <tr>
+                  <th>What</th>
+                  <th>Before</th>
+                  <th>After</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.items.map((x) => (
+                  <tr key={x.key}>
+                    <td>{x.label}</td>
+                    <td>{pointsWord(x.before)}</td>
+                    <td className={x.delta > 0.2 ? s.target : x.delta < -0.2 ? s.fault : undefined}>{pointsWord(x.after)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
 
       <Card>
         <h2>What to work on</h2>
-        {r.focus.length === 0 ? (
-          <p style={{ marginBottom: 0 }}>Nothing stood out across your throws from this view.</p>
+        {r.before.focus.length === 0 ? (
+          <p style={{ marginBottom: 0 }}>Nothing stood out across your test throws from this view.</p>
         ) : (
           <ol className={live.list}>
-            {r.focus.map((f) => (
+            {r.before.focus.map((f) => (
               <li key={f.ruleId}>
-                <strong>{f.title}</strong> <span className="muted">(seen in {f.seenIn} of {f.throws} throws)</span>
+                <strong>{f.title}</strong> <span className="muted">(seen in {f.seenIn} of {f.throws} test throws)</span>
                 <br />
                 {f.explanation}
               </li>
             ))}
           </ol>
         )}
-      </Card>
-
-      {r.drillIds.length > 0 && (
-        <Card>
-          <h2>Drills that help</h2>
-          <ol className={live.list}>
-            {r.drillIds.map((id) => {
-              const d = getDrill(id);
-              if (!d) return null;
-              return (
-                <li key={id}>
-                  <Link to={`/drills/${id}`}>{d.name}</Link>
-                  {d.live && (
+        {snap.plan && snap.plan.drills.length > 0 && (
+          <>
+            <h3>Drills</h3>
+            <ul className={live.list}>
+              {snap.plan.drills.map((d) => (
+                <li key={d.id}>
+                  <Link to={`/drills/${d.id}`}>{d.name}</Link> — {d.status === "done" ? `done, ${d.reps} reps` : d.status === "skipped" ? "skipped" : "not reached"}
+                  {getDrill(d.id)?.live && (
                     <>
                       {" · "}
-                      <Link to={`/live/${id}`}>Start with Live Coach</Link>
+                      <Link to={`/live/${d.id}`}>Practise it again with Live Coach</Link>
                     </>
                   )}
                 </li>
-              );
-            })}
-          </ol>
-        </Card>
-      )}
+              ))}
+            </ul>
+          </>
+        )}
+      </Card>
 
-      {rows.size > 0 && (
-        <Card>
-          <h2>Throw by throw</h2>
-          <div className={s.tableWrap}>
-            <table className={live.summaryTable}>
-              <thead>
-                <tr>
-                  <th>What</th>
-                  {scored.map((t, i) => (
-                    <th key={t.attempt}>Throw {i + 1}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {[...rows.entries()].map(([key, row]) => (
-                  <tr key={key}>
-                    <td>
-                      {row.label}
-                      <br />
-                      <small className="muted">{row.phase}</small>
-                    </td>
-                    {scored.map((t) => {
-                      const it = t.items.find((x) => x.key === key);
-                      if (!it) return <td key={t.attempt} className="muted">–</td>;
-                      const v = VERDICT_MARK[it.verdict];
-                      return (
-                        <td key={t.attempt} className={s[v.cls]} title={v.word}>
-                          {v.mark} {fmt(it.value, it.unit)}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="muted" style={{ marginBottom: 0 }}>
-            ● on target · ◐ close · ○ off target. Every number is a 2D estimate from one camera.
-          </p>
-        </Card>
-      )}
+      <ThrowTable title="Test throws, one by one" throws={snap.before} />
+      {snap.after.length > 0 && <ThrowTable title="Retest throws, one by one" throws={snap.after} />}
 
       <div className={live.actions}>
         <Button variant="primary" onClick={onAgain}>
@@ -323,5 +419,63 @@ function Results({ snap, onAgain }: { snap: SessionSnapshot; onAgain: () => void
         </Button>
       </div>
     </>
+  );
+}
+
+function pointsWord(p: number): string {
+  if (p >= 0.85) return "● On target";
+  if (p >= 0.4) return "◐ Close";
+  return "○ Off target";
+}
+
+function ThrowTable({ title, throws }: { title: string; throws: TestThrow[] }) {
+  const scored = throws.filter((t) => t.measured.score.score !== null);
+  const rows = new Map<string, { label: string; phase: string }>();
+  for (const t of scored) for (const i of t.measured.score.items) if (!rows.has(i.key)) rows.set(i.key, { label: i.label, phase: IDEAL_PHASE_LABELS[i.phase] });
+  if (rows.size === 0) return null;
+  return (
+    <Card>
+      <details>
+        <summary>
+          <strong>{title}</strong>
+        </summary>
+        <div className={s.tableWrap}>
+          <table className={live.summaryTable}>
+            <thead>
+              <tr>
+                <th>What</th>
+                {scored.map((t, i) => (
+                  <th key={t.attempt}>Throw {i + 1}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {[...rows.entries()].map(([key, row]) => (
+                <tr key={key}>
+                  <td>
+                    {row.label}
+                    <br />
+                    <small className="muted">{row.phase}</small>
+                  </td>
+                  {scored.map((t) => {
+                    const it = t.measured.score.items.find((x) => x.key === key);
+                    if (!it) return <td key={t.attempt} className="muted">–</td>;
+                    const v = VERDICT_MARK[it.verdict];
+                    return (
+                      <td key={t.attempt} className={s[v.cls]} title={v.word}>
+                        {v.mark} {fmt(it.value, it.unit)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="muted" style={{ marginBottom: 0 }}>
+          ● on target · ◐ close · ○ off target. Every number is a 2D estimate from one camera.
+        </p>
+      </details>
+    </Card>
   );
 }
