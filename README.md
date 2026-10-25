@@ -18,7 +18,7 @@ The design decisions and long-term plan are in [docs/ARCHITECTURE.md](docs/ARCHI
 6. [Project structure](#6-project-structure)
 7. [Status: what works today](#7-status-what-works-today-2026-10-11)
 8. [More documentation](#8-more-documentation)
-9. [Putting it online with GitHub Pages](#9-putting-it-online-with-github-pages-free-before-monetization)
+9. [Putting it online with Cloudflare Pages](#9-putting-it-online-with-cloudflare-pages-free)
 
 ---
 
@@ -186,23 +186,24 @@ This is an early **MVP** (minimum viable product). Measurements are 2D estimates
 
 ---
 
-## 9. Putting it online with GitHub Pages (free, before monetization)
+## 9. Putting it online with Cloudflare Pages (free)
 
-GitHub Pages is fine for sharing the app while it is **free and has no ads or affiliate links**. Its terms restrict commercial use, so before adding ads we move to Cloudflare (see docs/ARCHITECTURE.md, Q10).
+The repository is private, and GitHub Pages can't serve a private repo on the free plan, so the site is hosted on **Cloudflare Pages** (free; allows ads later; see docs/ARCHITECTURE.md §8). Cloudflare builds the repo itself on every push. No keys or secrets are stored in this repo.
 
 Things to know:
-- On the free GitHub plan the repository must be **public** for Pages to work. Your code is visible; your users' videos and data are not (they never leave their devices).
-- The site address will be `https://<your-github-username>.github.io/disc-golf-companion/`.
-- Every push to the `main` branch rebuilds and republishes the site automatically (`.github/workflows/deploy-pages.yml`). The tests must pass or nothing is published.
+- The site address will be `https://<project-name>.pages.dev` (a custom domain can be added later).
+- Every push to `main` updates the live site. **Every other branch gets its own preview link**, e.g. `https://guided-session.<project-name>.pages.dev`, which is handy for sending testers a version before it's merged.
+- It's https, which the camera and microphone need.
+- GitHub still checks every push (tests, lint, build): `.github/workflows/ci.yml`.
 
-One-time setup:
-1. Create an empty **public** repository named `disc-golf-companion` on github.com (don't add a README or licence, so it stays empty).
-2. In the VS Code terminal (replace `<your-github-username>`):
-   ```
-   git remote add origin https://github.com/<your-github-username>/disc-golf-companion.git
-   git push -u origin main
-   ```
-3. On github.com: repository → **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-4. Open the **Actions** tab and wait for "Deploy to GitHub Pages" to turn green (2–3 minutes). The site link appears on the run page.
+One-time setup (about 5 minutes, in the Cloudflare dashboard):
+1. Log in at dash.cloudflare.com → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**.
+2. Allow Cloudflare's GitHub app to see this repository (only this one is enough), then pick it.
+3. Build settings:
+   - Framework preset: **None**
+   - Build command: `npm run build`
+   - Build output directory: `dist`
+   - Environment variable: `NODE_VERSION` = `22`
+4. **Save and Deploy.** The first build takes 2–3 minutes; the address appears when it's done.
 
-If you rename the repository, the address changes with it; the build picks up the new name automatically.
+`public/_redirects` makes deep links and page refreshes work (the app handles its own routes), and `public/_headers` limits camera and microphone use to this site.

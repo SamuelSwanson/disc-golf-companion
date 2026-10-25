@@ -4,7 +4,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { configDefaults } from "vitest/config";
 
-// BASE_PATH is set by the GitHub Pages workflow (e.g. "/disc-golf-companion/"). Locally it is "/".
+// BASE_PATH: set it to serve the app under a sub-path (e.g. "/disc-golf-companion/"). Cloudflare Pages and local dev use "/".
 const base = process.env.BASE_PATH ?? "/";
 
 export default defineConfig({

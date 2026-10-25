@@ -1,0 +1,12 @@
+# Cloudflare Pages response headers (https://developers.cloudflare.com/pages/configuration/headers/).
+# Camera and microphone for this site only (Live Coach, Guided Session); nothing else.
+/*
+  Permissions-Policy: camera=(self), microphone=(self), geolocation=()
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Content-Type-Options: nosniff
+
+# The pose models and MediaPipe runtime are large and change only with a release: cache for a day.
+/models/*
+  Cache-Control: public, max-age=86400
+/mediapipe-wasm/*
+  Cache-Control: public, max-age=86400

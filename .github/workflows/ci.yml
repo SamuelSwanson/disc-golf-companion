@@ -1,0 +1,31 @@
+# Checks every push and pull request: tests, lint and a production build.
+# Publishing is done by Cloudflare Pages, which builds the repo itself (see README §9);
+# GitHub Pages can't serve a private repository on the free plan.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # npm ci also runs the postinstall script that copies the MediaPipe WASM into public/.
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
