@@ -280,6 +280,14 @@ Example for "fire the hips to pull through", full-body side view: Reach back
 elbow up (`hand-forward ≥ −0.2`) → Hold the pocket (as above), with a `gap` check from
 `step:plant` to `hip-turn-start`.
 
+### Checks at each tempo
+The Guided Session runs every sequence drill slow → medium → game speed, so think about each check at each tempo:
+- **Automatic:** at **slow** tempo a `gap` check keeps only its **lower** limit, unless both ends are moments of the same step (`step:x` … `step:x:end`). The coach's pause between calls can only make the gap longer, but the order (hips not before the plant) still counts. A `gap` check with only an upper limit isn't judged at slow tempo.
+- **The last step's hold** (e.g. holding the finish) is kept at every tempo; faster tempos only shorten the holds in between.
+- `tempos: ["medium", "game"]` judges a check only at those tempos.
+- `tempoPass: { game: { pass, warnMargin } }` gives a check different limits at a tempo. In the footwork scripts, `idealAtGameSpeed(key)` applies a range's full target band at game speed only, alongside `idealLowerLimit(key)` for the slower tempos.
+- Free reps always judge checks exactly as written.
+
 ## 7. Recipes by drill type
 
 - **Standstill throws / slow reps**: `slow-rep` or `full-speed-rep`, side view, signal

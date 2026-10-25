@@ -273,7 +273,9 @@ export class SequenceRunner {
     const steps = this.spec.steps;
     const k = this.k;
     const step = steps[k]!;
-    const st = this.trackers[k]!.update(read(step.detect), t, tp.holdScale);
+    // The last step's hold (holding the finish, balanced) is kept at every tempo; faster tempos
+    // only shorten the holds in between.
+    const st = this.trackers[k]!.update(read(step.detect), t, k === steps.length - 1 ? Math.max(1, tp.holdScale) : tp.holdScale);
     let cue: SequenceCue | null = null;
 
     if (st.reached) {

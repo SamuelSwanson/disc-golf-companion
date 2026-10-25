@@ -230,6 +230,14 @@ export interface LiveCheckSpec {
    * then only the fallback for a throwing style the range doesn't cover. See ideal.ts.
    */
   idealRangeId?: string;
+  /**
+   * Coached-sequence drills: judge this check only at these tempos (free reps always judge it).
+   * Default: every tempo, except that a timing ("gap") check spanning more than one called step is
+   * skipped at slow tempo, where the coach's own pause between calls sits inside the gap.
+   */
+  tempos?: Tempo[];
+  /** Coached-sequence drills: different limits at some tempos (replacing pass / warnMargin and any ideal range). */
+  tempoPass?: Partial<Record<Tempo, { pass: { min?: number; max?: number }; warnMargin: number }>>;
 }
 
 /**
@@ -398,7 +406,9 @@ export type BlockReason =
   | "no-hip-turn"
   | "no-event"
   | "too-noisy"
-  | "too-short";
+  | "too-short"
+  /** Not judged at this coached tempo (see LiveCheckSpec.tempos). */
+  | "tempo";
 
 export interface MetricValue {
   value: number | null;

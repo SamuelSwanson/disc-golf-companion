@@ -86,6 +86,7 @@ export const REASON_TEXT: Record<BlockReason, string> = {
   "out-of-frame": "Out of the picture",
   "no-event": "Didn't see that moment",
   "too-short": "Too short to judge",
+  tempo: "Not judged at this tempo",
 };
 
 export function formatValue(value: number | null, unit: LiveUnit): string {

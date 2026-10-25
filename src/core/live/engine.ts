@@ -323,10 +323,48 @@ export class LiveViewEngine {
     return { from: "rep-start", to: "rep-end" };
   }
 
+  /**
+   * A check as judged at the current tempo, or null when it isn't judged at this tempo:
+   * - `tempos` limits the tempos it's judged at; `tempoPass` replaces its limits at a tempo.
+   * - Otherwise, at slow tempo a timing check spanning several step calls keeps only its LOWER
+   *   limit: the coach's pause between calls can only make the gap longer, but the order (e.g.
+   *   hips not before the plant) still means something. With no lower limit it isn't judged.
+   * Free reps and non-sequence drills judge everything as written.
+   */
+  checkAtTempo(c: ResolvedCheck): ResolvedCheck | null {
+    const runner = this.runner;
+    if (!runner || runner.freeReps) return c;
+    const tempo = runner.tempo;
+    if (c.tempos && !c.tempos.includes(tempo)) return null;
+    const own = c.tempoPass?.[tempo];
+    if (own) return { ...c, pass: { ...own.pass }, warnMargin: own.warnMargin, watch: undefined, rough: undefined };
+    if (tempo === "slow" && this.spansCalls(c)) {
+      if (c.pass.min === undefined) return null;
+      return { ...c, pass: { min: c.pass.min }, ...(c.watch ? { watch: { min: c.watch.min } } : {}) };
+    }
+    return c;
+  }
+
+  /**
+   * A timing check whose gap can contain the coach's pause between two step calls. Body events
+   * (plant, hip turn…) can fall in any step, so only a gap between two moments of the SAME step
+   * is known not to.
+   */
+  private spansCalls(c: LiveCheckSpec): boolean {
+    if (c.measure.kind !== "gap") return false;
+    const stepOf = (e: EventRef) => (e.startsWith("step:") ? e.split(":")[1]! : null);
+    const a = stepOf(c.measure.from), b = stepOf(c.measure.to);
+    return a === null || a !== b;
+  }
+
   private finishRep(count: number, startMs: number, endMs: number, t: number, known: EventTimes = {}, steps?: SequenceStepResult[]): RepResult {
     const frames = this.history.filter((f) => f.t >= startMs - ENGINE_PARAMS.timingLeadMs && f.t <= endMs);
     const events: EventTimes = { "rep-start": { t: startMs }, "rep-end": { t: endMs }, ...known };
-    const results: RepCheckResult[] = this.checks.map((c) => evaluateCheck(c, frames, events, this.ctx, this.defaultWindow(c)));
+    const results: RepCheckResult[] = this.checks.map((c) => {
+      const judged = this.checkAtTempo(c);
+      if (!judged) return { id: c.id, status: "unknown", direction: null, value: null, reason: "tempo" };
+      return evaluateCheck(judged, frames, events, this.ctx, this.defaultWindow(c));
+    });
     for (const r of results) if (!isLiveCheck(this.checks.find((c) => c.id === r.id)!)) this.lastWindow.set(r.id, r);
     const rep: RepResult = { view: this.view.view, index: count, startMs, endMs, checks: results, ...(steps ? { steps } : {}) };
     this.reps.push(rep);

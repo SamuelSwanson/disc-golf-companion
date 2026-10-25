@@ -43,6 +43,11 @@ function idealLowerLimit(key: IdealKey): { pass: Band; warnMargin: number } {
   return { pass: { min: r.target.min }, warnMargin: (r.target.min ?? 0) - (r.watch.min ?? r.target.min ?? 0) };
 }
 
+/** The whole ideal range, but only at game speed (coached-sequence drills): slower tempos stretch the gap on purpose. */
+function idealAtGameSpeed(key: IdealKey): { tempoPass: { game: { pass: Band; warnMargin: number } } } {
+  return { tempoPass: { game: { pass: { ...IDEAL_RANGES[key].target }, warnMargin: watchMargin(key) } } };
+}
+
 const SAFETY_DRY = "Dry reps, or throw into a net. Keep the phone out of the disc's line.";
 
 const SIDE_FULL_PLACEMENT =
@@ -565,9 +570,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         id: "hips-after-plant",
         label: "Hips not before the plant",
         measures:
-          "Time from the plant (foot stops moving) to the hips starting to open (hip line starts widening quickly), in milliseconds; negative means the hips went first. Rear view only: side-on hips look narrow from behind and widen clearly as they open. Only the lower limit of the ideal range is used, because the coach's pause makes the gap long at slow tempo.",
+          "Time from the plant (foot stops moving) to the hips starting to open (hip line starts widening quickly), in milliseconds; negative means the hips went first. Rear view only: side-on hips look narrow from behind and widen clearly as they open. At slow and medium tempo only the lower limit of the ideal range is used, because the coach's calls make the gap long; at game speed the whole range applies.",
         measure: { kind: "gap", from: "plant", to: "hip-turn-start" },
         ...idealLowerLimit("plant-to-hips-fire"),
+        ...idealAtGameSpeed("plant-to-hips-fire"),
         views: ["rear"],
         cues: {
           belowMin: ["Hips opened before the plant. Land first.", "Land first, then fire the hips."],
@@ -642,9 +648,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         id: "hips-before-shoulders",
         label: "Hips start before shoulders",
         measures:
-          "Time from the hips starting to open to the shoulders starting to open, in milliseconds; zero or negative means they turned together or the shoulders went first. Rear view only: from behind, side-on hips and shoulders look narrow and visibly widen as they open. Only the lower limit of the ideal range is used: this drill exaggerates the gap on purpose.",
+          "Time from the hips starting to open to the shoulders starting to open, in milliseconds; zero or negative means they turned together or the shoulders went first. Rear view only: from behind, side-on hips and shoulders look narrow and visibly widen as they open. At slow and medium tempo only the lower limit of the ideal range is used: the drill exaggerates the gap on purpose. At game speed the whole range applies (shoulders follow within about a tenth of a second).",
         measure: { kind: "gap", from: "hip-turn-start", to: "shoulder-turn-start" },
         ...idealLowerLimit("hips-before-shoulders"),
+        ...idealAtGameSpeed("hips-before-shoulders"),
         views: ["rear"],
         cues: {
           belowMin: ["Hips and shoulders turned together. Hips first.", "Let the hips go first. Shoulders stay back a moment.", "The shoulders led. Start with the hips."],
