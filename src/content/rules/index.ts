@@ -122,6 +122,31 @@ export const COACHING_RULES: CoachingRule[] = [
     followUpCheck: "Film 5 throws from behind (looking down the target line); compare the plant-foot angle with this clip.",
   },
   {
+    // Forehand: the plant foot should point roughly at the target, like a pitcher's front foot.
+    id: "forehand-plant-foot-across",
+    title: "Forehand plant foot turned across the target line",
+    claimType: "technique",
+    requiredMeasurements: ["plant-foot-angle-at-plant"],
+    requiredEvents: ["plant-foot-contact"],
+    styles: ["forehand"],
+    views: ["rear", "front-oblique", "side"],
+    viewHint: FOOT_ANGLE_HINT,
+    // Past the forehand watch band: more than about 50° off pointing at the target.
+    triggers: [t("plant-foot-angle-forehand", "plant-foot-angle-at-plant", "fault", "high")],
+    priority: 7,
+    wording: {
+      possible:
+        "Your plant foot looks turned well across the target line (about {value} off pointing at the target). In a forehand, as in a pitch, the front foot usually points roughly at the target so the hips can turn through over it.",
+      insufficient:
+        "Your plant foot may have been turned across the target line, but the camera couldn't show the foot's direction clearly enough to say.",
+    },
+    caveat: DISTANCE_CAVEAT,
+    viewCaveats: { side: FOOT_SIDE_CAVEAT },
+    drillIds: ["forehand-stride-and-hold", "forehand-plant-and-turn"],
+    why: "Striding onto a marked spot with the toe toward the target, and holding it, makes the foot direction easy to feel.",
+    followUpCheck: "Film 5 forehands from behind (looking down the target line); compare the plant-foot angle with this clip.",
+  },
+  {
     id: "plant-foot-spins-open",
     title: "Plant foot turned toward the target before release",
     claimType: "technique",
@@ -449,6 +474,42 @@ export const COACHING_RULES: CoachingRule[] = [
     },
   },
   {
+    // Forehand: a tucked elbow is taught, so only an elbow pinned to the ribs is flagged.
+    id: "forehand-elbow-pinned",
+    title: "Forehand elbow may be pinned to the ribs",
+    claimType: "technique",
+    requiredMeasurements: ["arm-torso-angle-power-pocket"],
+    requiredEvents: [],
+    styles: ["forehand"],
+    views: ["front-oblique", "rear", "side"],
+    viewHint: ARM_ANGLE_HINT,
+    triggers: [t("arm-torso-angle-forehand", "arm-torso-angle-power-pocket", "fault")],
+    priority: 5,
+    wording: {
+      possible:
+        "As the arm came through, the angle between your upper arm and your torso measured about {value}. A forehand elbow stays close, but this looks pinned to the ribs. Pitchers keep the upper arm well off the body and change the arm slot by tilting the trunk instead.",
+      insufficient: "Your elbow may have been pinned to your side, but this angle can't be seen clearly enough in this clip to say.",
+    },
+    caveat: "2D angles depend on camera angle. " + DISTANCE_CAVEAT,
+    viewCaveats: { side: ARM_ANGLE_SIDE_CAVEAT },
+    drillIds: ["forehand-towel-snaps", "forehand-elbow-lead"],
+    why: "Towel snaps let you feel the elbow leading with a little space under it, without throwing.",
+    followUpCheck: "Film 5 forehands from a front-oblique angle; compare the upper arm vs torso angle with this clip.",
+    windowVariant: {
+      anchorEvents: ["power-pocket"],
+      requiredMeasurements: ["arm-torso-angle-pull-median"],
+      requiredEvents: [],
+      triggers: [t("arm-torso-angle-forehand", "arm-torso-angle-pull-median", "fault")],
+      windowWords: "the arm coming through",
+      wording: {
+        possible:
+          "As the arm came through, the angle between your upper arm and your torso was typically about {value}. A forehand elbow stays close, but this looks pinned to the ribs.",
+        insufficient: "Your elbow may have been pinned to your side, but this angle can't be seen clearly enough in this clip to say.",
+      },
+      followUpCheck: "Film 5 forehands from a front-oblique angle; compare the typical upper arm vs torso angle with this clip.",
+    },
+  },
+  {
     // Owner's model: keep the elbow and shoulder ahead of the body in the pull. Side view only.
     id: "elbow-trails-chest",
     title: "Elbow may be trailing behind the chest in the pull",
@@ -512,7 +573,7 @@ export const COACHING_RULES: CoachingRule[] = [
     claimType: "technique",
     requiredMeasurements: ["interval-torso-to-arm"],
     requiredEvents: ["torso-rotation-start", "arm-acceleration"],
-    styles: ["backhand", "forehand"],
+    styles: ["backhand"],
     views: ["rear", "front-oblique"],
     viewHint: ROTATION_HINT,
     // Below the watch band: arm acceleration BEFORE torso rotation start (negative interval).
@@ -526,6 +587,30 @@ export const COACHING_RULES: CoachingRule[] = [
     drillIds: ["hips-lead-rotations", "pocket-pause-throws"],
     why: "Practising the hips → shoulders → arm order at slow speed makes the sequence easier to feel.",
     followUpCheck: "Film 5 throws from behind in slow motion; mark torso and arm events and compare the order.",
+  },
+  {
+    // Forehand twin of arm-before-torso. Forehand throwers report more elbow problems (survey,
+    // docs/RESEARCH-THROWING-BIOMECHANICS.md [A5]), and an arm-led throw puts the work on the elbow.
+    id: "arm-before-torso-forehand",
+    title: "Arm may have started the forehand before the body turned",
+    claimType: "technique",
+    requiredMeasurements: ["interval-torso-to-arm"],
+    requiredEvents: ["torso-rotation-start", "arm-acceleration"],
+    styles: ["forehand"],
+    views: ["rear", "front-oblique"],
+    viewHint: ROTATION_HINT,
+    triggers: [t("torso-before-arm", "interval-torso-to-arm", "fault")],
+    priority: 6,
+    wording: {
+      possible:
+        "The arm started accelerating about {abs} before the torso began to turn. That may mean the arm is starting the forehand instead of the hips and trunk. In a pitch the body turns first and the arm is whipped through after it.",
+      insufficient: "The marked events suggest the arm moved first, but the timing is too imprecise to interpret.",
+    },
+    caveat:
+      "Elbow care: forehand throwers report more elbow problems than backhand throwers, and an arm-led forehand asks the elbow to do the work. Ease off and rest if the inner elbow aches. " + DISTANCE_CAVEAT,
+    drillIds: ["forehand-rocker-throws", "hips-lead-rotations"],
+    why: "Rocking the weight back and onto the front leg before the arm moves makes the body-first order easy to feel.",
+    followUpCheck: "Film 5 forehands from behind in slow motion; mark torso and arm events and compare the order.",
   },
   {
     // Owner's model: hips fire at or just after plant, at about the same moment as full reach-back.

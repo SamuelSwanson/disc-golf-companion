@@ -3,7 +3,7 @@ import { ALL_DRILLS, getDrill, type DrillSummary } from "./drills";
 import { ALL_CREATORS, getCreator } from "./creators";
 import { ALL_RESOURCES, getResource } from "./resources";
 import { COACHING_RULES } from "./rules";
-import { creatorSchema, DRILL_STAGES, drillSchema, resourceSchema } from "./schema";
+import { creatorSchema, DRILL_STAGES, drillGear, drillSchema, isWorkout, resourceSchema } from "./schema";
 import { MEASUREMENT_CATALOG } from "../core/measurements/catalog";
 import { THROW_EVENT_TYPES } from "../core/events/types";
 import { checkFitsView, validateLiveScript } from "../core/live/validate";
@@ -81,9 +81,16 @@ describe("drill library", () => {
     }
   });
 
-  it("every movement drill is live-coachable (filming tips and nose angle are left out on purpose)", () => {
-    const unscripted = ALL_DRILLS.filter((d) => !d.live).map((d) => d.id);
+  it("every technique drill is live-coachable (filming tips and nose angle are left out on purpose)", () => {
+    // Workouts may be unscripted: floor work, quick bounds and small balance reaches aren't
+    // something the camera can judge reliably.
+    const unscripted = ALL_DRILLS.filter((d) => !d.live && !isWorkout(d)).map((d) => d.id);
     expect(unscripted.sort()).toEqual(["filming-setup", "nose-angle-check-set"]);
+  });
+
+  it("drills list their training gear; the new workouts need none", () => {
+    expect(drillGear(getDrill("elbow-up-band-pulls")!)).toEqual(["band"]);
+    for (const d of ALL_DRILLS.filter(isWorkout)) if (d.id !== "elbow-up-band-pulls") expect(drillGear(d), d.id).toEqual(["none"]);
   });
 
   it("getDrill resolves and Drill stays assignable to DrillSummary", () => {

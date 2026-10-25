@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import DrillsPage from "./DrillsPage";
 import DrillDetailPage from "./DrillDetailPage";
 import { RecommendationList } from "./RecommendationList";
-import { filterDrills, groupByStage, EMPTY_FILTERS } from "./filterDrills";
+import { filterDrills, groupByStage, groupByThrow, EMPTY_FILTERS } from "./filterDrills";
 import { ALL_DRILLS } from "../../content/drills";
 import { DRILL_STAGES, DRILL_STAGE_LABELS, SKILL_LEVELS } from "../../content/schema";
 import { hiddenObservationsLimitation } from "../../core/coaching/engine";
@@ -74,7 +74,7 @@ describe("DrillsPage", () => {
     at("/drills");
     expect(screen.getByRole("heading", { level: 1, name: "Drills" })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(`${ALL_DRILLS.length} of ${ALL_DRILLS.length}`);
-    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "snaps" } });
+    fireEvent.change(screen.getByLabelText("Search"), { target: { value: "extension snaps" } });
     expect(screen.getByRole("status")).toHaveTextContent(`1 of ${ALL_DRILLS.length}`);
     expect(screen.getByRole("link", { name: /Towel Extension Snaps/ })).toHaveAttribute("href", "/drills/towel-extension-snaps");
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
@@ -108,6 +108,39 @@ describe("DrillsPage", () => {
     // Filters apply here too; an emptied stage says so.
     fireEvent.change(screen.getByLabelText("Stage"), { target: { value: "standstill" } });
     expect(screen.getAllByText("No drills at this stage match your filters.")).toHaveLength(3);
+  });
+});
+
+describe("drills by throw and workouts", () => {
+  it("By throw (the first tab) shows backhand, forehand and both, without workouts", () => {
+    at("/drills");
+    expect(screen.getByRole("tab", { name: "By throw", selected: true })).toBeInTheDocument();
+    const fh = screen.getByRole("heading", { level: 2, name: "Forehand" }).closest("section")!;
+    expect(within(fh).getByRole("link", { name: /Forehand Rocker Throws/ })).toBeInTheDocument();
+    expect(within(fh).queryByRole("link", { name: /Towel Extension Snaps/ })).toBeNull();
+    const bh = screen.getByRole("heading", { level: 2, name: "Backhand" }).closest("section")!;
+    expect(within(bh).getByRole("link", { name: /Backhand Shadow Swings/ })).toBeInTheDocument();
+    const both = screen.getByRole("heading", { level: 2, name: "Both throws" }).closest("section")!;
+    expect(within(both).queryByRole("link", { name: /Reverse Lunges/ })).toBeNull();
+  });
+
+  it("Workouts tab lists the bodyweight workouts; the equipment filter narrows them", () => {
+    at("/drills");
+    fireEvent.click(screen.getByRole("tab", { name: "Workouts" }));
+    const none = screen.getByRole("heading", { level: 2, name: "No equipment" }).closest("section")!;
+    for (const name of [/Reverse Lunges/, /Push-Up Plus/, /Lateral Bounds/]) expect(within(none).getByRole("link", { name })).toBeInTheDocument();
+    // The band drill teaches the elbow position, so it sits with the technique drills.
+    fireEvent.change(screen.getByLabelText("Equipment"), { target: { value: "band" } });
+    expect(screen.queryByRole("link", { name: /Reverse Lunges/ })).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "By throw" }));
+    expect(screen.getByRole("link", { name: /Elbow-Up Band Pulls/ })).toBeInTheDocument();
+  });
+
+  it("groupByThrow puts each technique drill in exactly one group", () => {
+    const groups = groupByThrow(ALL_DRILLS);
+    const ids = groups.flatMap((g) => g.drills.map((d) => d.id));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(groups.find((g) => g.group === "forehand")!.drills.every((d) => d.styles.join() === "forehand")).toBe(true);
   });
 });
 

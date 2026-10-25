@@ -82,6 +82,24 @@ export const TOPIC_LABELS: Record<Topic, string> = {
   fitness: "General fitness",
 };
 
+/**
+ * Training gear a drill needs beyond discs and a phone. "none" = bodyweight only (the default).
+ * Kept as a fixed list so a future equipment profile can show only the workouts someone can do.
+ */
+export const GEAR = ["none", "band", "dumbbell", "kettlebell", "box", "med-ball", "barbell"] as const;
+export const gearSchema = z.enum(GEAR);
+export type Gear = z.infer<typeof gearSchema>;
+
+export const GEAR_LABELS: Record<Gear, string> = {
+  none: "No equipment",
+  band: "Resistance band",
+  dumbbell: "Dumbbells",
+  kettlebell: "Kettlebell",
+  box: "Box or step",
+  "med-ball": "Medicine ball",
+  barbell: "Barbell",
+};
+
 export const TECHDISC_METRICS = ["speed", "spin", "nose", "launch", "hyzer", "wobble"] as const;
 export const techDiscMetricSchema = z.enum(TECHDISC_METRICS);
 
@@ -136,6 +154,8 @@ export const drillSchema = z.object({
   /** Footwork stage (see DRILL_STAGES): where the drill sits in the standstill → run-up progression. */
   stage: drillStageSchema,
   equipment: z.array(z.string().min(1)).min(1),
+  /** Training gear needed (see GEAR); missing = bodyweight only. Read it with drillGear(). */
+  gear: z.array(gearSchema).min(1).optional(),
   setup: z.string().min(1),
   steps: z.array(z.string().min(1)).min(2),
   commonMistakes: z.array(z.string().min(1)).min(1),
@@ -163,3 +183,13 @@ export const drillSchema = z.object({
     }),
 });
 export type Drill = z.infer<typeof drillSchema>;
+
+/** The training gear a drill needs ("none" = bodyweight only). */
+export function drillGear(d: Pick<Drill, "gear">): Gear[] {
+  return d.gear ?? ["none"];
+}
+
+/** Workouts: strength, power, balance and mobility work for the body, not throwing technique. */
+export function isWorkout(d: Pick<Drill, "topics">): boolean {
+  return d.topics.includes("fitness");
+}

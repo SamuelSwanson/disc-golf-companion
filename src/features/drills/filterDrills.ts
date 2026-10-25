@@ -1,4 +1,4 @@
-import { DRILL_STAGES, DRILL_STAGE_LABELS, SKILL_LEVELS, type Drill, type DrillStage, type SkillLevel, type Topic } from "../../content/schema";
+import { DRILL_STAGES, DRILL_STAGE_LABELS, drillGear, isWorkout, SKILL_LEVELS, type Drill, type DrillStage, type Gear, type SkillLevel, type Topic } from "../../content/schema";
 import type { ThrowStyle } from "../../core/pose/types";
 import { MEASUREMENT_CATALOG } from "../../core/measurements/catalog";
 
@@ -9,9 +9,11 @@ export interface DrillFilters {
   style: ThrowStyle | "";
   topic: Topic | "";
   measurementId: string;
+  /** Drills that need this gear ("none" = bodyweight only). */
+  gear: Gear | "";
 }
 
-export const EMPTY_FILTERS: DrillFilters = { query: "", skillLevel: "", stage: "", style: "", topic: "", measurementId: "" };
+export const EMPTY_FILTERS: DrillFilters = { query: "", skillLevel: "", stage: "", style: "", topic: "", measurementId: "", gear: "" };
 
 function haystack(d: Drill): string {
   const labels = d.relatedMeasurementIds.map((id) => MEASUREMENT_CATALOG[id].label);
@@ -26,6 +28,7 @@ export function filterDrills(drills: Drill[], f: DrillFilters): Drill[] {
     if (f.style && !d.styles.includes(f.style)) return false;
     if (f.topic && !d.topics.includes(f.topic)) return false;
     if (f.measurementId && !(d.relatedMeasurementIds as string[]).includes(f.measurementId)) return false;
+    if (f.gear && !drillGear(d).includes(f.gear)) return false;
     if (words.length) {
       const h = haystack(d);
       if (!words.every((w) => h.includes(w))) return false;
@@ -49,4 +52,25 @@ export function groupByStage(drills: Drill[]): { stage: DrillStage; drills: Dril
     stage,
     drills: drills.filter((d) => d.stage === stage && isTrainingDrill(d)).sort((a, b) => level(a) - level(b)),
   }));
+}
+
+export type ThrowGroup = "backhand" | "forehand" | "both";
+
+/** Technique drills by throw: backhand only, forehand only, then both (workouts and filming tips left out). */
+export function groupByThrow(drills: Drill[]): { group: ThrowGroup; drills: Drill[] }[] {
+  const technique = drills.filter((d) => isTrainingDrill(d) && !isWorkout(d));
+  const only = (style: "backhand" | "forehand") => technique.filter((d) => d.styles.length === 1 && d.styles[0] === style);
+  return [
+    { group: "backhand", drills: only("backhand") },
+    { group: "forehand", drills: only("forehand") },
+    { group: "both", drills: technique.filter((d) => d.styles.length > 1) },
+  ];
+}
+
+/** Workouts, grouped by the gear they need (bodyweight first). */
+export function groupWorkoutsByGear(drills: Drill[]): { gear: Gear; drills: Drill[] }[] {
+  const workouts = drills.filter(isWorkout);
+  const gears = [...new Set(workouts.map((d) => drillGear(d)[0]!))];
+  gears.sort((a, b) => (a === "none" ? -1 : b === "none" ? 1 : a.localeCompare(b)));
+  return gears.map((gear) => ({ gear, drills: workouts.filter((d) => drillGear(d)[0] === gear) }));
 }

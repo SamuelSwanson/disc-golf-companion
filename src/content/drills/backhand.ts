@@ -364,6 +364,7 @@ export const BACKHAND_DRILLS: Drill[] = [
     objective: "Rehearse a slow pull through the power pocket with the elbow up and away from the body instead of tucked against the ribs.",
     skillLevel: "beginner",
     stage: "no-throw",
+    gear: ["band"],
     equipment: ["A light resistance band with handles or a loop", "A secure anchor at about shoulder height (fence post, door anchor)", "Phone or mirror (optional)"],
     setup:
       "Anchor the band at about shoulder height behind you on your throwing side, roughly along your target line. Stand side-on in your plant position, holding the band like a disc with only light tension at full reach-back.",
