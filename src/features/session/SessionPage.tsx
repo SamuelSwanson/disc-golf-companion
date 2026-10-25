@@ -109,7 +109,7 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
           Work out my hand and style from my throws
         </label>
         <p className="muted">{snap.playerSource === "auto" ? "Until then, the coach assumes:" : "The coach will use:"}</p>
-        <PlayerPicker snap={snap} onPick={(st, h) => (snap.playerSource === "auto" ? controller.setDefaults(st, h) : controller.setPlayer(st, h))} />
+        <PlayerPicker snap={snap} onPick={(st, h) => (snap.playerSource === "auto" ? controller.setDefaults(st, h, true) : controller.setPlayer(st, h))} />
         <div className={s.pickRow}>
           <span>Test throws</span>
           {(["side", "rear"] as const).map((v: SessionView) => (

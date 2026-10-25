@@ -174,8 +174,47 @@ describe("GuidedSessionController", () => {
     x.onHeard("okay carry on");
     expect(c.getSnapshot().paused).toBeNull();
     expect(c.getSnapshot().control.heard).toBe("okay carry on");
+
+    // The exact words the coach suggested still work once the coach has finished speaking.
+    await stand(c, x, () => false, 10000);
+    x.onHeard("pause");
+    expect(c.getSnapshot().paused).toBe("user");
+    await stand(c, x, () => false, 10000);
+    x.onHeard("carry on");
+    expect(c.getSnapshot().paused).toBeNull();
     c.dispose();
   }, 30000);
+
+  it("ignores several coach lines heard back as one phrase", async () => {
+    const { c, x } = setupController();
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    await stand(c, x, () => false, 3000);
+    // "You're set." + "Make 3 throws… whenever you're ready." joined, as recognition may do.
+    x.onHeard("you're set make 3 throws at your normal speed");
+    expect(c.getSnapshot().control.heard).toBeNull();
+    c.dispose();
+  }, 30000);
+
+  it("Finish while paused still ends the session and speaks the results", async () => {
+    const { c, x } = setupController();
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    c.pause();
+    c.finishNow();
+    const s = c.getSnapshot();
+    expect(s.stage).toBe("results");
+    expect(s.paused).toBeNull();
+    expect(s.caption).toMatch(/couldn't score any throws/);
+    c.dispose();
+  }, 30000);
+
+  it("settings arriving late don't undo a hand / style picked on the intro", () => {
+    const c = new GuidedSessionController();
+    c.setDefaults("forehand", "left", true);
+    c.setDefaults("backhand", "right");
+    expect(c.getSnapshot()).toMatchObject({ style: "forehand", handedness: "left" });
+  });
 
   it("takes a spoken hand / style correction", async () => {
     const { c, x } = setupController();

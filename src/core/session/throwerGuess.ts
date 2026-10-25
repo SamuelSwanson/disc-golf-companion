@@ -13,7 +13,7 @@
  * Pure. Thresholds are hand-picked placeholders, untested on real throws.
  */
 import { median } from "../live/classify";
-import { frameBodyHeight, reliable } from "../live/metrics";
+import { frameBodyScale, reliable } from "../live/metrics";
 import { LM, type CameraView, type Handedness, type Landmark, type PoseFrame, type TargetDirection, type ThrowStyle } from "../pose/types";
 
 export const GUESS_PARAMS = {
@@ -45,7 +45,8 @@ const ANKLE = { left: LM.leftAnkle, right: LM.rightAnkle } as const;
 
 export function guessThrower(frames: readonly PoseFrame[], view: CameraView, aspect: number): ThrowerGuess | null {
   const P = GUESS_PARAMS;
-  const bh = median(frames.map((f) => frameBodyHeight(f.landmarks, aspect)).filter((x): x is number => x !== null));
+  // Nose-to-ankle when the face is seen, else leg / torso length (from behind the nose is often faint).
+  const bh = median(frames.map((f) => frameBodyScale(f.landmarks, aspect, "full-body")).filter((x): x is number => x !== null));
   if (bh === null) return null;
 
   // Peak speed per wrist (body heights per second) and the frame it happened at.

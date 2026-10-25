@@ -16,6 +16,7 @@
  */
 import {
   CueThrottler,
+  estimateSpeechMs,
   FpsMeter,
   initialLiveModel,
   isLiveCheck,
@@ -63,7 +64,7 @@ import { FrameRing } from "../../../video/frameRing";
 import { cameraErrorFrom, countCameras, LivePoseDetector, openCamera, stopStream, streamFacing, type CameraErrorCode, type CameraFacing } from "../../../video/liveCamera";
 import { MainThreadPoseDetector } from "../../../video/mainThreadDetector";
 import { WorkerPoseDetector } from "../../../video/workerDetector";
-import { targetDirFromSide, type TargetSide } from "../../live-coach/lib/controller";
+import { sideFromDir, targetDirFromSide, type TargetSide } from "../../live-coach/lib/controller";
 import { drawOverlay } from "../../live-coach/lib/drawOverlay";
 import { arcLandmarks } from "../../live-coach/lib/overlayMath";
 import { loadPrefs, savePrefs, type LivePrefs, type ModelPref } from "../../live-coach/lib/prefs";
@@ -83,6 +84,10 @@ export const MAX_ATTEMPTS = 6;
 /** Buffered frames kept around each throw's fastest moment (the run-up and plant come before it). */
 export const CLIP_BEFORE_MS = 2000;
 export const CLIP_AFTER_MS = 700;
+/** How much camera history is kept while test throws are collected. */
+export const RING_KEEP_MS = 4500;
+/** Recognition results can arrive this long after the speech they heard. */
+export const ECHO_GRACE_MS = 1500;
 
 export type SessionStage = "intro" | "starting" | "setup" | "throwing" | "analysing" | "talking" | "drill" | "results" | "error";
 export type ThrowSet = "before" | "after";
@@ -181,11 +186,6 @@ function isMobile(): boolean {
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** As you face the phone, the target on your right is the raw image's left (see live-coach targetDirFromSide). */
-function sideFromImageDir(dir: 1 | -1): TargetSide {
-  return dir === 1 ? "left" : "right";
-}
-
 export class GuidedSessionController {
   private snap: SessionSnapshot;
   private listeners = new Set<() => void>();
@@ -195,7 +195,8 @@ export class GuidedSessionController {
   private stream: MediaStream | null = null;
   private live: LivePoseDetector | null = null;
   private analyser: PoseDetector | null = null;
-  private ring = new FrameRing({ keepMs: CLIP_BEFORE_MS + CLIP_AFTER_MS + 800, maxWidth: 640 });
+  /** Long enough to find a throw a few seconds after it ("you missed it"); 480 px wide keeps it ≈ 140 MB at 60 fps. */
+  private ring = new FrameRing({ keepMs: RING_KEEP_MS, maxWidth: 480 });
   private trigger: ThrowTrigger | null = null;
   private setupTracker: SetupTracker | null = null;
   private setupFor: SetupFor = { kind: "throws" };
@@ -217,8 +218,13 @@ export class GuidedSessionController {
   private chain: { lines: string[]; k: number; then?: () => void } | null = null;
   private listener = new CommandListener((text) => this.onHeard(text));
   private gesture = new HandRaiseGesture(16 / 9);
+  /** Where the gesture is listening; a raise must be held within one stage. */
+  private gestureStage: string | null = null;
   /** What the coach said lately, to ignore its own voice coming back through the microphone. */
   private recentSpeech: string[] = [];
+  /** When the coach's current speech ends (an estimate until it really ends). */
+  private speechEndsAt = 0;
+  private playerPicked = false;
   /** History id for this session (re-saves overwrite the same entry). */
   private savedId = newId();
 
@@ -277,13 +283,19 @@ export class GuidedSessionController {
   }
 
   // ---------- configuration ----------
-  /** Defaults from Settings (before the session starts). */
-  setDefaults(style: ThrowStyle, handedness: Handedness): void {
-    if (this.snap.stage === "intro") this.applyPlayer(style, handedness);
+  /**
+   * The starting hand and style, before the session. `fromUser`: picked on the intro screen;
+   * otherwise from Settings, which is ignored once the person has picked.
+   */
+  setDefaults(style: ThrowStyle, handedness: Handedness, fromUser = false): void {
+    if (this.snap.stage !== "intro" || (!fromUser && this.playerPicked)) return;
+    if (fromUser) this.playerPicked = true;
+    this.applyPlayer(style, handedness);
   }
 
   /** The person picked hand / style themselves: stop guessing, and re-measure any throws. */
   setPlayer(style: ThrowStyle, handedness: Handedness): void {
+    this.playerPicked = true;
     this.set({ playerSource: "user" });
     this.applyPlayer(style, handedness);
     this.remeasureAll();
@@ -430,7 +442,11 @@ export class GuidedSessionController {
   /** Testing aid: score the last few seconds now (when the automatic trigger missed a throw). */
   scoreLastSeconds(): void {
     if (this.snap.stage !== "throwing") return;
-    void this.onThrow({ peakT: performance.now() - CLIP_AFTER_MS, wrist: "right", peakBhPerS: 0 }, true);
+    // Spoken requests arrive a second or two after the throw: score the fastest wrist moment
+    // that still has its run-up in the buffer, else simply the latest seconds.
+    const now = performance.now();
+    const peakT = this.trigger?.fastestBetween(now - RING_KEEP_MS + CLIP_BEFORE_MS, now - CLIP_AFTER_MS) ?? now - CLIP_AFTER_MS;
+    void this.onThrow({ peakT, wrist: "right", peakBhPerS: 0 }, true);
   }
 
   /** "Next drill": end this drill now (also skips a drill still being set up). */
@@ -443,9 +459,14 @@ export class GuidedSessionController {
   finishNow(): void {
     const s = this.snap;
     if (s.stage === "intro" || s.stage === "results" || s.stage === "error" || s.stage === "starting") return;
+    // Leave any pause, or the next spoken step would wait for Resume.
+    if (s.paused === "user") this.set({ paused: null });
     if (s.set === "before" && s.plan === null) return this.complete();
     if (s.set === "before") {
-      this.markDrill(s.drillIndex, "skipped");
+      if (s.plan?.drills[s.drillIndex]?.status === "now") {
+        const reps = this.engine?.count ?? 0;
+        this.markDrill(s.drillIndex, reps > 0 ? "done" : "skipped", reps);
+      }
       return this.beginRetest();
     }
     this.complete();
@@ -524,8 +545,12 @@ export class GuidedSessionController {
     const norm = (x: string) => x.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
     const heard = norm(text);
     if (!heard) return;
-    // Our own voice coming back through the microphone (no earbuds): ignore it.
-    if (this.recentSpeech.some((said) => norm(said).includes(heard))) return;
+    // Our own voice coming back through the microphone (no earbuds): text the coach just said
+    // (recognition can join several lines into one result). A short command said after the coach
+    // has finished still counts, even when the coach had just suggested it ("say carry on").
+    const said = norm(this.recentSpeech.join(" "));
+    const shortly = performance.now() < this.speechEndsAt + ECHO_GRACE_MS;
+    if (said.includes(heard) && (heard.split(" ").length >= 3 || shortly)) return;
     const cmd = parseCommand(text);
     this.set({ control: { ...this.snap.control, heard: text } });
     if (cmd) this.command(cmd);
@@ -559,7 +584,6 @@ export class GuidedSessionController {
       case "resume":
         return this.resume();
       case "finish":
-        this.set({ paused: null });
         return this.finishNow();
       case "missed":
         return this.scoreLastSeconds();
@@ -585,12 +609,17 @@ export class GuidedSessionController {
   private say(text: string, then?: () => void): void {
     this.remember(text);
     this.set({ caption: text });
-    this.voice.speak(text, this.snap.prefs.voice, then);
+    this.voice.speak(text, this.snap.prefs.voice, () => {
+      this.speechEndsAt = performance.now();
+      then?.();
+    });
   }
 
   private remember(text: string): void {
     this.recentSpeech.push(text);
     if (this.recentSpeech.length > 4) this.recentSpeech.shift();
+    // Until it really ends (cancelled speech never reports it), assume the usual speaking time.
+    this.speechEndsAt = performance.now() + estimateSpeechMs(text, undefined, this.snap.prefs.voice.rate);
   }
 
   /** Says lines in order, then runs `then`. A newer flow step (token) or a pause stops it; resume restarts it. */
@@ -615,7 +644,10 @@ export class GuidedSessionController {
   private sayCue(cue: CueRequest, throttler: CueThrottler): void {
     this.remember(cue.text);
     this.set({ caption: cue.text });
-    this.voice.speak(cue.text, this.snap.prefs.voice, () => throttler.done(performance.now()));
+    this.voice.speak(cue.text, this.snap.prefs.voice, () => {
+      this.speechEndsAt = performance.now();
+      throttler.done(performance.now());
+    });
   }
 
   // ---------- contexts ----------
@@ -656,8 +688,6 @@ export class GuidedSessionController {
   }
 
   private beginThrowSetup(): void {
-    this.ring.clear();
-    if (this.video) this.ring.start(this.video);
     this.beginSetup({ kind: "throws" }, [`Let's see your throw. ${SESSION_PLACEMENT[this.snap.view]} I'll tell you when you're set.`]);
   }
 
@@ -669,6 +699,9 @@ export class GuidedSessionController {
     this.trigger = new ThrowTrigger(ctx.aspect);
     this.trigger.setBodyHeight(st.bodyHeight);
     this.attempts = 0;
+    // Buffer camera frames only while throws are being collected (it's the memory-heavy part).
+    this.ring.clear();
+    if (this.video) this.ring.start(this.video);
     this.set({ stage: "throwing", setup: null });
     const intro = this.snap.set === "before" ? `Make ${TEST_THROWS} throws, at your normal speed. I'll score each one.` : `${TEST_THROWS} more throws, just like the first ones.`;
     this.sayAll(["You're set.", `${intro} Throw ${throwWord(0)}, whenever you're ready.`]);
@@ -739,7 +772,7 @@ export class GuidedSessionController {
     if (this.snap.view === "side" && this.snap.targetSideSource !== "user") {
       const last = [...this.snap.before, ...this.snap.after].reverse().find((t) => t.guess)?.guess;
       const d = last?.targetDirection;
-      if (d === "image-left" || d === "image-right") this.set({ targetSide: sideFromImageDir(d === "image-right" ? 1 : -1), targetSideSource: "auto" });
+      if (d === "image-left" || d === "image-right") this.set({ targetSide: sideFromDir(d === "image-right" ? 1 : -1), targetSideSource: "auto" });
     }
     if (this.snap.playerSource !== "auto" || !guess || guess.confidence !== "high") {
       this.remeasureAll();
@@ -867,8 +900,6 @@ export class GuidedSessionController {
     this.engine = null;
     this.set({ set: "after", drillIndex: -1, drillHud: null });
     const turn = turnLine(this.snap.orientation, this.snap.view);
-    this.ring.clear();
-    if (this.video) this.ring.start(this.video);
     this.beginSetup({ kind: "throws" }, ["Time for your retest.", ...(turn ? [turn] : []), "Stand where you threw from before."]);
   }
 
@@ -940,7 +971,12 @@ export class GuidedSessionController {
     if (this.listener.blocked !== this.snap.control.micBlocked) this.set({ control: { ...this.snap.control, micBlocked: this.listener.blocked } });
     // Raise-a-hand "next": only around drills and spoken plans, never during test throws.
     const inDrill = this.snap.plan?.drills[this.snap.drillIndex]?.status === "now";
-    if (this.snap.control.gesture && (inDrill || stage === "talking") && this.gesture.step(l, t)) {
+    const gestureStage = inDrill ? `drill-${this.snap.drillIndex}-${stage}` : stage === "talking" ? "talking" : null;
+    if (gestureStage !== this.gestureStage) {
+      this.gestureStage = gestureStage;
+      this.gesture.reset();
+    }
+    if (this.snap.control.gesture && gestureStage && this.gesture.step(l, t)) {
       this.command({ kind: "next" });
       return;
     }
@@ -1020,7 +1056,7 @@ export class GuidedSessionController {
   private maybeAdoptTarget(st: SetupState, t: number): void {
     const view = this.setupContext().view;
     if (view !== "side" || this.snap.targetSideSource === "user" || st.detectedTargetDir === null) return;
-    const side = sideFromImageDir(st.detectedTargetDir);
+    const side = sideFromDir(st.detectedTargetDir);
     if (side === this.snap.targetSide && this.snap.targetSideSource === "auto") return;
     this.set({ targetSide: side, targetSideSource: "auto" });
     this.setupTracker?.setContext(this.setupContext());

@@ -101,7 +101,8 @@ function isMobile(): boolean {
 export function targetDirFromSide(side: TargetSide): 1 | -1 {
   return side === "right" ? -1 : 1;
 }
-function sideFromDir(dir: 1 | -1): TargetSide {
+/** The inverse of targetDirFromSide: raw-image x direction of the target → your side as you face the phone. */
+export function sideFromDir(dir: 1 | -1): TargetSide {
   return dir === -1 ? "right" : "left";
 }
 

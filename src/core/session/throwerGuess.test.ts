@@ -48,6 +48,13 @@ describe("guessThrower (side view)", () => {
   });
 });
 
+describe("guessThrower body size", () => {
+  it("still guesses when the nose is faint (seen from behind)", () => {
+    const clip = makeSyntheticThrow({ fps: 60, visibility: (_i, lm) => (lm === 0 ? 0.1 : 0.95) });
+    expect(guessThrower(clip.frames, "side", clip.aspect)).toMatchObject({ handedness: "right", style: "backhand" });
+  });
+});
+
 describe("guessThrower (rear view)", () => {
   it("always targets away from the camera and is never sure of the foot cue", () => {
     const clip = makeSyntheticThrow({ view: "rear", targetDirection: "away-from-camera", fps: 60 });

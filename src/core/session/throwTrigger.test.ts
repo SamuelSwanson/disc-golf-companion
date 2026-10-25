@@ -96,6 +96,17 @@ describe("ThrowTrigger", () => {
     expect(tr.step(makePose({ rightWrist: { x: 0.2 + BH, y: 0.45 } }), 800)).toBeNull();
   });
 
+  it("can find a throw it didn't trigger on, for 'you missed it'", () => {
+    // A sweep too slow to trigger (2 bh/s), then the person says it was a throw.
+    const tr = new ThrowTrigger(1);
+    expect(run(tr, 3000, 30, sweep(1000, 300, 2))).toEqual([]);
+    const t = tr.fastestBetween(0, 3000);
+    expect(t).not.toBeNull();
+    expect(t!).toBeGreaterThanOrEqual(1000);
+    expect(t!).toBeLessThanOrEqual(1300);
+    expect(tr.fastestBetween(2000, 3000)).not.toBe(t);
+  });
+
   it("finds the synthetic full throw near release", () => {
     const clip = makeSyntheticThrow({ fps: 30, durationS: 2.5 });
     const tr = new ThrowTrigger(clip.aspect);
