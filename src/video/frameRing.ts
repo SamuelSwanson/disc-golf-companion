@@ -82,7 +82,8 @@ export class FrameRing {
       this.lastMedia = media;
       const t = meta.captureTime ?? now;
       const scale = Math.min(1, this.opts.maxWidth / v.videoWidth);
-      createImageBitmap(v, { resizeWidth: Math.round(v.videoWidth * scale), resizeHeight: Math.round(v.videoHeight * scale), resizeQuality: "low" })
+      const w = Math.round(v.videoWidth * scale), h = Math.round(v.videoHeight * scale);
+      this.grab(v, w, h)
         .then((bitmap) => {
           if (!this.running) return bitmap.close();
           this.frames.push({ bitmap, t, mediaTimeS: meta.mediaTime ?? null });
@@ -92,5 +93,23 @@ export class FrameRing {
         .catch(() => undefined);
     }
     this.schedule();
+  }
+
+  private canvas: OffscreenCanvas | null = null;
+
+  /**
+   * The current picture at w × h. Drawn onto a small canvas first, so the size is guaranteed: some
+   * browsers ignore createImageBitmap's resize options and would keep full-size frames (≈ 7× the memory).
+   */
+  private async grab(v: HTMLVideoElement, w: number, h: number): Promise<ImageBitmap> {
+    if (typeof OffscreenCanvas !== "undefined") {
+      if (!this.canvas || this.canvas.width !== w || this.canvas.height !== h) this.canvas = new OffscreenCanvas(w, h);
+      const g = this.canvas.getContext("2d");
+      if (g) {
+        g.drawImage(v, 0, 0, w, h);
+        return this.canvas.transferToImageBitmap();
+      }
+    }
+    return createImageBitmap(v, { resizeWidth: w, resizeHeight: h, resizeQuality: "low" });
   }
 }

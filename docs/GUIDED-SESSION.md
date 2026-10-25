@@ -40,4 +40,4 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 - Laptop webcams are usually 30 fps, so timing ranges get "low" quality and count for less.
 - From behind (rear view), the hand/style guess is never confident; the coach keeps your settings.
 - The front view (facing the phone) is only used for drills where the disc isn't released.
-- **Before mobile:** check that `createImageBitmap` resizing works on iOS Safari. If it ignores the size, the buffer holds full-size frames (several times the memory). Drawing to a small canvas instead would avoid that.
+- Buffered frames are drawn onto a small canvas first, so their size (and memory) is the same in every browser. On phones, still watch memory over a full session alongside the two pose models.
