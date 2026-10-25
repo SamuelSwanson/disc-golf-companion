@@ -1,0 +1,43 @@
+/**
+ * Guided Session wording. The phone never moves in a guided session, so every setup correction
+ * asks the PERSON to move: step back, come closer, turn.
+ */
+import type { SetupIssue } from "../../../core/live";
+import { setupText, type Facing } from "../../live-coach/lib/wording";
+
+export type SessionView = "side" | "rear";
+
+export const SESSION_VIEW_LABEL: Record<SessionView, string> = {
+  side: "Side-on to the phone",
+  rear: "Back to the phone",
+};
+
+/** Spoken once at the start: where to put the phone and how to stand. */
+export const SESSION_PLACEMENT: Record<SessionView, string> = {
+  side: "Prop the phone up at about hip height, then stand side-on to it, 5 to 8 metres away, so it sees you from the side as you throw.",
+  rear: "Prop the phone up at about hip height, then stand 5 to 8 metres in front of it with your back to it, facing your target.",
+};
+
+export function sessionSetupText(issue: SetupIssue, facing: Facing): { say: string; show: string } {
+  switch (issue) {
+    case "no-person":
+      return { say: "I can't see you yet. Stand where you'll throw from.", show: "Step into the picture" };
+    case "too-close":
+      return { say: "You're too close. Take a few steps back.", show: "Too close: step back" };
+    case "too-far":
+      return { say: "You look small. Take a couple of steps toward the phone.", show: "Too far: come closer" };
+    case "head-cut":
+      return { say: "I can't see your head. Take a step back, or tilt the phone up a little.", show: "Head cut off: step back" };
+    case "feet-cut":
+      return { say: "I can't see your feet. Take a step back, or tilt the phone down a little.", show: "Feet cut off: step back" };
+    case "target-mismatch":
+      return { say: "Turn around so you face your target.", show: "Face your target" };
+    default:
+      return setupText(issue, facing, "full-body");
+  }
+}
+
+const ORDINAL = ["one", "two", "three", "four", "five"];
+export function throwWord(i: number): string {
+  return ORDINAL[i] ?? String(i + 1);
+}

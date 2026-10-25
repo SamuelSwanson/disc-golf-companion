@@ -20,6 +20,7 @@ export const router = createBrowserRouter([
       { path: "compare", lazy: async () => ({ Component: (await import("../features/video-analysis/ComparePage")).default }) },
       { path: "drills", lazy: async () => ({ Component: (await import("../features/drills/DrillsPage")).default }) },
       { path: "drills/:id", lazy: async () => ({ Component: (await import("../features/drills/DrillDetailPage")).default }) },
+      { path: "session", lazy: async () => ({ Component: (await import("../features/session/SessionPage")).default }) },
       { path: "live", lazy: async () => ({ Component: (await import("../features/live-coach/LiveCoachPage")).default }) },
       { path: "live/:id", lazy: async () => ({ Component: (await import("../features/live-coach/LiveSessionPage")).default }) },
       { path: "resources", lazy: async () => ({ Component: (await import("../features/resources/ResourcesPage")).default }) },

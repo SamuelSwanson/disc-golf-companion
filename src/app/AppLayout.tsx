@@ -3,6 +3,7 @@ import s from "./AppLayout.module.css";
 
 const NAV = [
   { to: "/", label: "Dashboard", end: true },
+  { to: "/session", label: "Guided Session" },
   { to: "/analyze", label: "Video Analysis" },
   { to: "/compare", label: "Compare" },
   { to: "/training", label: "Training" },

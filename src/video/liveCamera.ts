@@ -44,14 +44,17 @@ export function cameraErrorFrom(e: unknown): CameraError {
   }
 }
 
-/** Opens the camera. Tries the requested facing first, then any camera. */
-export async function openCamera(facing: CameraFacing): Promise<MediaStream> {
+/**
+ * Opens the camera. Tries the requested facing first, then any camera. `frameRate` is a wish
+ * (most laptop webcams stop at 30; many phones give 60 in the browser).
+ */
+export async function openCamera(facing: CameraFacing, opts: { frameRate?: number } = {}): Promise<MediaStream> {
   if (typeof window !== "undefined" && window.isSecureContext === false) {
     throw new CameraError("insecure", "The camera only works on a secure (https) page.");
   }
   const md = typeof navigator !== "undefined" ? navigator.mediaDevices : undefined;
   if (!md?.getUserMedia) throw new CameraError("unsupported", "This browser can't use the camera.");
-  const video: MediaTrackConstraints = { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  const video: MediaTrackConstraints = { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: opts.frameRate ?? 30 } };
   try {
     return await md.getUserMedia({ video, audio: false });
   } catch (e) {

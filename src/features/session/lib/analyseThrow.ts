@@ -1,0 +1,80 @@
+/**
+ * Measures one buffered test throw with the Video Analysis pipeline: pose on every buffered frame
+ * (full model, in its own worker), then events → measurements → coaching, then the score.
+ */
+import type { CoachingResult } from "../../../core/coaching/types";
+import type { DetectedEvent } from "../../../core/events/types";
+import type { Measurement } from "../../../core/measurements/types";
+import type { PoseFrame, ThrowSetup } from "../../../core/pose/types";
+import { scoreThrow, type ThrowScore } from "../../../core/session";
+import { deriveResults, safeDetect } from "../../video-analysis/lib/analysisState";
+import type { PoseDetector } from "../../../video/detector";
+import { estimateFpsFromMediaTimes, median } from "../../../video/fps";
+import type { BufferedFrame } from "../../../video/frameRing";
+import { detectionRateOf, processFrames } from "../../../video/pipeline";
+
+export interface ThrowAnalysis {
+  frames: PoseFrame[];
+  /** Camera frame rate of the buffered frames. */
+  fps: number;
+  detectionRate: number;
+  events: DetectedEvent[];
+  measurements: Measurement[];
+  coaching: CoachingResult | null;
+  score: ThrowScore;
+  errors: string[];
+}
+
+/** Frame rate from camera media times, else from the frame clock. */
+export function bufferedFps(frames: readonly BufferedFrame[]): number | null {
+  const media = frames.map((f) => f.mediaTimeS).filter((x): x is number => x !== null);
+  const fromMedia = media.length === frames.length ? estimateFpsFromMediaTimes(media) : null;
+  if (fromMedia) return fromMedia;
+  const gaps: number[] = [];
+  for (let i = 1; i < frames.length; i++) gaps.push(frames[i]!.t - frames[i - 1]!.t);
+  const g = median(gaps);
+  return Number.isFinite(g) && g > 0 ? 1000 / g : null;
+}
+
+/**
+ * The analysis detector runs in VIDEO mode, which needs ever-increasing timestamps across every
+ * throw it sees. processFrames restarts at 0 for each clip, so each clip gets its own offset.
+ */
+function withOffset(d: PoseDetector, offsetMs: number): PoseDetector {
+  return { init: (s) => d.init(s), detect: (b, ts) => d.detect(b, ts + offsetMs), close: () => undefined };
+}
+
+export async function analyseThrow(
+  buffered: BufferedFrame[],
+  detector: PoseDetector,
+  opts: { setup: ThrowSetup; aspect: number; timestampOffsetMs: number },
+): Promise<ThrowAnalysis> {
+  const fps = bufferedFps(buffered) ?? 30;
+  const start = buffered[0]?.mediaTimeS ?? null;
+  const t0 = buffered[0]?.t ?? 0;
+  const timeOf = (f: BufferedFrame) => (start !== null && f.mediaTimeS !== null ? (f.mediaTimeS - start) * 1000 : f.t - t0);
+  let frames: PoseFrame[];
+  try {
+    ({ frames } = await processFrames({
+      frameCount: buffered.length,
+      fps,
+      detector: withOffset(detector, opts.timestampOffsetMs),
+      grabFrame: async (i) => ({ bitmap: buffered[i]!.bitmap, timeMs: timeOf(buffered[i]!) }),
+    }));
+  } finally {
+    // The detector took the frames it reached; free the rest (closing a handed-over bitmap is a no-op).
+    for (const f of buffered) f.bitmap.close();
+  }
+  const det = safeDetect(frames, opts.setup, fps, opts.aspect);
+  const d = deriveResults(frames, opts.setup, fps, det.events, opts.aspect);
+  return {
+    frames,
+    fps,
+    detectionRate: detectionRateOf(frames),
+    events: det.events,
+    measurements: d.measurements,
+    coaching: d.coaching,
+    score: scoreThrow(d.measurements, opts.setup),
+    errors: [...(det.error ? [det.error] : []), ...d.errors],
+  };
+}

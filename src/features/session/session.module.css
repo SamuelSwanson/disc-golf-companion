@@ -1,0 +1,14 @@
+/* Guided Session — extras on top of the Live Coach styles (live.module.css). */
+.pickRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
+.pickRow > span { min-width: 8rem; font-weight: 600; }
+.pickRow button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+.chips { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.chips li { display: flex; flex-direction: column; align-items: center; min-width: 4.5rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.chips small { font-size: 0.75rem; font-weight: 500; color: var(--text-muted); }
+.chips .chipMissed { font-size: 1rem; color: var(--text-muted); }
+.scoreLabel { margin: 0; font-weight: 600; color: var(--text-muted); }
+.score { margin: 0; font-size: clamp(3rem, 12vw, 5rem); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.tableWrap { overflow-x: auto; }
+.target { color: var(--band-target); }
+.watch { color: var(--band-watch); }
+.fault { color: var(--band-fault); }
