@@ -13,7 +13,7 @@
  * view the range marks "rough" a value outside the watch band is shown amber, never red (the coach
  * doesn't call a fault it can only roughly see).
  */
-import { IDEAL_RANGES, inBand, type Band, type IdealRange } from "../measurements/idealRanges";
+import { IDEAL_RANGES, inBand, rangeForStyle, type Band, type IdealRange } from "../measurements/idealRanges";
 import type { CameraView, ThrowStyle } from "../pose/types";
 import type { CheckStatus, LiveCheckSpec, LiveUnit, LiveView } from "./types";
 import type { Direction } from "./classify";
@@ -57,8 +57,10 @@ export type ResolvedCheck = LiveCheckSpec & {
  */
 export function resolveLiveCheck(c: LiveCheckSpec, style: ThrowStyle, view: LiveView): ResolvedCheck {
   if (!c.idealRangeId) return c;
-  const r = getIdealRange(c.idealRangeId);
-  if (!r || !r.styles.includes(style)) return c;
+  // A style-specific sibling range (same measurement) counts too, e.g. the forehand hip timing.
+  const base = getIdealRange(c.idealRangeId);
+  const r = base && rangeForStyle(base, style);
+  if (!r) return c;
   const note = r.views[LIVE_TO_CAMERA_VIEW[view]];
   if (!note) return c;
   return { ...c, pass: { ...r.target }, watch: { ...r.watch }, rough: note.visibility === "rough", idealKey: r.key };

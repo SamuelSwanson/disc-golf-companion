@@ -6,7 +6,7 @@
 import type { Observation } from "../coaching/types";
 import { isUserCleared, type DetectedEvent, type ThrowEventType } from "../events/types";
 import { pickPowerPocketEvent } from "../events/powerPocket";
-import { classifyIdeal, describeBands, describeTarget, IDEAL_RANGES, idealFor, idealPhaseOf, VERDICT_WORDS, type Band, type IdealRange } from "../measurements/idealRanges";
+import { classifyIdeal, describeBands, describeTarget, IDEAL_RANGES, idealFor, idealPhaseOf, rangeForStyle, VERDICT_WORDS, type Band, type IdealRange } from "../measurements/idealRanges";
 import { isProvisionalTarget } from "../measurements/idealWords";
 import type { Measurement, Quality } from "../measurements/types";
 import { WINDOW_PARAMS } from "../measurements/windows";
@@ -375,11 +375,11 @@ function keyValueLine(m: Measurement, style: ThrowStyle): string | null {
   return t ? t + idealSentence(m, style) + qualitySuffix(m.quality) : null;
 }
 
-/** The hip-timing bands from the ideal-positions table (describeBands), one line each, for the hips-fire card. */
-export function hipTimingBandLines(): string[] {
+/** The hip-timing bands from the ideal-positions table (describeBands), one line each, for the hips-fire card (the style's own ranges). */
+export function hipTimingBandLines(style: ThrowStyle = "backhand"): string[] {
   const keys = ["plant-to-hips-fire", "reach-back-to-hips-fire", "hips-fire-to-pocket", "hips-before-shoulders"] as const;
   return keys.map((k) => {
-    const r: IdealRange = IDEAL_RANGES[k];
+    const r: IdealRange = rangeForStyle(IDEAL_RANGES[k], style) ?? IDEAL_RANGES[k];
     const prov = isProvisionalTarget(r) ? " (provisional)" : r.source.edges === "provisional" ? " (watch / outside edges provisional)" : "";
     return `App hip timing — ${r.label}: ${describeBands(r)}${prov}.`;
   });
@@ -834,7 +834,7 @@ function buildMoment(ctx: Ctx, phase: ThrowPhase): ReviewMoment {
   }
   // The hips-fire card always shows the app's hip-timing bands from the ideal-positions table, so
   // the timing values above can be read against them.
-  if (phase === "hips-fire" && flag !== "not-marked") details.push(...hipTimingBandLines());
+  if (phase === "hips-fire" && flag !== "not-marked") details.push(...hipTimingBandLines(ctx.input.setup.style));
   details.unshift(...draft.frameNotes);
 
   const narrationParts = [headline];

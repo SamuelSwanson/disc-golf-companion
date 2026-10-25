@@ -86,3 +86,28 @@ describe("live thresholds from IDEAL_RANGES", () => {
     expect(withCheck({ cues: { ...FOOT.cues, aboveMax: undefined }, pass: { min: 80 } }).join(" ")).toMatch(/needs aboveMax cues/);
   });
 });
+
+describe("style-specific ranges (#hips → shoulders split)", () => {
+  const check: LiveCheckSpec = {
+    id: "hips-before-shoulders",
+    label: "Hips start before shoulders",
+    measures: "Gap from hips to shoulders.",
+    measure: { kind: "gap", from: "hip-turn-start", to: "shoulder-turn-start" },
+    pass: { min: 20, max: 100 },
+    warnMargin: 20,
+    views: ["rear"],
+    cues: { belowMin: ["Hips first"], aboveMax: ["Shoulders follow"], pass: ["Good"], fixed: "Better", cantSee: "Can't see" },
+    idealRangeId: "hips-before-shoulders",
+  };
+  it("uses the backhand range for backhand and the forehand sibling for forehand", () => {
+    expect(resolveLiveCheck(check, "backhand", "rear").pass).toEqual(IDEAL_RANGES["hips-before-shoulders"].target);
+    const fh = resolveLiveCheck(check, "forehand", "rear");
+    expect(fh.idealKey).toBe("hips-before-shoulders-forehand");
+    expect(fh.pass).toEqual(IDEAL_RANGES["hips-before-shoulders-forehand"].target);
+  });
+  it("the backhand gap is a little longer than the forehand one", () => {
+    const bh = IDEAL_RANGES["hips-before-shoulders"].target, fh = IDEAL_RANGES["hips-before-shoulders-forehand"].target;
+    expect(bh.max!).toBeGreaterThan(fh.max!);
+    expect(IDEAL_RANGES["hips-before-shoulders"].watch.min).toBe(IDEAL_RANGES["hips-before-shoulders-forehand"].watch.min);
+  });
+});

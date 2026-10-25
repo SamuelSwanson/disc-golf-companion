@@ -731,7 +731,8 @@ column says how well each view shows it (best / usable / rough).
 | `plant-to-hips-fire` | `interval-plant-to-pelvis-start` | −40 to +40 ms (around the plant) | −80 to −40, +40 to +80 ms | < −80 (spinning out), > +80 ms | **owner** (backed by pitching research) / provisional | rear best, front-oblique, side rough |
 | `reach-back-to-hips-fire` | `interval-reach-back-to-pelvis-start` | −50 to +30 ms (≈ same moment) | −100 to −50, +30 to +60 ms | > +60 (arm-led), < −100 ms | **owner** / provisional | all, mark events by hand |
 | `hips-fire-to-pocket` | `interval-pelvis-start-to-power-pocket` | ≥ 50 ms | 20–50 ms | < 20 ms | **owner** / provisional | all |
-| `hips-before-shoulders` | `interval-pelvis-to-torso-start`, `hip-shoulder-separation-lag` | 15–80 ms (pitchers ≈ 24–60 ms) | 0–15, 80–150 ms | < 0 (shoulders first), > 150 ms | biomechanics (pitching) / provisional | rear best, front-oblique |
+| `hips-before-shoulders` (backhand) | `interval-pelvis-to-torso-start`, `hip-shoulder-separation-lag` | 20–100 ms (shoulders stay slightly behind, as in a one-handed tennis backhand) | 0–20, 100–180 ms | < 0 (shoulders first), > 180 ms | biomechanics (tennis backhand; ms estimated) / provisional | rear best, front-oblique |
+| `hips-before-shoulders-forehand` | `interval-pelvis-to-torso-start`, `hip-shoulder-separation-lag` | 15–60 ms (pitchers ≈ 24–60 ms) | 0–15, 60–120 ms | < 0 (shoulders first), > 120 ms | biomechanics (pitching) / provisional | rear best, front-oblique |
 
 ### Full reach-back
 | Range | Measurements | Target | Watch | Fault | Source | Views |

@@ -304,12 +304,36 @@ export const IDEAL_RANGES = {
     label: "Hips turn before the shoulders",
     measurementIds: ["interval-pelvis-to-torso-start", "hip-shoulder-separation-lag"],
     unit: "ms",
-    styles: ["backhand", "forehand"],
-    target: { min: 15, max: 80 },
-    watch: { min: 0, max: 150 },
-    meaning: "The shoulders start turning just after the hips (roughly 15–80 ms later).",
-    faultMeaning: "The shoulders turn first (negative). A long delay (over ~150 ms, a stalled trunk) has no rule yet.",
-    source: { target: "biomechanics", edges: "provisional", note: `In pitchers peak pelvis speed comes about 24 ms before peak trunk speed (another study: about 36–60 ms); start-to-start gaps run a little longer. Below 120 fps this band is only a frame or two wide. See docs/RESEARCH-THROWING-BIOMECHANICS.md.` },
+    styles: ["backhand"],
+    target: { min: 20, max: 100 },
+    watch: { min: 0, max: 180 },
+    meaning: "The shoulders start turning a little after the hips (roughly 20–100 ms later) and stay slightly behind them into the pull, as in a one-handed tennis backhand.",
+    faultMeaning: "The shoulders turn first (negative). A long delay (over ~180 ms, a stalled trunk) has no rule yet.",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `Backhand ≈ one-handed tennis backhand: hips peak at about 8% and shoulders at about 50% of the forward swing, and the shoulders are still about 9° behind the hips at contact, so the gap runs longer than a pitcher's. The ms values are an estimate scaled from those shares (no disc golf timing data). Below 120 fps this band is only a few frames wide. See docs/RESEARCH-THROWING-BIOMECHANICS.md.`,
+    },
+    howMeasured: "interval-v1 (torso start − hips fire) and rotation-lag-window-v1 (delay that best lines up the hip and shoulder turning curves).",
+    views: { rear: { visibility: "best", caveat: "Rotation is read from how wide the hip/shoulder lines look; it depends on camera placement." }, "front-oblique": { visibility: "usable", caveat: "Rotation is read from line widths; camera placement matters." }, side: { visibility: "rough", caveat: "Torso rotation isn't estimated from the side — mark it." } },
+    scale: 30,
+  }),
+  "hips-before-shoulders-forehand": range({
+    key: "hips-before-shoulders-forehand",
+    phase: "hips-fire",
+    label: "Hips turn before the shoulders (forehand)",
+    measurementIds: ["interval-pelvis-to-torso-start", "hip-shoulder-separation-lag"],
+    unit: "ms",
+    styles: ["forehand"],
+    target: { min: 15, max: 60 },
+    watch: { min: 0, max: 120 },
+    meaning: "The shoulders start turning just after the hips (roughly 15–60 ms later) and then rotate fully through, as in a pitch.",
+    faultMeaning: "The shoulders turn first (negative). A long delay (over ~120 ms) has no rule yet.",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `Forehand ≈ pitching: peak pelvis speed comes about 24 ms before peak trunk speed (about 36–60 ms in another study); start-to-start gaps run a little longer. Not measured on disc golfers. Below 120 fps this band is only a frame or two wide. See docs/RESEARCH-THROWING-BIOMECHANICS.md.`,
+    },
     howMeasured: "interval-v1 (torso start − hips fire) and rotation-lag-window-v1 (delay that best lines up the hip and shoulder turning curves).",
     views: { rear: { visibility: "best", caveat: "Rotation is read from how wide the hip/shoulder lines look; it depends on camera placement." }, "front-oblique": { visibility: "usable", caveat: "Rotation is read from line widths; camera placement matters." }, side: { visibility: "rough", caveat: "Torso rotation isn't estimated from the side — mark it." } },
     scale: 30,
@@ -634,6 +658,15 @@ export function idealFor(id: MeasurementId | string, style?: ThrowStyle): IdealR
     return r;
   }
   return undefined;
+}
+
+/**
+ * The range that judges the same measurement for another throwing style: `r` itself when it covers
+ * the style, otherwise its style-specific sibling (e.g. "hips-before-shoulders" → the forehand one).
+ * Undefined when no range covers that style.
+ */
+export function rangeForStyle(r: IdealRange, style: ThrowStyle): IdealRange | undefined {
+  return r.styles.includes(style) ? r : idealFor(r.measurementIds[0]!, style);
 }
 
 /** Phase a measurement belongs to, from the table (any style). */
