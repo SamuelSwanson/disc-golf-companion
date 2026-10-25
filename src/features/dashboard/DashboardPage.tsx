@@ -6,6 +6,7 @@ import { daysSince, isBackupDue } from "../../data/storage";
 import type { VideoAnalysisRecord } from "../../data/types";
 import { Badge, Card, Notice } from "../../ui/components";
 import { RecentLiveSessions } from "../live-coach/components/LiveHistory";
+import { SessionHistory } from "../session/components/SessionHistory";
 import s from "./DashboardPage.module.css";
 
 const RECENT_LIMIT = 6;
@@ -19,14 +20,12 @@ interface Step {
   link?: { to: string; label: string; hash?: boolean };
 }
 
-/** The training loop. Keep `status` honest: only mark "ready" what actually works today. */
+/** The Guided Session, step by step. Keep `status` honest: only mark "ready" what actually works today. */
 const STEPS: Step[] = [
-  { title: "Record", text: "Film a short clip of one throw from the side or from behind.", status: "ready", link: { to: "#filming", label: "Filming tips", hash: true } },
-  { title: "Analyse", text: "The app finds your joints in every frame, on this device. Mark key moments like plant and release.", status: "ready", link: { to: "/analyze", label: "Start" } },
-  { title: "Pick a priority", text: "See observations about your form, each linked to the measurements behind it. Choose one thing to work on.", status: "early" },
-  { title: "Do a drill", text: "Practise with a drill matched to that priority.", status: "ready", link: { to: "/drills", label: "Drill library" } },
-  { title: "Record follow-up throws", text: "Film again after practising, linked to your earlier baseline.", status: "soon" },
-  { title: "Compare", text: "Put two throws side by side to see what changed.", status: "ready", link: { to: "/compare", label: "Compare" } },
+  { title: "Get set", text: "Prop your phone up and step back. The voice tells you where to stand: you move, the phone doesn't.", status: "early", link: { to: "/session", label: "Start a session" } },
+  { title: "3 test throws", text: "Throw at your normal speed. Each throw is spotted and scored by itself, and the coach says one thing it saw.", status: "early" },
+  { title: "Drills, slow to game speed", text: "Two drills picked for what it saw, coached live by voice: slow first, then faster.", status: "early" },
+  { title: "Retest", text: "3 more throws and a before/after score, with what changed. No need to look at the screen until then.", status: "early" },
 ];
 
 const STATUS_LABEL: Record<StepStatus, { text: string; color: string }> = {
@@ -76,16 +75,19 @@ export default function DashboardPage() {
     <div className={s.page}>
       <section className={s.hero} aria-labelledby="hero-title">
         <div className={s.heroText}>
-          <p className={s.eyebrow}>Throwing-form analysis</p>
+          <p className={s.eyebrow}>Hands-free coaching</p>
           <h1 id="hero-title" className={s.heroTitle}>
-            See what your body is doing in the throw, then train one thing at a time.
+            Prop up your phone, step back, and get coached through ten minutes of form work.
           </h1>
           <p className={s.heroLead}>
-            Upload a short video of a backhand or forehand. The app tracks your body frame by frame, measures what a 2D
-            video can honestly show, and points you to a drill. Everything runs in your browser.
+            The coach watches your throws, tells you what to work on, takes you through drills by voice, and shows a before and
+            after score at the end. No tripod, no filming, no uploading. Everything runs in your browser.
           </p>
           <div className={s.ctas}>
-            <Link to="/analyze" className={[s.cta, s.ctaPrimary].join(" ")}>
+            <Link to="/session" className={[s.cta, s.ctaPrimary].join(" ")}>
+              Start a Guided Session
+            </Link>
+            <Link to="/analyze" className={s.cta}>
               Analyse a throw
             </Link>
             <a href="#filming" className={s.cta}>
@@ -138,6 +140,8 @@ export default function DashboardPage() {
           <Link to="/settings#backup">Export a backup</Link>
         </Notice>
       )}
+
+      <SessionHistory />
 
       <section aria-labelledby="recent-title" className={s.recent}>
         <div className={s.sectionHead}>

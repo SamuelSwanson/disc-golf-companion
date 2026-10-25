@@ -18,11 +18,12 @@ beforeEach(resetDb);
 describe("DashboardPage", () => {
   it("first visit: explains the workflow and shows an empty state", async () => {
     renderDashboard();
+    expect(screen.getByRole("link", { name: "Start a Guided Session" })).toHaveAttribute("href", "/session");
     expect(screen.getByRole("link", { name: "Analyse a throw" })).toHaveAttribute("href", "/analyze");
     expect(screen.getByRole("link", { name: "How to film your throw" })).toHaveAttribute("href", "#filming");
     const steps = screen.getByRole("list", { name: "How it works" });
-    expect(steps.querySelectorAll("li")).toHaveLength(6);
-    expect(screen.getByText("Coming soon")).toBeInTheDocument();
+    expect(steps.querySelectorAll("li")).toHaveLength(4);
+    expect(screen.getAllByText("Early version")).toHaveLength(4);
     expect(await screen.findByText("No analyses yet")).toBeInTheDocument();
     expect(screen.queryByText(/Back up your analyses/)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Compare two throws" })).not.toBeInTheDocument();
