@@ -252,6 +252,19 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
         </Card>
       )}
       {snap.stage === "talking" && <p className={live.setupIssue}>{snap.caption}</p>}
+      {snap.plan && snap.set === "before" && (snap.choosingDrill || snap.plan.drills.some((d) => d.status === "todo")) && (
+        <Card>
+          <p style={{ marginTop: 0 }}>{snap.choosingDrill ? "Which drill first? Say it, or tap one:" : "Drills"}</p>
+          <div className={live.actions}>
+            {snap.plan.drills.map((d, i) => (
+              <Button key={d.id} size="small" variant={snap.choosingDrill && i === 0 ? "primary" : "default"} disabled={d.status === "now"} onClick={() => controller.goToDrill(i)}>
+                {i + 1}. {d.name}
+                {d.status === "done" ? " (again)" : d.status === "now" ? " (now)" : ""}
+              </Button>
+            ))}
+          </div>
+        </Card>
+      )}
       {snap.stage === "drill" && drill && hud && (
         <Card>
           <p style={{ margin: 0 }}>

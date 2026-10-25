@@ -147,6 +147,52 @@ describe("GuidedSessionController", () => {
     c.dispose();
   }, 60000);
 
+  it("lets the person pick a drill by voice, go again, then carry on with the rest", async () => {
+    const { c, x } = setupController();
+    c.setControl({ voiceCommands: true });
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    for (let i = 0; i < TEST_THROWS; i++) {
+      await throwOnce(c, x);
+      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
+    }
+    // The plan is spoken, ending with the offer to pick; the coach then waits.
+    await stand(c, x, (s) => s.choosingDrill, 60000);
+    const drills = c.getSnapshot().plan!.drills;
+    expect(drills.length).toBeGreaterThanOrEqual(2);
+    // Said the moment the coach finishes "…say drill one or drill two…": not mistaken for an echo.
+    x.onHeard("drill two");
+    expect(c.getSnapshot().choosingDrill).toBe(false);
+    expect(c.getSnapshot().drillIndex).toBe(1);
+    expect(c.getSnapshot().plan!.drills[1]!.status).toBe("now");
+
+    await stand(c, x, () => false, 3000);
+    x.onHeard("one more");
+    expect(c.getSnapshot().drillIndex).toBe(1);
+    expect(c.getSnapshot().plan!.drills[1]!.status).toBe("now");
+
+    await stand(c, x, () => false, 3000);
+    x.onHeard("next drill");
+    // Drill two had no reps, so it's skipped; drill one (still to do) comes next.
+    await stand(c, x, (s) => s.drillIndex === 0 && s.plan!.drills[0]!.status === "now", 20000);
+    expect(c.getSnapshot().plan!.drills[1]!.status).toBe("skipped");
+    c.dispose();
+  }, 60000);
+
+  it("starts drill one by itself when no drill is picked", async () => {
+    const { c, x } = setupController();
+    c.setControl({ voiceCommands: true });
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    for (let i = 0; i < TEST_THROWS; i++) {
+      await throwOnce(c, x);
+      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
+    }
+    await stand(c, x, (s) => s.drillIndex === 0 && s.plan!.drills[0]!.status === "now", 60000);
+    expect(c.getSnapshot().drillIndex).toBe(0);
+    c.dispose();
+  }, 60000);
+
   it("re-measures the throws when the person corrects hand or style", async () => {
     const { c, x } = setupController();
     x.beginThrowSetup();

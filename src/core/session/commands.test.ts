@@ -23,6 +23,27 @@ describe("parseCommand", () => {
     expect(parseCommand(heard)?.kind).toBe(kind);
   });
 
+  it.each([
+    ["one more", "again"],
+    ["let's do it again", "again"],
+    ["another round", "again"],
+    ["again", "again"],
+    ["say that again", "repeat"],
+    ["again please", "repeat"],
+    ["repeat", "repeat"],
+    ["next one", "next"],
+    ["wait a second", "pause"],
+  ])("%s → %s", (heard, kind) => {
+    expect(parseCommand(heard)?.kind).toBe(kind);
+  });
+
+  it("hears which drill to go to", () => {
+    expect(parseCommand("drill two")).toEqual({ kind: "drill", index: 1 });
+    expect(parseCommand("Drill 2")).toEqual({ kind: "drill", index: 1 });
+    expect(parseCommand("let's start with the first one")).toEqual({ kind: "drill", index: 0 });
+    expect(parseCommand("number three")).toEqual({ kind: "drill", index: 2 });
+  });
+
   it("hears hand and style corrections", () => {
     expect(parseCommand("no it's a forehand")).toEqual({ kind: "player", style: "forehand", handedness: undefined });
     expect(parseCommand("I'm left handed")).toEqual({ kind: "player", style: undefined, handedness: "left" });

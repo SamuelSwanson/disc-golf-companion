@@ -91,6 +91,8 @@ export const CLIP_AFTER_MS = 700;
 export const RING_KEEP_MS = 4500;
 /** Recognition results can arrive this long after the speech they heard. */
 export const ECHO_GRACE_MS = 1500;
+/** After the plan (spoken commands on): how long to wait for "drill two" before starting drill one. */
+export const DRILL_CHOICE_MS = 6000;
 
 export type SessionStage = "intro" | "starting" | "setup" | "throwing" | "analysing" | "talking" | "drill" | "results" | "error";
 export type ThrowSet = "before" | "after";
@@ -176,6 +178,8 @@ export interface SessionSnapshot {
   startedAt: string;
   /** Whether the finished session was saved to the history. */
   saved: SaveState;
+  /** After the plan: waiting a few seconds for the person to pick which drill to start with. */
+  choosingDrill: boolean;
   /** Testing aid: the recorded clip played instead of the camera, or null. */
   sourceName: string | null;
   /** While collecting test throws: the faster wrist's speed now and its peak over the last 3 s (body heights / s). */
@@ -237,6 +241,10 @@ export class GuidedSessionController {
   /** When the coach's current speech ends (an estimate until it really ends). */
   private speechEndsAt = 0;
   private playerPicked = false;
+  private choiceTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The drill run most recently (for "one more" after it ended). */
+  private lastDrillIndex = -1;
+  private drillsBriefed = 0;
   private sourceFile: File | null = null;
   private fileUrl: string | null = null;
   private liveModel: string | null = null;
@@ -283,6 +291,7 @@ export class GuidedSessionController {
       saved: "pending",
       sourceName: null,
       diag: null,
+      choosingDrill: false,
     };
     this.applyPlayer("backhand", "right");
   }
@@ -549,6 +558,7 @@ export class GuidedSessionController {
 
   dispose(): void {
     this.disposed = true;
+    this.cancelChoice();
     this.token++;
     this.chain = null;
     cancelAnimationFrame(this.raf);
@@ -626,11 +636,14 @@ export class GuidedSessionController {
     const heard = norm(text);
     if (!heard) return;
     // Our own voice coming back through the microphone (no earbuds): text the coach just said
-    // (recognition can join several lines into one result). A short command said after the coach
-    // has finished still counts, even when the coach had just suggested it ("say carry on").
+    // (recognition can join several lines into one result). Echoes come back as longer phrases;
+    // a short command said once the coach has finished counts, even one the coach just suggested
+    // ("say carry on"). Single words also get a grace period, as results can arrive late.
     const said = norm(this.recentSpeech.join(" "));
-    const shortly = performance.now() < this.speechEndsAt + ECHO_GRACE_MS;
-    if (said.includes(heard) && (heard.split(" ").length >= 3 || shortly)) {
+    const words = heard.split(" ").length;
+    const now = performance.now();
+    const echo = words >= 3 || now < this.speechEndsAt || (words === 1 && now < this.speechEndsAt + ECHO_GRACE_MS);
+    if (said.includes(heard) && echo) {
       this.log("heard", `(ignored as the coach's own voice) ${text}`);
       return;
     }
@@ -646,6 +659,7 @@ export class GuidedSessionController {
     if (this.snap.paused && cmd.kind !== "resume" && cmd.kind !== "finish") return;
     switch (cmd.kind) {
       case "next": {
+        if (this.choiceTimer) return this.goToDrill(0);
         if (this.snap.plan?.drills[this.snap.drillIndex]?.status === "now") return this.nextDrill();
         // Skip the rest of what the coach is saying.
         const c = this.chain;
@@ -671,6 +685,10 @@ export class GuidedSessionController {
         return this.finishNow();
       case "missed":
         return this.scoreLastSeconds();
+      case "drill":
+        return this.goToDrill(cmd.index);
+      case "again":
+        return this.drillAgain();
       case "player": {
         const style = cmd.style ?? this.snap.style, hand = cmd.handedness ?? this.snap.handedness;
         this.setPlayer(style, hand);
@@ -929,7 +947,63 @@ export class GuidedSessionController {
     lines.push(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS} more throws to see what changed.`);
     const ways = [this.snap.control.gesture && "raise a hand above your head and hold it", this.snap.control.voiceCommands && "say next"].filter(Boolean);
     if (ways.length) lines.push(`To move on early, ${ways.join(", or ")}.`);
-    this.sayAll(lines, () => this.beginDrill(0));
+    if (!this.snap.control.voiceCommands || drills.length < 2) return this.sayAll(lines, () => this.beginDrill(0));
+    lines.push(`Say ${drills.map((_, i) => `drill ${throwWord(i)}`).join(" or ")} to pick where to start, or I'll start with drill one.`);
+    this.sayAll(lines, () => this.awaitDrillChoice());
+  }
+
+  /** Spoken commands on: a few seconds to say which drill to start with. */
+  private awaitDrillChoice(): void {
+    const token = this.token;
+    this.cancelChoice();
+    this.set({ choosingDrill: true });
+    this.choiceTimer = setTimeout(() => {
+      this.choiceTimer = null;
+      this.set({ choosingDrill: false });
+      if (token === this.token && !this.disposed) this.beginDrill(0);
+    }, DRILL_CHOICE_MS);
+  }
+
+  private cancelChoice(): void {
+    if (this.choiceTimer) clearTimeout(this.choiceTimer);
+    this.choiceTimer = null;
+    if (this.snap.choosingDrill) this.set({ choosingDrill: false });
+  }
+
+  /** "Drill two": go to that drill now (the current one counts as done if any reps were made). */
+  goToDrill(i: number): void {
+    const plan = this.snap.plan;
+    if (!plan || this.snap.set === "after" || !this.isRunning()) return;
+    if (!plan.drills[i]) return this.say(`There ${plan.drills.length === 1 ? "is only one drill" : `are only ${plan.drills.length} drills`}.`);
+    this.cancelChoice();
+    this.closeCurrentDrill();
+    this.token++;
+    this.chain = null;
+    this.voice.cancel();
+    this.beginDrill(i);
+  }
+
+  /** "One more": run the current (or just-finished) drill again. */
+  drillAgain(): void {
+    const i = this.snap.plan?.drills[this.snap.drillIndex]?.status === "now" ? this.snap.drillIndex : this.lastDrillIndex;
+    if (i < 0 || this.snap.set === "after" || !this.isRunning()) return;
+    this.closeCurrentDrill();
+    this.token++;
+    this.chain = null;
+    this.voice.cancel();
+    this.say("One more round.");
+    this.beginDrill(i);
+  }
+
+  /** Marks the drill in progress done (reps made) or skipped (none), adding its reps. */
+  private closeCurrentDrill(): number {
+    const i = this.snap.drillIndex;
+    const d = this.snap.plan?.drills[i];
+    if (!d || d.status !== "now") return 0;
+    const count = this.engine?.count ?? 0;
+    this.markDrill(i, count > 0 || d.reps > 0 ? "done" : "skipped", d.reps + count);
+    this.engine = null;
+    return count;
   }
 
   private markDrill(i: number, status: PlannedDrill["status"], reps?: number): void {
@@ -942,6 +1016,8 @@ export class GuidedSessionController {
   private beginDrill(i: number): void {
     const p = this.snap.plan?.drills[i];
     if (!p) return this.beginRetest();
+    this.cancelChoice();
+    this.lastDrillIndex = i;
     this.set({ drillIndex: i });
     this.markDrill(i, "now");
     const d = this.currentDrill()!;
@@ -962,7 +1038,7 @@ export class GuidedSessionController {
     this.ladder = tempoLadder(script.repType, v.repTarget);
     this.ladderIndex = 0;
     const lines = ["That's set up.", script.intro];
-    if (this.snap.drillIndex === 0) lines.push(script.safety);
+    if (this.drillsBriefed++ === 0) lines.push(script.safety);
     lines.push(v.instructions);
     if (this.ladder.length > 1) lines.push("We'll start slow, then speed up.");
     lines.push("Go when you're ready.");
@@ -982,15 +1058,16 @@ export class GuidedSessionController {
   }
 
   private endDrill(skipped: boolean): void {
-    const i = this.snap.drillIndex;
-    this.markDrill(i, skipped ? "skipped" : "done", this.engine?.count ?? 0);
+    const count = this.closeCurrentDrill();
     this.engine = null;
     this.token++;
     this.voice.cancel();
-    const next = i + 1;
-    const more = !!this.snap.plan?.drills[next];
+    // Drills can be picked in any order: carry on with the first one not done yet.
+    const next = this.snap.plan?.drills.findIndex((d) => d.status === "todo") ?? -1;
     this.set({ stage: "talking", drillHud: null });
-    this.sayAll([skipped ? "Okay, moving on." : "Nice work. That's the drill done."], () => (more ? this.beginDrill(next) : this.beginRetest()));
+    const lines = [skipped && count === 0 ? "Okay, moving on." : "Nice work. That's the drill done."];
+    if (this.snap.control.voiceCommands) lines.push("Say one more to go again.");
+    this.sayAll(lines, () => (next >= 0 ? this.beginDrill(next) : this.beginRetest()));
   }
 
   private beginRetest(): void {
