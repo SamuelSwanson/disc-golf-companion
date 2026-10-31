@@ -8,7 +8,7 @@ import type { CheckStatus } from "../../../core/live";
 import { arcGeometry, toScreen } from "./overlayMath";
 
 export const STATUS_COLOR: Record<CheckStatus, string> = {
-  pass: "#22c55e",
+  pass: "#2dd4bf",
   warn: "#f59e0b",
   fail: "#ef4444",
   unknown: "#9ca3af",

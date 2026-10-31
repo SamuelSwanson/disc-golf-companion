@@ -202,7 +202,7 @@ export function paintSkeleton(ctx: CanvasRenderingContext2D, list: SkeletonDrawL
 export const TONE_COLORS: Record<MomentFlag, string> = {
   "worth-a-look": "#fbbf24",
   unclear: "#c4b5fd",
-  "nothing-flagged": "#4ade80",
+  "nothing-flagged": "#2dd4bf",
   "not-marked": "#94a3b8",
 };
 

@@ -35,11 +35,11 @@
 .edge { position: absolute; inset: 0; pointer-events: none; --edge-px: 8px; --edge-color: transparent;
   box-shadow: inset 0 0 0 var(--edge-px) var(--edge-color), inset 0 0 calc(var(--edge-px) * 3) var(--edge-color);
   transition: box-shadow 0.2s; }
-.edge_pass { --edge-color: rgba(34, 197, 94, 0.9); }
+.edge_pass { --edge-color: rgba(45, 212, 191, 0.9); }
 .edge_warn { --edge-color: rgba(245, 158, 11, 0.9); }
 .edge_fail { --edge-color: rgba(239, 68, 68, 0.92); }
 .edge_unknown { --edge-color: rgba(156, 163, 175, 0.35); }
-.edge.flashGood { --edge-color: #22c55e; --edge-px: 16px; }
+.edge.flashGood { --edge-color: #2dd4bf; --edge-px: 16px; }
 .edge.flashFix { --edge-color: #ef4444; --edge-px: 16px; }
 .bar {
   position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 12px;
