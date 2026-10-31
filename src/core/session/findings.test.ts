@@ -33,6 +33,16 @@ describe("combineFindings", () => {
     expect(f[0]!.throws).toBe(1);
   });
 
+  it("with two views, ranks by the share of throws from the view it was seen from most", () => {
+    // "r" shows only from behind, in every rear throw; "s" in two of three side throws.
+    const results = [result(["s", []]), result(["s", []]), result(["x", []]), result(["r", []]), result(["r", []]), result(["r", []])];
+    const views = ["side", "side", "side", "rear", "rear", "rear"] as const;
+    const f = combineFindings(results, 2, views);
+    expect(f.map((x) => [x.ruleId, x.seenIn, x.throws, x.view])).toEqual([["r", 3, 3, "rear"], ["s", 2, 3, "side"]]);
+    // Without the views, the same throws simply count.
+    expect(combineFindings(results, 2).map((x) => [x.ruleId, x.seenIn, x.throws])).toEqual([["r", 3, 6], ["s", 2, 6]]);
+  });
+
   it("returns at most `max`", () => {
     expect(combineFindings([result(["a", []], ["b", []], ["c", []])], 2)).toHaveLength(2);
     expect(combineFindings([])).toEqual([]);

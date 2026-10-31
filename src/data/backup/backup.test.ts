@@ -312,6 +312,29 @@ describe("Guided Sessions in backups", () => {
     expect(deepEqual(await db.guidedSessions.get(a.id), a)).toBe(true);
   });
 
+  it("keep per-view scores (side + rear sets), and older one-view sessions still import", async () => {
+    const both = makeGuidedSession({
+      before: {
+        score: 61, throwScores: [55, 58, 61, 60, null, 66], spread: 6,
+        views: { side: { score: 58, throwScores: [55, 58, 61], spread: 6 }, rear: { score: 63, throwScores: [60, null, 66], spread: 6 } },
+      },
+      after: { score: 70, throwScores: [64, 67, 70, 72], spread: 6, views: { side: { score: 67, throwScores: [64, 67, 70], spread: 6 }, rear: { score: 72, throwScores: [72], spread: null } } },
+      viewChanges: { side: { delta: 9, clear: true }, rear: { delta: 9, clear: true } },
+      focus: [{ ruleId: "short-reach-back", title: "Reach-back looked short", seenIn: 3, throws: 3, view: "side" }],
+      items: [{ key: "reach-back-distance", label: "Full reach-back distance", before: 0.33, after: 1, delta: 0.67, view: "side" }],
+    });
+    const old = makeGuidedSession();
+    await db.guidedSessions.bulkPut([both, old]);
+    const backup = parsedOrThrow(await exportText());
+    await db.guidedSessions.clear();
+    await applyImport(await planImport(backup), { conflict: "skip" });
+    expect(deepEqual(await db.guidedSessions.get(both.id), both)).toBe(true);
+    expect(deepEqual(await db.guidedSessions.get(old.id), old)).toBe(true);
+    // A broken per-view score is still caught.
+    const env = JSON.stringify({ app: "disc-golf-companion", formatVersion: 1, schemaVersion: 5, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [], guidedSessions: [{ ...both, viewChanges: { rear: { delta: "a lot", clear: true } } }] });
+    expect(parseBackup(env).ok).toBe(false);
+  });
+
   it("an older backup without Guided Sessions still imports", async () => {
     const old = { app: "disc-golf-companion", formatVersion: 1, schemaVersion: 4, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [], settings: null, liveSessions: [] };
     const parsed = parsedOrThrow(JSON.stringify(old));

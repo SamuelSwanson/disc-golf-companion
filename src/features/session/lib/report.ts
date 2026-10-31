@@ -3,7 +3,7 @@
  * placeholder numbers from real throws. The person downloads it and sends it on themselves.
  *
  * Contents: the event log (stages, what the coach said, what was heard, throw triggers), the live
- * wrist-speed trace, and per test throw its skeleton frames, events, measurements and score.
+ * wrist-speed trace, and per test throw its camera view, skeleton frames, events, measurements and score.
  * No camera images, ever. The thresholds in use are included, so a report can be read later
  * even after they change.
  */
@@ -22,7 +22,8 @@ export interface SessionLogEntry {
 }
 
 export const REPORT_KIND = "guided-session-report";
-export const REPORT_VERSION = 1;
+/** 2: test sets from two views (each throw has its `view`; results have per-view scores). */
+export const REPORT_VERSION = 2;
 
 export interface ReportExtras {
   log: readonly SessionLogEntry[];
@@ -55,6 +56,7 @@ function throwEntry(set: "before" | "after", t: TestThrow) {
   return {
     set,
     attempt: t.attempt,
+    view: t.view,
     manual: t.manual,
     fps: r2(t.posed.fps),
     detectionRate: r2(t.posed.detectionRate),
@@ -88,6 +90,7 @@ export function buildReport(s: SessionSnapshot, x: ReportExtras) {
     },
     settings: {
       view: s.view,
+      legs: s.legs,
       viewSource: s.viewSource,
       style: s.style,
       handedness: s.handedness,
@@ -101,7 +104,13 @@ export function buildReport(s: SessionSnapshot, x: ReportExtras) {
     stage: s.stage,
     plan: s.plan ? { focus: s.plan.focus.map((f) => ({ ruleId: f.ruleId, title: f.title, seenIn: f.seenIn, throws: f.throws })), drills: s.plan.drills } : null,
     results: s.results
-      ? { before: s.results.before.score, after: s.results.after?.score ?? null, change: s.results.change, items: s.results.items }
+      ? {
+          before: s.results.before.score,
+          after: s.results.after?.score ?? null,
+          change: s.results.change,
+          views: { before: s.results.before.views, after: s.results.after?.views ?? null, change: s.results.viewChanges },
+          items: s.results.items,
+        }
       : null,
     throws: [...s.before.map((t) => throwEntry("before", t)), ...s.after.map((t) => throwEntry("after", t))],
     log: x.log,

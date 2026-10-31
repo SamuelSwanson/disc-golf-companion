@@ -71,13 +71,28 @@ export interface LiveSessionRecord extends LiveSessionSummary {
   tempo: Tempo | null;
 }
 
-/** One set of test throws (before or after the drills) in a saved Guided Session. */
-export interface GuidedThrowSet {
+/** The throws of one camera view in a set of test throws. */
+export interface GuidedViewSet {
   /** Median of the scored throws, 0–100; null when none could be scored. */
   score: number | null;
   /** Each attempt's score (null = not scored). */
   throwScores: (number | null)[];
   spread: number | null;
+}
+
+/**
+ * One set of test throws (before or after the drills) in a saved Guided Session. Since the
+ * side + rear sets (2026-10-31), `score` is the combined score of both views and `spread` the
+ * larger of the views' spreads; older sessions had one view, and `score` is its median.
+ */
+export interface GuidedThrowSet {
+  /** 0–100; null when none could be scored. */
+  score: number | null;
+  /** Each attempt's score (null = not scored), in the order thrown. */
+  throwScores: (number | null)[];
+  spread: number | null;
+  /** Per camera view (absent in sessions saved before the side + rear sets). */
+  views?: Partial<Record<"side" | "rear", GuidedViewSet>>;
 }
 
 /**
@@ -88,6 +103,7 @@ export interface GuidedSessionRecord {
   id: string;
   startedAt: string;
   endedAt: string;
+  /** The view the test throws started in (older sessions: their only view). */
   view: "side" | "rear";
   style: "backhand" | "forehand";
   handedness: "right" | "left";
@@ -96,13 +112,15 @@ export interface GuidedSessionRecord {
   before: GuidedThrowSet;
   /** Null when the session ended before the retest. */
   after: GuidedThrowSet | null;
-  /** After − before, and whether it beat the throw-to-throw wobble. */
+  /** After − before (combined scores), and whether it beat the throw-to-throw wobble. */
   change: { delta: number; clear: boolean } | null;
-  /** What to work on, from the test throws. */
-  focus: { ruleId: string; title: string; seenIn: number; throws: number }[];
+  /** After − before per camera view (absent in sessions saved before the side + rear sets). */
+  viewChanges?: Partial<Record<"side" | "rear", { delta: number; clear: boolean }>>;
+  /** What to work on, from the test throws (`view`: the view it was seen from most). */
+  focus: { ruleId: string; title: string; seenIn: number; throws: number; view?: "side" | "rear" }[];
   drills: { id: string; status: "todo" | "now" | "done" | "skipped"; reps: number }[];
-  /** Per target range: mean points (0 off target … 1 on target) before and after. */
-  items: { key: string; label: string; before: number; after: number; delta: number }[];
+  /** Per target range: mean points (0 off target … 1 on target) before and after, from `view`. */
+  items: { key: string; label: string; before: number; after: number; delta: number; view?: "side" | "rear" }[];
   /** Camera frame rate the test throws were measured at (median), if known. */
   captureFps: number | null;
 }

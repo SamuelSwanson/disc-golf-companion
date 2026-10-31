@@ -18,6 +18,45 @@ export const SESSION_PLACEMENT: Record<SessionView, string> = {
   rear: "Prop the phone up at about hip height, then stand 5 to 8 metres in front of it with your back to it, facing your target.",
 };
 
+/** Short on-screen name of a test-throw view ("Side view", "Back view"). */
+export const SESSION_VIEW_NAME: Record<SessionView, string> = { side: "Side", rear: "Back" };
+
+/** "from the side" / "from behind". */
+export const VIEW_FROM: Record<SessionView, string> = { side: "from the side", rear: "from behind" };
+
+/** The other test-throw view. */
+export function otherView(v: SessionView): SessionView {
+  return v === "side" ? "rear" : "side";
+}
+
+/** "3 from the side, then 3 from behind". */
+export function legsPlan(legs: readonly SessionView[], perView: number): string {
+  return legs.map((v) => `${perView} ${VIEW_FROM[v]}`).join(", then ");
+}
+
+/** Asks for the next test throw: "Side view, throw two". */
+export function throwPrompt(view: SessionView, index: number): string {
+  return `${SESSION_VIEW_NAME[view]} view, throw ${throwWord(index)}`;
+}
+
+/** Said when one view's test throws are done and the other view's come next (before the turn line). */
+export function legDoneLine(done: SessionView, next: SessionView, scored: number, perView: number): string {
+  const first = scored > 0 ? `That's the ${SESSION_VIEW_NAME[done].toLowerCase()} view done.` : `I couldn't score the throws ${VIEW_FROM[done]}, so let's move on.`;
+  return `${first} Now ${perView} ${VIEW_FROM[next]}.`;
+}
+
+/** Said when the person still stands the old way after being asked to turn: that view is skipped. */
+export function skipViewLine(stance: SessionView, skipped: SessionView): string {
+  const still = stance === "side" ? "You still look side-on to the phone" : "You still seem to have your back to the phone";
+  return `${still}, so let's skip the throws ${VIEW_FROM[skipped]}.`;
+}
+
+/** "62 out of 100: 58 from the side, 66 from behind." The views only when there are two. */
+export function scoreWithViews(score: number, views: Partial<Record<SessionView, { score: number | null }>>): string {
+  const parts = (["side", "rear"] as const).flatMap((v) => (views[v]?.score != null ? [`${views[v]!.score} ${VIEW_FROM[v]}`] : []));
+  return parts.length > 1 ? `${score} out of 100: ${parts.join(", ")}` : `${score} out of 100`;
+}
+
 /** Spoken at the start when the coach works out the view itself: either way round is fine. */
 export const SESSION_PLACEMENT_AUTO =
   "Prop the phone up at about hip height, 5 to 8 metres away, then stand side-on to it, or with your back to it, facing your target.";
@@ -64,7 +103,7 @@ export interface ThrowFeedbackInput {
   note: string | null;
   /** The previous scored throw's note in this set (to say "again" rather than repeat it). */
   previousNote: string | null;
-  /** Retest throws: the before-drills session score to compare with. */
+  /** Retest throws: the before-drills score from the same view, to compare with. */
   beforeScore: number | null;
 }
 

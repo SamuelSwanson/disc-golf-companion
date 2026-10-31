@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getDrill } from "../../content/drills";
 import type { LiveScript } from "../live/types";
+import type { CameraView } from "../pose/types";
 import type { ScoreItem } from "./score";
 import type { SessionFocus } from "./findings";
 import { compareItems, FALLBACK_DRILLS, pickDrillView, planDrills, tempoLadder, turnLine } from "./plan";
@@ -66,13 +67,22 @@ describe("tempoLadder", () => {
 });
 
 describe("compareItems", () => {
-  const it_ = (key: string, points: number): ScoreItem => ({ key, label: key, phase: "plant", measurementId: key, value: 0, unit: "deg", verdict: points === 1 ? "target" : points ? "watch" : "fault", points, weight: 1 });
+  const it_ = (key: string, points: number, view: CameraView = "side"): ScoreItem => ({ key, view, label: key, phase: "plant", measurementId: key, value: 0, unit: "deg", verdict: points === 1 ? "target" : points ? "watch" : "fault", points, weight: 1 });
   it("averages each range over the throws and sorts by the biggest change", () => {
     const before = [[it_("a", 0), it_("b", 1)], [it_("a", 0.5), it_("b", 1)]];
     const after = [[it_("a", 1), it_("b", 0.5), it_("c", 1)], [it_("a", 1)]];
     expect(compareItems(before, after)).toEqual([
-      { key: "a", label: "a", before: 0.25, after: 1, delta: 0.75 },
-      { key: "b", label: "b", before: 1, after: 0.5, delta: -0.5 },
+      { key: "a", label: "a", view: "side", before: 0.25, after: 1, delta: 0.75 },
+      { key: "b", label: "b", view: "side", before: 1, after: 0.5, delta: -0.5 },
     ]);
+  });
+
+  it("compares a range seen from both views once, from the view that sees it best", () => {
+    // Hips-fire timing: best from behind, rough from the side.
+    const before = [[it_("plant-to-hips-fire", 1, "side")], [it_("plant-to-hips-fire", 0, "rear")]];
+    const after = [[it_("plant-to-hips-fire", 0, "side")], [it_("plant-to-hips-fire", 1, "rear")]];
+    expect(compareItems(before, after)).toEqual([{ key: "plant-to-hips-fire", label: "plant-to-hips-fire", view: "rear", before: 0, after: 1, delta: 1 }]);
+    // Measured from behind only before the drills: compared from the side, the view both have.
+    expect(compareItems(before, [[it_("plant-to-hips-fire", 1, "side")]])[0]).toMatchObject({ view: "side", delta: 0 });
   });
 });

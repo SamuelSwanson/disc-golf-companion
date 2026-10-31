@@ -101,15 +101,22 @@ export function guessThrower(frames: readonly PoseFrame[], view: CameraView, asp
   return { handedness: hand, style: lead === hand ? "backhand" : "forehand", targetDirection, confidence: doubts.length ? "low" : "high", doubts };
 }
 
-/** One answer from several throws: the most common hand and style; confident only if a confident majority agrees. */
+/**
+ * One answer from several throws: the most common hand and style; confident only if a confident
+ * majority agrees. An unsure guess counts as half a vote: from behind every guess is unsure, so
+ * three of those mustn't outvote three clear side-on throws.
+ */
 export function combineGuesses(guesses: readonly (ThrowerGuess | null)[]): ThrowerGuess | null {
   const gs = guesses.filter((g): g is ThrowerGuess => g !== null);
   if (gs.length === 0) return null;
+  const vote = (g: ThrowerGuess) => (g.confidence === "high" ? 1 : 0.5);
+  const votes = (xs: readonly ThrowerGuess[]) => xs.reduce((s, g) => s + vote(g), 0);
   const key = (g: ThrowerGuess) => `${g.handedness}-${g.style}`;
   const counts = new Map<string, ThrowerGuess[]>();
   for (const g of gs) counts.set(key(g), [...(counts.get(key(g)) ?? []), g]);
-  const [best] = [...counts.values()].sort((a, b) => b.length - a.length || b.filter((g) => g.confidence === "high").length - a.filter((g) => g.confidence === "high").length);
+  const [best] = [...counts.values()].sort((a, b) => votes(b) - votes(a) || b.length - a.length);
   const winner = best!;
-  const sure = winner.length * 2 > gs.length && winner.some((g) => g.confidence === "high");
-  return { ...winner[winner.length - 1]!, confidence: sure ? "high" : "low", doubts: sure ? [] : [...new Set(gs.flatMap((g) => g.doubts))] };
+  const sure = votes(winner) * 2 > votes(gs) && winner.some((g) => g.confidence === "high");
+  const shown = [...winner].reverse().find((g) => g.confidence === "high") ?? winner[winner.length - 1]!;
+  return { ...shown, confidence: sure ? "high" : "low", doubts: sure ? [] : [...new Set(gs.flatMap((g) => g.doubts))] };
 }

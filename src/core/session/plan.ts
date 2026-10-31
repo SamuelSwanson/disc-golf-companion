@@ -7,8 +7,8 @@
  */
 import type { Drill } from "../../content/schema";
 import type { LiveScript, LiveView, Tempo } from "../live/types";
-import type { ThrowStyle } from "../pose/types";
-import type { ScoreItem } from "./score";
+import type { CameraView, ThrowStyle } from "../pose/types";
+import { bestRangeView, type ScoreItem } from "./score";
 import { focusDrills, type SessionFocus } from "./findings";
 
 /** Drills per session: two keeps the whole session near 10 minutes. */
@@ -76,32 +76,45 @@ export function tempoLadder(repType: LiveScript["repType"], repTarget: number): 
 export interface ItemChange {
   key: string;
   label: string;
-  /** Mean points (0 off target … 1 on target) over the throws that measured it. */
+  /** The camera view it was compared from (the one that sees it best, of those both sets measured it from). */
+  view: CameraView;
+  /** Mean points (0 off target … 1 on target) over the throws that measured it from that view. */
   before: number;
   after: number;
   delta: number;
 }
 
-/** Per target range, how the before and after throws did; biggest changes first. Ranges measured on only one side are left out. */
+/**
+ * Per target range, how the before and after throws did; biggest changes first. Each range is
+ * compared once, from the view that sees it best of those both sets measured it from (like the
+ * combined score). Ranges measured in only one set are left out.
+ */
 export function compareItems(before: readonly (readonly ScoreItem[])[], after: readonly (readonly ScoreItem[])[]): ItemChange[] {
   const meanPoints = (throws: readonly (readonly ScoreItem[])[]) => {
     const acc = new Map<string, { label: string; sum: number; n: number }>();
     for (const items of throws)
       for (const i of items) {
-        const a = acc.get(i.key) ?? { label: i.label, sum: 0, n: 0 };
+        const k = `${i.key}|${i.view}`;
+        const a = acc.get(k) ?? { label: i.label, sum: 0, n: 0 };
         a.sum += i.points;
         a.n++;
-        acc.set(i.key, a);
+        acc.set(k, a);
       }
     return acc;
   };
   const b = meanPoints(before), a = meanPoints(after);
+  const keys = new Set([...before, ...after].flatMap((items) => items.map((i) => i.key)));
+  const views = (key: string) => [...new Set([...before, ...after].flatMap((items) => items.filter((i) => i.key === key).map((i) => i.view)))];
   const out: ItemChange[] = [];
-  for (const [key, x] of b) {
-    const y = a.get(key);
-    if (!y) continue;
-    const pb = x.sum / x.n, pa = y.sum / y.n;
-    out.push({ key, label: x.label, before: pb, after: pa, delta: pa - pb });
+  for (const key of keys) {
+    const both = views(key)
+      .map((view) => ({ view, x: b.get(`${key}|${view}`), y: a.get(`${key}|${view}`) }))
+      .filter((e) => e.x && e.y);
+    const view = bestRangeView(key, both.map((e) => ({ view: e.view, n: Math.min(e.x!.n, e.y!.n) })));
+    const e = both.find((c) => c.view === view);
+    if (!e) continue;
+    const pb = e.x!.sum / e.x!.n, pa = e.y!.sum / e.y!.n;
+    out.push({ key, label: e.x!.label, view: e.view, before: pb, after: pa, delta: pa - pb });
   }
   return out.sort((p, q) => Math.abs(q.delta) - Math.abs(p.delta) || p.key.localeCompare(q.key));
 }

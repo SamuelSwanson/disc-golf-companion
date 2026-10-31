@@ -2,9 +2,14 @@
  * Runs a whole Guided Session in the browser (issues #48–#50). The phone stays put; the voice
  * leads, and the person only looks at the screen at the end.
  *
- *   setup → 3 test throws ("before") → plan (score, what to work on, drills) →
+ *   setup → 3 test throws from one view → turn → setup → 3 from the other ("before") →
+ *   plan (score, what to work on, drills) →
  *   for each drill: turn if needed → setup → brief → reps, slow → medium → game speed →
- *   turn back → 3 retest throws ("after") → before/after results.
+ *   3 + 3 retest throws the same way ("after") → before/after results.
+ *
+ * Each set of test throws has a "leg" per camera view (side, rear). The first leg is the view the
+ * person already stands in; if they never turn for the second, it's skipped and the session
+ * carries on with what was scored. The retest repeats the views the first set scored.
  *
  * Test throws: a live wrist-speed trigger spots each throw; the buffered camera frames around it
  * get the full pose model once (poseThrow), then are measured and scored (measureThrow). The
@@ -43,11 +48,11 @@ import {
   parseCommand,
   type SessionCommand,
   compareItems,
-  compareScores,
+  compareSets,
   guessThrower,
   pickDrillView,
   planDrills,
-  sessionScore,
+  setScore,
   tempoLadder,
   ThrowTrigger,
   THROW_TRIGGER_PARAMS,
@@ -64,6 +69,7 @@ import {
   type ScoreChange,
   type SessionFocus,
   type SessionScore,
+  type SetScore,
   type ThrowDetection,
   type ThrowerGuess,
 } from "../../../core/session";
@@ -90,7 +96,14 @@ import type { SaveState } from "../../live-coach/lib/persistence";
 import { newId } from "../../../data/backup/backup";
 import {
   facingPhoneLine,
+  legDoneLine,
+  legsPlan,
+  otherView,
   playerWords,
+  scoreWithViews,
+  skipViewLine,
+  throwPrompt,
+  VIEW_FROM,
   SESSION_PLACEMENT,
   SESSION_PLACEMENT_AUTO,
   sessionSetupText,
@@ -101,8 +114,11 @@ import {
   type SessionView,
 } from "./wording";
 
+/** Scored test throws per camera view: a test set is this many side-on, then as many from behind (or the other way round). */
 export const TEST_THROWS = 3;
-/** Give up on scoring after this many tries per set (unscorable throws don't count toward the 3). */
+/** The views every test set is filmed from. The phone never moves: the person turns between them. */
+export const TEST_VIEWS: readonly SessionView[] = ["side", "rear"];
+/** Give up on a view after this many tries (unscorable throws don't count toward the 3). */
 export const MAX_ATTEMPTS = 6;
 /** How much camera history is kept while test throws are collected: the longest clip (clipWindow) plus a margin. */
 export const RING_KEEP_MS = MAX_THROW_CLIP_MS + 500;
@@ -123,6 +139,8 @@ export type ThrowSet = "before" | "after";
 export interface TestThrow {
   /** 0-based attempt number within its set. */
   attempt: number;
+  /** The camera view it was filmed from (it's measured and scored for this view). */
+  view: SessionView;
   posed: PosedThrow;
   measured: MeasuredThrow;
   guess: ThrowerGuess | null;
@@ -153,14 +171,20 @@ export interface DrillHud {
 }
 
 export interface SetPart {
+  /** The combined score of both views (core/session/score.ts). */
   score: SessionScore;
+  /** Each view's own score (the median of its throws); views without a scored throw are missing. */
+  views: Partial<Record<SessionView, SessionScore>>;
   focus: SessionFocus[];
 }
 
 export interface SessionResults {
   before: SetPart;
   after: SetPart | null;
+  /** Combined score, before → after. */
   change: ScoreChange | null;
+  /** Each view's score, before → after (views both sets scored). */
+  viewChanges: Partial<Record<SessionView, ScoreChange>>;
   items: ItemChange[];
 }
 
@@ -173,9 +197,14 @@ export interface SessionSnapshot {
   paused: "hidden" | "user" | null;
   /** Hands-free control settings, and what the command listener last heard. */
   control: SessionPrefs & { speechSupported: boolean; micBlocked: boolean; heard: string | null };
+  /** The view the test throws are being filmed from now (the current leg's). */
   view: SessionView;
-  /** auto: the test-throw view follows the stance in setup and the throws; user: as picked. */
+  /** auto: the first test-throw view follows the stance in setup and the throws; user: as picked. */
   viewSource: "auto" | "user";
+  /** Each set's views in the order they're filmed (a view the person never turned for is dropped). */
+  legs: Record<ThrowSet, SessionView[]>;
+  /** Which of the current set's legs is in progress. */
+  leg: number;
   /** Which way the person is standing relative to the phone right now. */
   orientation: LiveView;
   style: ThrowStyle;
@@ -224,6 +253,11 @@ function isMobile(): boolean {
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** Each throw's score with the view it was filmed from, for the set scores. */
+function viewThrows(ts: readonly TestThrow[]) {
+  return ts.map((t) => ({ view: t.view, score: t.measured.score }));
+}
+
 /** The one thing worth saying about a throw: its top technique observation, if any. */
 function topNote(t: TestThrow): string | null {
   return t.measured.coaching?.observations.find((o) => !NOT_TECHNIQUE_RULES.includes(o.ruleId))?.title ?? null;
@@ -251,7 +285,11 @@ export class GuidedSessionController {
   private fps = new FpsMeter();
   private raf = 0;
   private lastHud = 0;
+  /** Tries in the current leg (for MAX_ATTEMPTS), and in the whole set (to number the throws). */
   private attempts = 0;
+  private setAttempts = 0;
+  /** Index into the current set's throws where the current leg's throws start. */
+  private legStart = 0;
   private analyses = 0;
   private announced: string | null = null;
   private wakeLock: { release(): Promise<void> } | null = null;
@@ -311,6 +349,8 @@ export class GuidedSessionController {
       control: { ...loadSessionPrefs(), speechSupported: this.listener.supported, micBlocked: false, heard: null },
       view: "side",
       viewSource: "auto",
+      legs: { before: [...TEST_VIEWS], after: [] },
+      leg: 0,
       orientation: "side",
       style: "backhand",
       handedness: "right",
@@ -422,9 +462,12 @@ export class GuidedSessionController {
     if (this.snap.targetSideSource === "default") this.set({ targetSide: getThrowSides(style, handedness).plantFoot });
   }
 
-  /** The person picked the test-throw view: stop working it out, and re-measure any throws. */
+  /**
+   * The person picked the view to start the test throws in (the other comes second): stop working
+   * it out, and re-measure the first view's throws.
+   */
   setView(view: SessionView): void {
-    if (this.snap.stage !== "intro" && (this.snap.set !== "before" || this.snap.plan)) return;
+    if (this.snap.stage !== "intro" && (this.snap.set !== "before" || this.snap.plan || this.snap.leg !== 0)) return;
     this.set({ viewSource: "user" });
     if (view === this.snap.view) return;
     this.applyView(view);
@@ -437,14 +480,16 @@ export class GuidedSessionController {
   }
 
   /**
-   * A new test-throw view. The hand / style guess depends on the view, so it's redone for every
-   * throw; the caller then runs adoptGuess, which re-measures them.
+   * A new view for the first leg of the test throws (the other view comes second). Only the first
+   * leg's throws were filmed in the view being corrected: they take the new view, and their hand /
+   * style guess (which depends on the view) is redone; the caller then runs adoptGuess, which
+   * re-measures them.
    */
   private applyView(view: SessionView): void {
     this.log("setup", `view: ${view} (${this.snap.viewSource})`);
     const aspect = this.snap.videoAspect;
-    const reguess = (ts: TestThrow[]) => ts.map((t) => ({ ...t, guess: guessThrower(t.posed.frames, view, aspect) }));
-    this.set({ view, orientation: view, before: reguess(this.snap.before), after: reguess(this.snap.after) });
+    const relabel = (ts: TestThrow[]) => ts.map((t) => ({ ...t, view, guess: guessThrower(t.posed.frames, view, aspect) }));
+    this.set({ view, orientation: view, legs: { before: [view, otherView(view)], after: [] }, before: relabel(this.snap.before) });
     this.setupTracker?.setContext(this.setupContext());
   }
 
@@ -498,16 +543,17 @@ export class GuidedSessionController {
     }
   }
 
-  /** The analysis setup for one test throw (its own target direction when it was guessed). */
-  throwSetup(t?: Pick<TestThrow, "guess"> | null): ThrowSetup {
+  /** The analysis setup for one test throw: its own view, and its own target direction when it was guessed. */
+  throwSetup(t?: Pick<TestThrow, "guess" | "view"> | null): ThrowSetup {
     const s = this.snap;
+    const view = t?.view ?? s.view;
     const side = s.targetSideSource !== "user" && t?.guess && t.guess.targetDirection !== "away-from-camera" ? t.guess.targetDirection : null;
     const dir = targetDirFromSide(s.targetSide);
     return {
       style: s.style,
       handedness: s.handedness,
-      view: s.view,
-      targetDirection: s.view === "rear" ? "away-from-camera" : (side ?? (dir === 1 ? "image-right" : "image-left")),
+      view,
+      targetDirection: view === "rear" ? "away-from-camera" : (side ?? (dir === 1 ? "image-right" : "image-left")),
     };
   }
 
@@ -519,8 +565,22 @@ export class GuidedSessionController {
     this.t0 = performance.now();
     this.logEntries = [];
     this.speedTrace = [];
-    this.set({ stage: "starting", error: null, before: [], after: [], plan: null, results: null, set: "before", startedAt: new Date().toISOString(), orientation: this.snap.view });
+    this.set({
+      stage: "starting",
+      error: null,
+      before: [],
+      after: [],
+      plan: null,
+      results: null,
+      set: "before",
+      legs: { before: [this.snap.view, otherView(this.snap.view)], after: [] },
+      leg: 0,
+      startedAt: new Date().toISOString(),
+      orientation: this.snap.view,
+    });
     this.attempts = 0;
+    this.setAttempts = 0;
+    this.legStart = 0;
     this.viewAnnounced = false;
     this.viewFromStance = false;
     try {
@@ -902,17 +962,60 @@ export class GuidedSessionController {
     this.trigger = new ThrowTrigger(ctx.aspect);
     this.trigger.setBodyHeight(st.bodyHeight);
     this.attempts = 0;
+    this.legStart = this.throwsOf(this.snap.set).length;
     // Buffer camera frames only while throws are being collected (it's the memory-heavy part).
     this.ring.clear();
     if (this.video) this.ring.start(this.video);
     this.set({ stage: "throwing", setup: null });
+    // The whole set is explained at its first leg; the second only needs its first throw asked for.
+    const legs = this.snap.legs[this.snap.set];
+    const plan = legsPlan(legs, TEST_THROWS);
     const intro =
-      this.snap.set === "before"
-        ? `Make ${TEST_THROWS} throws, at your normal speed: standstill, one step or a run-up all work. I'll score each one.`
-        : `${TEST_THROWS} more throws, just like the first ones.`;
+      this.snap.leg > 0
+        ? ""
+        : this.snap.set === "before"
+          ? `Make ${TEST_THROWS * legs.length} throws at your normal speed: ${plan}. Standstill, one step or a run-up all work. I'll score each one. `
+          : `Now ${plan}, just like the first ones. `;
     const seen = this.viewLine;
     this.viewLine = null;
-    this.sayAll(["You're set.", ...(seen ? [seen] : []), `${intro} Throw ${throwWord(0)}, whenever you're ready.`]);
+    this.sayAll(["You're set.", ...(seen ? [seen] : []), `${intro}${throwPrompt(this.snap.view, 0)}, whenever you're ready.`]);
+  }
+
+  /** The next view's test throws: the person turns (the phone stays put), then setup checks the turn. */
+  private beginLeg(i: number, lead: string): void {
+    this.ring.stop();
+    this.ring.clear();
+    const view = this.snap.legs[this.snap.set][i]!;
+    const turn = turnLine(this.snap.orientation, view);
+    this.set({ leg: i, view });
+    this.beginSetup({ kind: "throws" }, [lead, ...(turn ? [turn] : []), "I'll tell you when you're set."]);
+  }
+
+  /** This set's test throws are done: on to the plan, or the results after the retest. */
+  private endSet(): void {
+    if (this.snap.set === "before") this.beginPlan();
+    else this.complete();
+  }
+
+  /**
+   * Setup for a second leg is done but the person still clearly stands the first leg's way, after
+   * two requests to turn: skip that view and carry on with what was scored.
+   */
+  private skipLeg(): void {
+    this.voice.cancel();
+    this.throttler.clearQueue();
+    this.token++;
+    const set = this.snap.set, legs = this.snap.legs[set];
+    const skipped = legs[this.snap.leg]!, stance = this.stance as SessionView;
+    this.log("setup", `skipped the ${skipped} throws: the stance still looks like the ${stance} view`);
+    const kept = legs.filter((v) => v !== skipped);
+    this.set({ stage: "talking", setup: null, legs: { ...this.snap.legs, [set]: kept }, leg: kept.length - 1, view: stance, orientation: stance });
+    this.sayAll([skipViewLine(stance, skipped)], () => this.endSet());
+  }
+
+  /** The throws of the current leg (one view) of the current set. */
+  private legThrows(): TestThrow[] {
+    return this.throwsOf(this.snap.set).slice(this.legStart);
   }
 
   private throwsOf(set: ThrowSet): TestThrow[] {
@@ -923,13 +1026,15 @@ export class GuidedSessionController {
     const token = ++this.token;
     this.chain = null;
     const set = this.snap.set;
+    // Filmed from the current leg's view.
+    const view = this.snap.view;
     this.attempts++;
+    const attempt = this.setAttempts++;
     this.analyses++;
     this.set({ stage: "analysing" });
     this.voice.cancel();
     this.throttler.clearQueue();
     this.say(manual ? "Scoring the last few seconds." : "Got it.");
-    // Let the follow-through reach the buffer.
     // From before the reach-back to after the follow-through.
     const clip = clipWindow(det);
     await wait(Math.max(0, clip.to + 100 - performance.now()));
@@ -941,10 +1046,10 @@ export class GuidedSessionController {
     if (this.analyser && frames.length >= 10) {
       try {
         const posed = await poseThrow(frames, this.analyser, this.analyses * 600_000);
-        const guess = guessThrower(posed.frames, this.snap.view, this.snap.videoAspect);
+        const guess = guessThrower(posed.frames, view, this.snap.videoAspect);
         const viewGuess = guessViewFromThrow(posed.frames, this.snap.videoAspect);
         if (viewGuess) this.log("setup", `throw view: ${viewGuess.view} (${viewGuess.confidence})`);
-        const draft = { attempt: this.attempts - 1, posed, guess, viewGuess, manual };
+        const draft = { attempt, view, posed, guess, viewGuess, manual };
         result = { ...draft, measured: measureThrow(posed, this.throwSetup(draft), this.snap.videoAspect) };
         for (const e of result.measured.errors) {
           console.warn("[session]", e);
@@ -969,10 +1074,12 @@ export class GuidedSessionController {
       if (viewLine) lines.push(viewLine);
       if (announce) lines.push(announce);
     }
-    const scoredThrows = this.throwsOf(set).filter((t) => t.measured.score.score !== null);
+    // Counted per view: this leg's throws (they may just have been re-labelled with another view).
+    const scoredThrows = this.legThrows().filter((t) => t.measured.score.score !== null);
     const scored = scoredThrows.length;
     if (result?.measured.score.score != null) {
-      const before = set === "after" ? this.part(this.snap.before).score.score : null;
+      // Retest: compared with the first set's score from the same view.
+      const before = set === "after" ? (this.part(this.snap.before).views[result.view]?.score ?? null) : null;
       lines.unshift(
         throwFeedback({ index: scored - 1, score: result.measured.score.score, note: topNote(result), previousNote: scored >= 2 ? topNote(scoredThrows[scored - 2]!) : null, beforeScore: before }),
       );
@@ -980,23 +1087,28 @@ export class GuidedSessionController {
     else lines.unshift("I couldn't see that throw well enough to score it. Keep your whole body in the picture, head to feet, right through the follow-through.");
     if (scored >= TEST_THROWS || this.attempts >= MAX_ATTEMPTS) {
       this.set({ stage: "talking" });
-      return this.sayAll(lines, () => (set === "before" ? this.beginPlan() : this.complete()));
+      const legs = this.snap.legs[set], next = this.snap.leg + 1;
+      if (next >= legs.length) return this.sayAll(lines, () => this.endSet());
+      const lead = legDoneLine(this.snap.view, legs[next]!, scored, TEST_THROWS);
+      return this.sayAll(lines, () => this.beginLeg(next, lead));
     }
-    lines.push(`Throw ${throwWord(scored)}, when you're ready.`);
+    lines.push(`${throwPrompt(this.snap.view, scored)}, when you're ready.`);
     this.trigger?.reset();
     this.set({ stage: "throwing" });
     this.sayAll(lines);
   }
 
   /**
-   * Auto mode: follow the combined guess from all test throws when it's confident. Re-measures
-   * the throws when hand or style changed. Returns a line to say when the answer is new.
+   * Auto mode: follow the combined guess from all test throws (both views; each was guessed from
+   * its own view) when it's confident. Re-measures the throws when hand or style changed. Returns
+   * a line to say when the answer is new.
    */
   private adoptGuess(): string | null {
     const guess = combineGuesses([...this.snap.before, ...this.snap.after].map((t) => t.guess));
     this.set({ guess });
-    if (this.snap.view === "side" && this.snap.targetSideSource !== "user") {
-      const last = [...this.snap.before, ...this.snap.after].reverse().find((t) => t.guess)?.guess;
+    if (this.snap.targetSideSource !== "user") {
+      // The target side comes from side-on throws only.
+      const last = [...this.snap.before, ...this.snap.after].reverse().find((t) => t.view === "side" && t.guess)?.guess;
       const d = last?.targetDirection;
       if (d === "image-left" || d === "image-right") this.set({ targetSide: sideFromDir(d === "image-right" ? 1 : -1), targetSideSource: "auto" });
     }
@@ -1014,19 +1126,20 @@ export class GuidedSessionController {
   }
 
   /**
-   * Auto view: follow the test throws when they confidently show the other test-throw view (side or
-   * rear). A view the stance showed in setup needs two throws to overturn it. Returns a line to say.
+   * Auto view, first leg of the test throws: follow them when they confidently show the other
+   * test-throw view (side or rear); the other view then comes second. A view the stance showed in
+   * setup needs two throws to overturn it. Returns a line to say.
    */
   private adoptViewFromThrows(): string | null {
-    if (this.snap.viewSource !== "auto") return null;
-    const g = combineViewGuesses(this.snap.before.map((t) => t.viewGuess), this.viewFromStance ? 2 : 1);
+    if (this.snap.viewSource !== "auto" || this.snap.leg !== 0) return null;
+    const g = combineViewGuesses(this.legThrows().map((t) => t.viewGuess), this.viewFromStance ? 2 : 1);
     if (!g || g.confidence !== "high" || g.view === "front" || g.view === this.snap.view) return null;
     this.applyView(g.view);
     this.viewAnnounced = true;
     return viewFromThrowsLine(g.view);
   }
 
-  /** Re-measure every test throw with the current view, hand, style and target side (cheap: pose is kept). */
+  /** Re-measure every test throw with its own view and the current hand, style and target side (cheap: pose is kept). */
   private remeasureAll(): void {
     const redo = (ts: TestThrow[]) => ts.map((t) => {
       const setup = this.throwSetup(t);
@@ -1047,9 +1160,26 @@ export class GuidedSessionController {
   }
 
   // ---------- flow: plan and drills ----------
-  private part(throws: TestThrow[]): SetPart {
+  /** A set's scores (combined and per view) and what to work on, from the throws of both views. */
+  private part(throws: TestThrow[], score: SetScore = setScore(viewThrows(throws))): SetPart {
     const scoredThrows = throws.filter((t) => t.measured.score.score !== null);
-    return { score: sessionScore(throws.map((t) => t.measured.score.score)), focus: combineFindings(scoredThrows.map((t) => t.measured.coaching)) };
+    return {
+      score: score.overall,
+      views: score.views,
+      focus: combineFindings(
+        scoredThrows.map((t) => t.measured.coaching),
+        2,
+        scoredThrows.map((t) => t.view),
+      ),
+    };
+  }
+
+  /** The retest repeats the views the first set scored (like-for-like), starting with the one the person stands in. */
+  private retestLegs(): SessionView[] {
+    const scored = this.snap.legs.before.filter((v) => this.snap.before.some((t) => t.view === v && t.measured.score.score !== null));
+    const views = scored.length ? scored : this.snap.legs.before;
+    const now = this.snap.orientation;
+    return [...views].sort((a, b) => Number(b === now) - Number(a === now));
   }
 
   private beginPlan(): void {
@@ -1066,9 +1196,9 @@ export class GuidedSessionController {
     this.set({ stage: "talking", plan: { focus: before.focus, drills } });
     const lines: string[] = [];
     if (before.score.score === null) lines.push("I couldn't score those throws, so let's go straight to some drills.");
-    else lines.push(`Your score is ${before.score.score} out of 100.`);
+    else lines.push(`Your score is ${scoreWithViews(before.score.score, before.views)}.`);
     if (before.focus[0]) lines.push(`The main thing to work on: ${before.focus[0].title}.`);
-    lines.push(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS} more throws to see what changed.`);
+    lines.push(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS * this.retestLegs().length} more throws to see what changed.`);
     const ways = [this.snap.control.gesture && "raise a hand above your head and hold it", this.snap.control.voiceCommands && "say next"].filter(Boolean);
     if (ways.length) lines.push(`To move on early, ${ways.join(", or ")}.`);
     if (!this.snap.control.voiceCommands || drills.length < 2) return this.sayAll(lines, () => this.beginDrill(0));
@@ -1197,21 +1327,27 @@ export class GuidedSessionController {
 
   private beginRetest(): void {
     this.engine = null;
-    this.set({ set: "after", drillIndex: -1, drillHud: null });
-    const turn = turnLine(this.snap.orientation, this.snap.view);
+    const legs = this.retestLegs();
+    this.setAttempts = 0;
+    this.legStart = 0;
+    const turn = turnLine(this.snap.orientation, legs[0]!);
+    this.set({ set: "after", legs: { ...this.snap.legs, after: legs }, leg: 0, view: legs[0]!, drillIndex: -1, drillHud: null });
     this.beginSetup({ kind: "throws" }, ["Time for your retest.", ...(turn ? [turn] : []), "Stand where you threw from before."]);
   }
 
   // ---------- flow: results ----------
+  /** Combined and per-view scores, before → after (like-for-like: see compareSets). */
   private buildResults(): SessionResults {
-    const before = this.part(this.snap.before);
-    const after = this.snap.after.length ? this.part(this.snap.after) : null;
+    const { before, after } = this.snap;
+    if (!after.length) return { before: this.part(before), after: null, change: null, viewChanges: {}, items: [] };
+    const cmp = compareSets(viewThrows(before), viewThrows(after));
     const scoredItems = (ts: TestThrow[]) => ts.filter((t) => t.measured.score.score !== null).map((t) => t.measured.score.items);
     return {
-      before,
-      after,
-      change: after ? compareScores(before.score, after.score) : null,
-      items: after ? compareItems(scoredItems(this.snap.before), scoredItems(this.snap.after)) : [],
+      before: this.part(before, cmp.before),
+      after: this.part(after, cmp.after),
+      change: cmp.overall,
+      viewChanges: cmp.views,
+      items: compareItems(scoredItems(before), scoredItems(after)),
     };
   }
 
@@ -1225,16 +1361,24 @@ export class GuidedSessionController {
     this.releaseDevices();
     this.save();
     const lines: string[] = [];
-    const b = results.before.score.score, a = results.after?.score.score ?? null;
-    if (results.after && a !== null && b !== null) {
+    const after = results.after;
+    const b = results.before.score.score, a = after?.score.score ?? null;
+    if (after && a !== null && b !== null) {
       lines.push(`Complete. Before, ${b}. After, ${a}.`);
-      const c = results.change!;
-      if (c.clear) lines.push(c.delta > 0 ? `That's up ${c.delta} points. Nice work.` : `That's down ${-c.delta} points. New movements often get worse before they get better.`);
+      const c = results.change;
+      if (!c) lines.push("Those were filmed from different sides, so I can't compare them.");
+      else if (c.clear) lines.push(c.delta > 0 ? `That's up ${c.delta} points. Nice work.` : `That's down ${-c.delta} points. New movements often get worse before they get better.`);
       else lines.push("That's within the normal throw-to-throw wobble, so keep at it.");
+      // Each view, when both were compared: "From the side, 55 to 60. From behind, 61 to 68."
+      const per = (["side", "rear"] as const).flatMap((v) => {
+        const vb = results.before.views[v]?.score, va = after.views[v]?.score;
+        return results.viewChanges[v] && vb != null && va != null ? [`${VIEW_FROM[v].charAt(0).toUpperCase()}${VIEW_FROM[v].slice(1)}, ${vb} to ${va}.`] : [];
+      });
+      if (per.length > 1) lines.push(per.join(" "));
       const best = results.items.find((x) => x.delta >= 0.25);
       if (best) lines.push(`Biggest improvement: ${best.label}.`);
     } else if (b !== null) {
-      lines.push(`Your score is ${b} out of 100.`);
+      lines.push(`Your score is ${scoreWithViews(b, results.before.views)}.`);
       if (results.before.focus[0]) lines.push(`The main thing to work on: ${results.before.focus[0].title}.`);
     } else {
       lines.push("I couldn't score any throws this time. Check the setup tips on the screen and try again.");
@@ -1308,8 +1452,10 @@ export class GuidedSessionController {
           this.set({ setup: { text: words?.show ?? (st.progress > 0 ? "Looks good. Hold still…" : "Checking…"), progress: st.progress, framing: setup?.framing ?? "" }, liveFps: this.fps.fps() });
         }
         if (st.ready && !this.chain && this.setupMayEnd(t)) {
-          if (this.setupFor.kind === "throws") this.beginThrows(st);
-          else this.beginDrillReps(st);
+          if (this.setupFor.kind === "throws") {
+            if (this.neverTurned()) this.skipLeg();
+            else this.beginThrows(st);
+          } else this.beginDrillReps(st);
         }
       } else {
         const tr = this.trigger;
@@ -1366,7 +1512,16 @@ export class GuidedSessionController {
 
   /** Test-throw setup with the view left to the coach. */
   private autoViewNow(): boolean {
-    return this.setupFor.kind === "throws" && this.snap.set === "before" && this.snap.viewSource === "auto";
+    return this.setupFor.kind === "throws" && this.snap.set === "before" && this.snap.leg === 0 && this.snap.viewSource === "auto";
+  }
+
+  /**
+   * Setup for a second view's test throws is done waiting, and the person still clearly stands the
+   * first view's way (they've been asked to turn twice by now).
+   */
+  private neverTurned(): boolean {
+    const prev = this.snap.legs[this.snap.set][this.snap.leg - 1];
+    return this.setupFor.kind === "throws" && prev !== undefined && this.turnAsked && this.stanceMismatch() && this.stance === prev;
   }
 
   /**

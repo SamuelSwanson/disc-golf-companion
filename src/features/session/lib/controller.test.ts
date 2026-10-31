@@ -4,19 +4,23 @@
  * and their pose run are faked; measuring and scoring are real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getDrill } from "../../../content/drills";
 import { makeSyntheticThrow } from "../../../core/events/testing/syntheticThrow";
 import { makePose } from "../../../core/live/testing/synthetic";
 import { makeStance } from "../../../core/session/testing/syntheticStance";
 import type { Landmark } from "../../../core/pose/types";
 import { db } from "../../../data/db";
 import { resetDb } from "../../../data/testing/fixtures";
-import { GuidedSessionController, TEST_THROWS, type SessionSnapshot } from "./controller";
+import { GuidedSessionController, TEST_THROWS, TEST_VIEWS, type SessionSnapshot } from "./controller";
 
 const synthetic = makeSyntheticThrow({ fps: 60, style: "backhand", handedness: "right", targetDirection: "image-right" });
+const rearSynthetic = makeSyntheticThrow({ fps: 60, style: "backhand", handedness: "right", view: "rear", targetDirection: "away-from-camera" });
+/** The clip the (faked) pose run returns: side-on unless a test says otherwise. */
+let clip = synthetic;
 
 vi.mock("./analyseThrow", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./analyseThrow")>();
-  return { ...actual, poseThrow: vi.fn(async () => ({ frames: synthetic.frames, fps: synthetic.fps, detectionRate: 1 })) };
+  return { ...actual, poseThrow: vi.fn(async () => ({ frames: clip.frames, fps: clip.fps, detectionRate: 1 })) };
 });
 
 interface Internals {
@@ -68,10 +72,24 @@ async function throwOnce(c: GuidedSessionController, x: Internals) {
   await stand(c, x, (s) => s.stage !== "analysing", 10000);
 }
 
+/**
+ * A whole set of test throws, both views: each throw is a clip filmed from the view the coach is
+ * on. Between the views the coach asks for a turn; `pose` is how the person stands meanwhile (the
+ * default faces the phone, which isn't the view before, so the coach carries on after a wait).
+ */
+async function throwSet(c: GuidedSessionController, x: Internals, pose?: () => Landmark[]) {
+  for (let i = 0; i < TEST_THROWS * TEST_VIEWS.length; i++) {
+    await stand(c, x, (s) => s.stage === "throwing", 60000, pose);
+    clip = c.getSnapshot().view === "rear" ? rearSynthetic : synthetic;
+    await throwOnce(c, x);
+  }
+}
+
 beforeEach(async () => {
   await resetDb();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   clock = 1000;
+  clip = synthetic;
   // One clock for poses, timers and the controller's performance.now().
   vi.spyOn(performance, "now").mockImplementation(() => clock);
 });
@@ -89,12 +107,9 @@ describe("GuidedSessionController", () => {
     await stand(c, x, (s) => s.stage === "throwing");
     expect(c.getSnapshot().stage).toBe("throwing");
 
-    for (let i = 0; i < TEST_THROWS; i++) {
-      await throwOnce(c, x);
-      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
-    }
+    await throwSet(c, x);
     const afterBefore = c.getSnapshot();
-    expect(afterBefore.before).toHaveLength(TEST_THROWS);
+    expect(afterBefore.before).toHaveLength(TEST_THROWS * TEST_VIEWS.length);
     expect(afterBefore.before.every((t) => t.measured.score.score !== null)).toBe(true);
     // Hand and style were worked out from the throws (the synthetic thrower is a right-hand backhand).
     expect(afterBefore.guess).toMatchObject({ handedness: "right", style: "backhand", confidence: "high" });
@@ -129,25 +144,33 @@ describe("GuidedSessionController", () => {
     // Retest.
     await stand(c, x, (s) => s.set === "after" && s.stage === "throwing");
     expect(c.getSnapshot().stage).toBe("throwing");
-    for (let i = 0; i < TEST_THROWS; i++) {
-      await throwOnce(c, x);
-      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
-    }
+    await throwSet(c, x);
     await stand(c, x, (s) => s.stage === "results", 30000);
     const done = c.getSnapshot();
     expect(done.stage).toBe("results");
-    expect(done.after).toHaveLength(TEST_THROWS);
+    expect(done.after).toHaveLength(TEST_THROWS * TEST_VIEWS.length);
     expect(done.results!.after).not.toBeNull();
-    // Same throw before and after: no change.
+    // Same throws before and after: no change, overall or from either side.
     expect(done.results!.change).toEqual({ delta: 0, clear: false });
+    expect(done.results!.viewChanges).toEqual({ side: { delta: 0, clear: false }, rear: { delta: 0, clear: false } });
     expect(done.results!.items.length).toBeGreaterThan(0);
-    // Saved to the history (summary only).
+    // The retest started in the view the last drill left the person in.
+    expect(done.after.map((t) => t.view)).toEqual(done.legs.after.flatMap((v) => Array(TEST_THROWS).fill(v)));
+    // The spoken summary: the combined scores, then each side.
+    await stand(c, x, (s) => /details are on the screen/.test(s.caption), 30000);
+    const spoken = c.report().log.filter((e) => e.kind === "say").map((e) => e.detail);
+    expect(spoken).toContain(`Complete. Before, ${done.results!.before.score.score}. After, ${done.results!.after!.score.score}.`);
+    expect(spoken.some((l) => /^From the side, \d+ to \d+\. From behind, \d+ to \d+\.$/.test(l))).toBe(true);
+    // Saved to the history (summary only), with each view's own score.
     vi.useRealTimers();
     await vi.waitFor(() => expect(c.getSnapshot().saved).toBe("saved"));
     const saved = await db.guidedSessions.toArray();
     expect(saved).toHaveLength(1);
-    expect(saved[0]).toMatchObject({ style: "backhand", handedness: "right", change: { delta: 0, clear: false } });
-    expect(saved[0]!.after!.throwScores).toHaveLength(TEST_THROWS);
+    expect(saved[0]).toMatchObject({ style: "backhand", handedness: "right", view: "side", change: { delta: 0, clear: false } });
+    expect(saved[0]!.after!.throwScores).toHaveLength(TEST_THROWS * TEST_VIEWS.length);
+    expect(saved[0]!.before.views!.side!.throwScores).toHaveLength(TEST_THROWS);
+    expect(saved[0]!.before.views!.rear!.score).toBe(done.results!.before.views.rear!.score);
+    expect(saved[0]!.viewChanges).toEqual({ side: { delta: 0, clear: false }, rear: { delta: 0, clear: false } });
     c.dispose();
   }, 60000);
 
@@ -156,10 +179,7 @@ describe("GuidedSessionController", () => {
     c.setControl({ voiceCommands: true });
     x.beginThrowSetup();
     await stand(c, x, (s) => s.stage === "throwing");
-    for (let i = 0; i < TEST_THROWS; i++) {
-      await throwOnce(c, x);
-      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
-    }
+    await throwSet(c, x);
     // The plan is spoken, ending with the offer to pick; the coach then waits.
     await stand(c, x, (s) => s.choosingDrill, 60000);
     const drills = c.getSnapshot().plan!.drills;
@@ -194,10 +214,7 @@ describe("GuidedSessionController", () => {
     c.setControl({ voiceCommands: true });
     x.beginThrowSetup();
     await stand(c, x, (s) => s.stage === "throwing");
-    for (let i = 0; i < TEST_THROWS; i++) {
-      await throwOnce(c, x);
-      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
-    }
+    await throwSet(c, x);
     await stand(c, x, (s) => s.choosingDrill, 60000);
     c.pause();
     await stand(c, x, () => false, 10000);
@@ -217,10 +234,7 @@ describe("GuidedSessionController", () => {
     c.setControl({ voiceCommands: true });
     x.beginThrowSetup();
     await stand(c, x, (s) => s.stage === "throwing");
-    for (let i = 0; i < TEST_THROWS; i++) {
-      await throwOnce(c, x);
-      if (i < TEST_THROWS - 1) await stand(c, x, (s) => s.stage === "throwing", 20000);
-    }
+    await throwSet(c, x);
     await stand(c, x, (s) => s.drillIndex === 0 && s.plan!.drills[0]!.status === "now", 60000);
     expect(c.getSnapshot().drillIndex).toBe(0);
     c.dispose();
@@ -270,7 +284,7 @@ describe("GuidedSessionController", () => {
     await stand(c, x, (s) => s.stage === "throwing");
     await stand(c, x, () => false, 3000);
     // "You're set." + "Make 3 throws… whenever you're ready." joined, as recognition may do.
-    x.onHeard("you're set make 3 throws at your normal speed");
+    x.onHeard("you're set make 6 throws at your normal speed");
     expect(c.getSnapshot().control.heard).toBeNull();
     c.dispose();
   }, 30000);
@@ -309,7 +323,7 @@ describe("GuidedSessionController", () => {
       await stand(c, x, (s) => s.stage === "throwing", 60000, fromBehind);
       expect(c.getSnapshot()).toMatchObject({ stage: "throwing", view: "rear", viewSource: "auto", orientation: "rear" });
       // Said with "You're set", before the first throw is asked for.
-      await stand(c, x, (s) => /Throw one/.test(s.caption), 10000, fromBehind);
+      await stand(c, x, (s) => /throw one/.test(s.caption), 10000, fromBehind);
       expect(said(c, /I can see you from behind\./)).toBe(1);
 
       // The (faked) clip is a side-on throw: one isn't enough to overturn what the stance showed…
@@ -325,8 +339,10 @@ describe("GuidedSessionController", () => {
       s = c.getSnapshot();
       expect(s.view).toBe("side");
       expect(s.before.map((t) => t.measured.setup.view)).toEqual(["side", "side"]);
+      // The throws from behind now come second.
+      expect(s.legs.before).toEqual(["side", "rear"]);
       expect(s.guess).toMatchObject({ handedness: "right", style: "backhand", confidence: "high" });
-      await stand(c, x, (st) => /Throw three/.test(st.caption), 20000);
+      await stand(c, x, (st) => /throw three/.test(st.caption), 20000);
       expect(said(c, /Those throws look side-on/)).toBe(1);
       c.dispose();
     }, 60000);
@@ -339,7 +355,7 @@ describe("GuidedSessionController", () => {
       expect(c.getSnapshot().stage).toBe("setup");
       await stand(c, x, (s) => s.stage === "throwing", 30000, sideOn);
       expect(c.getSnapshot()).toMatchObject({ stage: "throwing", view: "side", viewSource: "auto" });
-      await stand(c, x, (s) => /Throw one/.test(s.caption), 10000, sideOn);
+      await stand(c, x, (s) => /throw one/.test(s.caption), 10000, sideOn);
       expect(said(c, /facing the phone/)).toBe(1);
       expect(said(c, /I can see you from the side\./)).toBe(1);
       c.dispose();
@@ -378,7 +394,84 @@ describe("GuidedSessionController", () => {
       const again = c.getSnapshot().before[0]!;
       expect(again.measured.setup).toMatchObject({ view: "rear", targetDirection: "away-from-camera" });
       expect(again.posed).toBe(first.posed);
-      expect(c.getSnapshot()).toMatchObject({ view: "rear", viewSource: "user" });
+      expect(c.getSnapshot()).toMatchObject({ view: "rear", viewSource: "user", legs: { before: ["rear", "side"] } });
+      c.dispose();
+    }, 30000);
+
+    it("films 3 side-on throws, asks for a turn, then 3 from behind", async () => {
+      const { c, x } = setupController();
+      x.beginThrowSetup();
+      await stand(c, x, (s) => s.stage === "throwing", 60000, sideOn);
+      expect(c.getSnapshot()).toMatchObject({ view: "side", leg: 0, legs: { before: ["side", "rear"] } });
+      await stand(c, x, (s) => /throw one/.test(s.caption), 10000, sideOn);
+      expect(c.getSnapshot().caption).toMatch(/^Make 6 throws at your normal speed: 3 from the side, then 3 from behind\..*Side view, throw one, whenever you're ready\.$/);
+      for (let i = 0; i < TEST_THROWS; i++) {
+        // Let the coach finish asking for the throw first.
+        await stand(c, x, (s) => s.stage === "throwing" && /ready\.$/.test(s.caption), 20000, sideOn);
+        await throwOnce(c, x);
+      }
+      // The turn: the phone stays put, the person turns their back to it.
+      await stand(c, x, (s) => s.stage === "setup", 20000, sideOn);
+      expect(c.getSnapshot()).toMatchObject({ view: "rear", leg: 1 });
+      await stand(c, x, (s) => /^Turn your back to the phone/.test(s.caption), 20000, sideOn);
+      expect(said(c, /^Side view, throw two, when you're ready\.$/)).toBe(1);
+      expect(said(c, /^Side view, throw three, when you're ready\.$/)).toBe(1);
+      expect(said(c, /^That's the side view done\. Now 3 from behind\.$/)).toBe(1);
+      await stand(c, x, (s) => s.stage === "throwing", 30000, fromBehind);
+      await stand(c, x, (s) => /Back view, throw one, whenever you're ready/.test(s.caption), 10000, fromBehind);
+      clip = rearSynthetic;
+      for (let i = 0; i < TEST_THROWS; i++) {
+        await stand(c, x, (s) => s.stage === "throwing", 20000, fromBehind);
+        await throwOnce(c, x);
+      }
+      // Six throws, each measured for the view it was filmed from, then the plan.
+      const s = c.getSnapshot();
+      expect(s.before.map((t) => t.view)).toEqual(["side", "side", "side", "rear", "rear", "rear"]);
+      expect(s.before.map((t) => t.measured.setup.view)).toEqual(["side", "side", "side", "rear", "rear", "rear"]);
+      expect(s.before.map((t) => t.attempt)).toEqual([0, 1, 2, 3, 4, 5]);
+      await stand(c, x, (st) => st.plan !== null, 30000, fromBehind);
+      expect(said(c, /^Your score is \d+ out of 100: \d+ from the side, \d+ from behind\.$/)).toBe(1);
+      await stand(c, x, (st) => /more throws/.test(st.caption), 30000, fromBehind);
+      expect(c.getSnapshot().caption).toMatch(/Then 6 more throws to see what changed\./);
+      // Drills start in the view the person ended in when they can (no extra turn).
+      for (const d of c.getSnapshot().plan!.drills) {
+        const views = getDrill(d.id)!.live!.views.map((v) => v.view);
+        expect(d.view).toBe(views.includes("rear") ? "rear" : views[0]);
+      }
+
+      // Correcting the hand re-measures every throw, each for its own view.
+      c.setPlayer("backhand", "left");
+      const again = c.getSnapshot().before;
+      expect(again.map((t) => t.measured.setup.view)).toEqual(["side", "side", "side", "rear", "rear", "rear"]);
+      expect(again.map((t) => t.measured.setup.handedness)).toEqual(Array(6).fill("left"));
+      expect(again.slice(3).every((t) => t.measured.setup.targetDirection === "away-from-camera")).toBe(true);
+      expect(again.slice(0, 3).every((t) => t.measured.setup.targetDirection !== "away-from-camera")).toBe(true);
+      c.dispose();
+    }, 60000);
+
+    it("skips the second view when the person never turns, and carries on with what was scored", async () => {
+      const { c, x } = setupController();
+      c.setControl({ voiceCommands: false });
+      x.beginThrowSetup();
+      for (let i = 0; i < TEST_THROWS; i++) {
+        await stand(c, x, (s) => s.stage === "throwing", 60000, sideOn);
+        await throwOnce(c, x);
+      }
+      // Still side-on after being asked twice (the setup line, then once more).
+      await stand(c, x, (s) => /skip the throws from behind/.test(s.caption), 60000, sideOn);
+      expect(c.getSnapshot().caption).toBe("You still look side-on to the phone, so let's skip the throws from behind.");
+      expect(said(c, /^Turn your back to the phone/)).toBe(2);
+      expect(c.getSnapshot()).toMatchObject({ legs: { before: ["side"] }, view: "side" });
+      await stand(c, x, (s) => s.plan !== null, 30000, sideOn);
+      const s = c.getSnapshot();
+      expect(s.before.map((t) => t.view)).toEqual(["side", "side", "side"]);
+      expect(said(c, /^Your score is \d+ out of 100\.$/)).toBe(1);
+      // The retest repeats only the side-on throws, so before and after stay like-for-like.
+      await stand(c, x, (st) => /more throws/.test(st.caption), 30000, sideOn);
+      expect(c.getSnapshot().caption).toMatch(/Then 3 more throws to see what changed\./);
+      c.finishNow();
+      await stand(c, x, (st) => st.set === "after" && st.stage === "setup", 30000, sideOn);
+      expect(c.getSnapshot().legs.after).toEqual(["side"]);
       c.dispose();
     }, 30000);
   });
