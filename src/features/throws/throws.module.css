@@ -1,0 +1,93 @@
+.page { display: flex; flex-direction: column; gap: var(--space-5); max-width: 1040px; }
+.header p { color: var(--text-muted); max-width: 64ch; margin: 0; }
+
+.stack { display: flex; flex-direction: column; gap: var(--space-3); }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.flush { margin: 0; }
+.lead { color: var(--text-muted); margin: 0; }
+.hint { font-size: 0.875rem; color: var(--text-muted); margin: 0; }
+.details { font-size: 0.875rem; margin: 0; padding-left: 1.2em; }
+.steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: var(--space-2); }
+
+.srOnly {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* ---------- Import ---------- */
+.importPanel { display: flex; flex-direction: column; gap: var(--space-3); }
+
+/* The real file input is hidden; its label looks like a button and keeps keyboard focus visible. */
+.fileInput {
+  position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden;
+}
+.fileButton {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 40px; padding: 0 var(--space-4);
+  border-radius: var(--radius-sm); border: 1px solid var(--border);
+  background: var(--surface); color: var(--text);
+  font-weight: 600; cursor: pointer;
+}
+.fileButton:hover { background: var(--surface-2); }
+.fileButtonPrimary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.fileButtonPrimary:hover { background: var(--accent-strong); }
+.fileInput:focus-visible + .fileButton { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fileInput:disabled + .fileButton { opacity: 0.5; cursor: not-allowed; }
+
+.mappingGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-3); }
+.mappingField { display: flex; flex-direction: column; gap: var(--space-1); }
+.mappingField > label { font-weight: 600; font-size: 0.9rem; }
+.unitRow { display: flex; align-items: center; gap: var(--space-2); font-size: 0.875rem; color: var(--text-muted); }
+.select {
+  font: inherit; min-height: 36px; max-width: 100%;
+  padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text);
+}
+
+/* ---------- Filters ---------- */
+.filters { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.segmented { border: 0; margin: 0; padding: 0; }
+.segmented legend { font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; padding: 0; margin-bottom: var(--space-1); }
+.segments { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.segment { position: relative; cursor: pointer; }
+.segment input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.segment span { display: inline-block; padding: var(--space-1) var(--space-3); min-height: 36px; line-height: 28px; background: var(--surface); font-weight: 500; }
+.segment + .segment span { border-left: 1px solid var(--border); }
+.segment input:checked + span { background: var(--accent); color: var(--accent-contrast); }
+.segment input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+/* ---------- Summary ---------- */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-3); margin: 0; }
+.stat { background: var(--surface-2); border-radius: var(--radius-sm); padding: var(--space-3); }
+.stat dt { font-size: 0.8rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.stat dd { margin: 0; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* ---------- Throw table (cards on narrow screens) ---------- */
+.table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.table th, .table td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--border); vertical-align: top; }
+.table th { font-size: 0.8rem; color: var(--text-muted); font-weight: 600; white-space: nowrap; }
+.sortButton { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; font-weight: 600; }
+.sortButton:hover { color: var(--text); }
+.actions { text-align: right; }
+
+@media (max-width: 760px) {
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table tr {
+    display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1) var(--space-3);
+    padding: var(--space-3); margin-bottom: var(--space-2);
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
+  }
+  .table td { border: 0; padding: 0; }
+  .table td::before { content: attr(data-label); display: block; font-size: 0.75rem; color: var(--text-muted); }
+  .table td:first-child { grid-column: 1 / -1; font-weight: 600; }
+  .table td:first-child::before { display: none; }
+  .actions { grid-column: 1 / -1; text-align: left; }
+}
+
+/* ---------- Imports ---------- */
+.batches { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.batch {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3); background: var(--surface-2); border-radius: var(--radius-sm);
+}

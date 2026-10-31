@@ -1,7 +1,7 @@
 /** Test-only helpers for building realistic records. Not used by the app itself. */
 import type { Landmark, PoseFrame } from "../../core/pose/types";
 import { db } from "../db";
-import type { GuidedSessionRecord, LiveSessionRecord, VideoAnalysisRecord } from "../types";
+import type { GuidedSessionRecord, LiveSessionRecord, ThrowRecord, VideoAnalysisRecord } from "../types";
 
 export function makeFrames(count: number, withPersonEvery = 1): PoseFrame[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -113,9 +113,32 @@ export function makeGuidedSession(overrides: Partial<GuidedSessionRecord> = {}):
   };
 }
 
+let throwCounter = 0;
+
+/** A TechDisc-imported throw (45 mph backhand) on 1 Oct 2026 plus `throwCounter` minutes. */
+export function makeThrow(overrides: Partial<ThrowRecord> = {}): ThrowRecord {
+  throwCounter++;
+  return {
+    id: `throw-${throwCounter}`,
+    source: "techdisc",
+    sourceId: String(1790000000 + throwCounter),
+    dedupeKey: `techdisc:${1790000000 + throwCounter}`,
+    thrownAt: new Date(Date.UTC(2026, 9, 1, 10, throwCounter)).toISOString(),
+    style: "backhand",
+    styleRaw: "Backhand",
+    shapeRaw: "Hyzer",
+    metrics: { speedMps: 20.1168, spinRpm: 800, launchDeg: 8, noseDeg: -1, hyzerDeg: 6, wobbleDeg: 5, advanceRatio: 30, distanceM: 60.96 },
+    tags: "",
+    notes: "",
+    importInfo: { batchId: "batch-1", fileName: "throws.csv", importedAt: "2026-10-30T12:00:00.000Z", line: throwCounter + 1, format: "techdisc" },
+    ...overrides,
+  };
+}
+
 export async function resetDb(): Promise<void> {
   await db.liveSessions.clear();
   await db.guidedSessions.clear();
+  await db.throws.clear();
   await db.analyses.clear();
   await db.settings.clear();
   await db.trainingItems.clear();

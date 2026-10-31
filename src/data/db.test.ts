@@ -24,7 +24,7 @@
 import Dexie from "dexie";
 import { describe, expect, it } from "vitest";
 import { AppDatabase, SCHEMA_VERSION } from "./db";
-import { makeAnalysis, makeLiveSession } from "./testing/fixtures";
+import { makeAnalysis, makeGuidedSession, makeLiveSession, makeThrow } from "./testing/fixtures";
 import { DEFAULT_SETTINGS } from "./types";
 
 describe("AppDatabase", () => {
@@ -67,6 +67,35 @@ describe("AppDatabase", () => {
     await current.liveSessions.bulkPut([a, b]);
     expect((await current.liveSessions.orderBy("endedAt").reverse().first())?.id).toBe(b.id);
     expect(await current.liveSessions.where("drillId").equals("drill-a").count()).toBe(1);
+    current.close();
+    await Dexie.delete(name);
+  });
+
+  it("version 6 adds an empty throws table and keeps the Guided Sessions from version 5", async () => {
+    const name = "migration-v5-to-v6";
+    const session = makeGuidedSession();
+    const v5 = new Dexie(name);
+    v5.version(1).stores({ analyses: "id, createdAt, updatedAt, isSample", settings: "id" });
+    v5.version(2).stores({ analyses: "id, createdAt, updatedAt, isSample" });
+    v5.version(3).stores({ trainingItems: "id, createdAt, updatedAt, view", appState: "id" });
+    v5.version(4).stores({ liveSessions: "id, endedAt, drillId" });
+    v5.version(5).stores({ guidedSessions: "id, endedAt" });
+    await v5.open();
+    await v5.table("guidedSessions").put(session);
+    v5.close();
+
+    const current = new AppDatabase(name);
+    await current.open();
+    expect(current.verno).toBe(SCHEMA_VERSION);
+    expect(await current.guidedSessions.get(session.id)).toEqual(session);
+    expect(await current.throws.count()).toBe(0);
+    // The new table is indexed by time, dedupe key and import batch.
+    const a = makeThrow({ thrownAt: "2026-10-01T10:00:00.000Z" });
+    const b = makeThrow({ thrownAt: "2026-10-02T10:00:00.000Z", importInfo: null });
+    await current.throws.bulkPut([a, b]);
+    expect((await current.throws.orderBy("thrownAt").reverse().first())?.id).toBe(b.id);
+    expect(await current.throws.where("dedupeKey").equals(a.dedupeKey).count()).toBe(1);
+    expect(await current.throws.where("importInfo.batchId").equals("batch-1").count()).toBe(1);
     current.close();
     await Dexie.delete(name);
   });

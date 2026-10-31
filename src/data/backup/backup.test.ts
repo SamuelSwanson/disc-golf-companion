@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db, SCHEMA_VERSION } from "../db";
 import { saveAnalysis } from "../repositories/analyses";
 import { getSettings, updateSettings } from "../repositories/settings";
-import { makeAnalysis, makeFrames, makeGuidedSession, makeLiveSession, resetDb } from "../testing/fixtures";
+import { makeAnalysis, makeFrames, makeGuidedSession, makeLiveSession, makeThrow, resetDb } from "../testing/fixtures";
 import { DEFAULT_SETTINGS } from "../types";
 import {
   applyImport,
@@ -326,6 +326,51 @@ describe("Guided Sessions in backups", () => {
     if (!bad.ok) expect(bad.error.details[0]).toMatch(/Guided Session #1/);
     const g = makeGuidedSession();
     const dup = parseBackup(env([g, g]));
+    expect(dup.ok).toBe(false);
+    if (!dup.ok) expect(dup.error.code).toBe("duplicate-ids");
+  });
+});
+
+describe("Throws in backups", () => {
+  it("are exported and re-imported with identical content; ones already here are left alone", async () => {
+    const a = makeThrow();
+    const b = makeThrow({ source: "csv", sourceId: null, dedupeKey: "csv:t1|s20.1", style: null, styleRaw: "Roller", metrics: { spinRpm: 900 }, importInfo: null });
+    await db.throws.bulkPut([a, b]);
+    const backup = parsedOrThrow(await exportText());
+    expect(backup.throws.map((t) => t.id).sort()).toEqual([a.id, b.id].sort());
+
+    await db.throws.delete(a.id);
+    const plan = await planImport(backup);
+    expect(plan.newThrows.map((t) => t.id)).toEqual([a.id]);
+    expect(plan.existingThrows).toBe(1);
+    const r = await applyImport(plan, { conflict: "skip" });
+    expect(r.throwsAdded).toBe(1);
+    expect(deepEqual(await db.throws.get(a.id), a)).toBe(true);
+    expect(deepEqual(await db.throws.get(b.id), b)).toBe(true);
+  });
+
+  it("does not double a throw imported separately on another device (same dedupe key, different id)", async () => {
+    const here = makeThrow();
+    await db.throws.put(here);
+    const backup: Backup = { ...(await createBackup()), throws: [{ ...here, id: "other-device-id" }] };
+    const plan = await planImport(parsedOrThrow(serializeBackup(backup)));
+    expect(plan.newThrows).toHaveLength(0);
+    expect(plan.existingThrows).toBe(1);
+  });
+
+  it("an older backup without throws still imports", async () => {
+    const old = { app: "disc-golf-companion", formatVersion: 1, schemaVersion: 5, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [], guidedSessions: [] };
+    expect(parsedOrThrow(JSON.stringify(old)).throws).toEqual([]);
+  });
+
+  it("rejects a damaged throw and repeated ids", () => {
+    const env = (throws: unknown[]) =>
+      JSON.stringify({ app: "disc-golf-companion", formatVersion: 1, schemaVersion: 6, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [], throws });
+    const bad = parseBackup(env([{ ...makeThrow(), metrics: { speedMps: "fast" } }]));
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.details[0]).toMatch(/Throw #1.*speedMps/);
+    const t = makeThrow();
+    const dup = parseBackup(env([t, t]));
     expect(dup.ok).toBe(false);
     if (!dup.ok) expect(dup.error.code).toBe("duplicate-ids");
   });

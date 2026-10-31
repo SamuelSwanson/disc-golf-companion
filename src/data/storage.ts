@@ -83,13 +83,15 @@ export interface DeleteAllResult {
   liveSessionsDeleted: number;
   /** Saved Guided Sessions removed. */
   guidedSessionsDeleted: number;
+  /** Saved throws (e.g. imported from TechDisc) removed. */
+  throwsDeleted: number;
   /** Entries removed from the browser's private file storage (OPFS), if any were there. */
   filesDeleted: number;
 }
 
 /**
  * Permanently deletes everything this app stored on this device: all analyses, Live Coach and
- * Guided sessions, settings (back to defaults) and any saved video files. Cannot be undone, so the UI must confirm first.
+ * Guided sessions, throws, settings (back to defaults) and any saved video files. Cannot be undone, so the UI must confirm first.
  *
  * Tables are cleared rather than deleting the whole database, because other parts of the app
  * keep the database open; clearing takes effect immediately without a page reload.
@@ -98,13 +100,16 @@ export async function deleteAllData(): Promise<DeleteAllResult> {
   let analysesDeleted = 0;
   let liveSessionsDeleted = 0;
   let guidedSessionsDeleted = 0;
-  await db.transaction("rw", [db.analyses, db.settings, db.trainingItems, db.appState, db.liveSessions, db.guidedSessions], async () => {
+  let throwsDeleted = 0;
+  await db.transaction("rw", [db.analyses, db.settings, db.trainingItems, db.appState, db.liveSessions, db.guidedSessions, db.throws], async () => {
     analysesDeleted = await db.analyses.count();
     liveSessionsDeleted = await db.liveSessions.count();
     guidedSessionsDeleted = await db.guidedSessions.count();
+    throwsDeleted = await db.throws.count();
     await db.analyses.clear();
     await db.liveSessions.clear();
     await db.guidedSessions.clear();
+    await db.throws.clear();
     await db.settings.clear();
     // Training mode's batch and the remembered datasets folder go too ("delete everything").
     await db.trainingItems.clear();
@@ -128,7 +133,7 @@ export async function deleteAllData(): Promise<DeleteAllResult> {
       // File storage unavailable (e.g. a private window), so nothing was stored there.
     }
   }
-  return { analysesDeleted, liveSessionsDeleted, guidedSessionsDeleted, filesDeleted };
+  return { analysesDeleted, liveSessionsDeleted, guidedSessionsDeleted, throwsDeleted, filesDeleted };
 }
 
 /** Records that a backup was just exported. Drives the "back up your data" reminder. */

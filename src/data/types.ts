@@ -107,6 +107,72 @@ export interface GuidedSessionRecord {
   captureFps: number | null;
 }
 
+/**
+ * Where a throw's numbers came from. Today only "techdisc" and "csv" are created (by the CSV
+ * import on the Throws page). The others are reserved so the same record can later hold numbers
+ * typed in by hand, measured from phone slow-motion video, or from a smartwatch, each with its
+ * own accuracy: a sensor disc measures the disc itself, a camera or watch only estimates it.
+ */
+export type ThrowSource = "techdisc" | "csv" | "manual" | "camera" | "watch";
+
+/**
+ * A throw's flight numbers. Every one is optional: each source measures a different set, and a
+ * CSV may leave cells empty.
+ *
+ * CANONICAL UNITS (the only units stored; convert for display with the units setting):
+ * speed in metres per second, distance in metres, angles in degrees, spin in revolutions per
+ * minute. Angles keep the sign the source used; TechDisc's sign conventions (which way is
+ * "positive" hyzer or nose) are not confirmed against a real export yet.
+ */
+export interface ThrowMetrics {
+  speedMps?: number;
+  spinRpm?: number;
+  launchDeg?: number;
+  noseDeg?: number;
+  hyzerDeg?: number;
+  wobbleDeg?: number;
+  /** Spin speed at the rim ÷ forward speed (TechDisc's "advance ratio"). No unit. */
+  advanceRatio?: number;
+  /** TechDisc's distance is an estimate from the release numbers, not a measured landing spot. */
+  distanceM?: number;
+}
+
+/** Which file a throw was imported from. Every throw from one import shares the same batchId. */
+export interface ThrowImportInfo {
+  batchId: string;
+  fileName: string;
+  importedAt: string; // ISO
+  /** Line in the file the throw came from (the header is line 1). */
+  line: number;
+  /** How the columns were read: recognised as a TechDisc export, or matched by hand. */
+  format: "techdisc" | "mapped";
+}
+
+/** One throw's flight numbers (database version 6). Kept apart from video analyses. */
+export interface ThrowRecord {
+  id: string;
+  source: ThrowSource;
+  /** The source's own id for the throw (e.g. TechDisc's), or null when it has none. */
+  sourceId: string | null;
+  /**
+   * Same key = same throw, so importing a file twice adds nothing new. "techdisc:<id>" when the
+   * source gives an id; otherwise "<source>:t<epoch ms>|s<speed in m/s, 1 decimal>".
+   */
+  dedupeKey: string;
+  thrownAt: string; // ISO
+  /** Backhand / forehand when the source's label maps onto one; null otherwise (e.g. a roller). */
+  style: "backhand" | "forehand" | null;
+  /** The source's own label for the style, kept as written (e.g. "Backhand", "Thumber"). */
+  styleRaw: string | null;
+  /** The source's shot-shape label, kept as written (e.g. TechDisc's "Hyzer", "Flat"). */
+  shapeRaw: string | null;
+  metrics: ThrowMetrics;
+  tags: string;
+  notes: string;
+  /** Null for throws that didn't come from a file. */
+  importInfo: ThrowImportInfo | null;
+}
+
 export interface SettingsRecord {
   id: "settings";
   defaultHandedness: "right" | "left";

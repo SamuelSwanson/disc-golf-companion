@@ -167,7 +167,8 @@ function ImportPreview(props: {
   const hasSettings = plan.backup.settings !== null;
   const nLive = plan.newLiveSessions.length;
   const nGuided = plan.newGuidedSessions.length;
-  const nothingToDo = nNew === 0 && nConf === 0 && nLive === 0 && nGuided === 0 && !(hasSettings && props.restoreSettings);
+  const nThrows = plan.newThrows.length;
+  const nothingToDo = nNew === 0 && nConf === 0 && nLive === 0 && nGuided === 0 && nThrows === 0 && !(hasSettings && props.restoreSettings);
 
   return (
     <div className={s.section} aria-live="polite">
@@ -204,6 +205,12 @@ function ImportPreview(props: {
         <p style={{ margin: 0 }}>
           Guided Sessions: {nGuided} new
           {plan.existingGuidedSessions > 0 ? `, ${plan.existingGuidedSessions} already on this device (left as they are)` : ""}.
+        </p>
+      )}
+      {(nThrows > 0 || plan.existingThrows > 0) && (
+        <p style={{ margin: 0 }}>
+          Throws (speed, spin…): {nThrows} new
+          {plan.existingThrows > 0 ? `, ${plan.existingThrows} already on this device (left as they are)` : ""}.
         </p>
       )}
 
@@ -280,6 +287,7 @@ function ImportSummary({ result, fileName, onClose }: { result: ImportResult; fi
     result.identical > 0 && `${result.identical} already up to date`,
     result.liveSessionsAdded > 0 && `${plural(result.liveSessionsAdded, "Live Coach session", "Live Coach sessions")} added`,
     result.guidedSessionsAdded > 0 && `${plural(result.guidedSessionsAdded, "Guided Session", "Guided Sessions")} added`,
+    result.throwsAdded > 0 && `${plural(result.throwsAdded, "throw", "throws")} added`,
     result.settingsRestored && "Preferences restored",
   ].filter(Boolean) as string[];
 

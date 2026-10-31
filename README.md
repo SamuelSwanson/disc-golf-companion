@@ -172,7 +172,8 @@ This is an early **MVP** (minimum viable product). Measurements are 2D estimates
 | Drill library (16 original drills) and resource directory (5 creators, verification status shown) | MVP built |
 | Coaching observations / "pick a priority" | Early version |
 | Follow-up tracking (baseline → drill → follow-up → before/after) | Not built yet |
-| TechDisc data, flight simulator, courses, accounts, sync | Not built yet (see the plan in ARCHITECTURE.md §5) |
+| TechDisc data: Throws page with CSV import (TechDisc export recognised, any other CSV by matching columns), skips throws already imported, summary and list | Early version (2026-10-30) — **built against a sample file, not a real TechDisc export yet**; manual entry not built |
+| Flight simulator, courses, accounts, sync | Not built yet (see the plan in ARCHITECTURE.md §5) |
 
 **Your data:** analyses and settings are stored in this browser only. **Video files are not stored** — only the analysis results and a small preview picture. Back up regularly from **Settings → Export a backup**.
 

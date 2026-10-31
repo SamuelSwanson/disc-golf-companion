@@ -117,6 +117,14 @@ Findings (2026-10-11):
 
 Plan, in order: (1) manual entry using those metric fields; (2) a **generic CSV import with column mapping**, so data copied out of any spreadsheet works; (3) a dedicated TechDisc format only if a real export file appears; (4) ask TechDisc directly about export or partnership. We will never ask for TechDisc passwords or scrape their web app. *Per the owner's priorities this is now Phase 6.*
 
+Update (2026-10-30):
+- **Still no public API** (re-checked).
+- **The TechDisc app can export throws as a CSV file.** We found this through a third-party open-source project (github.com/cin/disc-golf-trends), whose test file shows the columns: `id, time, timeSeconds, speedMph, speedKmh, advanceRatio, spinRpm, launchAngle, noseAngle, hyzerAngle, wobbleAngle, distanceFeet, distanceMeters, throwType, primaryThrowType, tags, notes`. **We have not seen a real export ourselves**, so the import is built against that sample and needs a real file to confirm.
+- **Built: the Throws page (`/throws`)** with CSV import. A file whose columns look like the sample is read automatically ("recognised as a TechDisc export"); letter case, spaces, column order and extra or missing columns don't matter. Any other CSV gets a "which column is which?" step (with mph/km/h and feet/metres choices). Before anything is saved you see "N new, M already imported, K rows skipped (and why)". Importing the same file twice adds nothing: throws are matched by TechDisc's `id`, or by time + speed when a file has no id. The file is read on the device and never uploaded. Manual entry (step 1) is not built yet.
+- **Stored record** (`ThrowRecord`, database version 6, included in backups and in "delete all data"): `source` (`techdisc`, `csv`, and later `manual`, `camera`, `watch`), the source's own id, time, style (backhand/forehand when the label maps, plus the raw label), and the metrics, each optional. **Stored units:** speed in metres per second, distance in metres, angles in degrees, spin in rpm. The page shows mph + feet or km/h + metres, following the units setting. The same record will later hold numbers from phone slow-motion video or a watch, which are less accurate than a sensor disc; `source` tells them apart.
+- **To check with a real file:** that the column names match; that `timeSeconds` is Unix seconds (in the sample it equals `id`); which way positive nose and hyzer angles point; whether `primaryThrowType` is the style (Backhand/Forehand) and `throwType` the shot shape (Hyzer/Flat…); and what other style labels appear (only backhand and forehand map; others such as roller are kept as text).
+- **Later: linking throws to Guided Sessions.** A Guided Session stores only its start and end time today. To show TechDisc numbers next to a session's test throws, the session must also save each test throw's time; then each test throw is matched to the TechDisc throw nearest in time (within a few seconds), after the user confirms the clock difference between phone and TechDisc. Never linked without the user confirming (see Q7).
+
 ### Q7. Associating videos with throws
 - `Video` (the file and its fingerprint), `VideoAnalysis` (landmarks, events, measurements) and `Throw` (metrics) are separate records, joined by a link record `{ throwId, videoId, method: "manual" | "suggested-by-time" | "suggested-by-order", confirmed: boolean }`.
 - Manual linking first. Suggestions come later: by **order within a session** (often more reliable than clocks) and by timestamp with a user-adjustable clock offset. A suggestion is never applied without confirmation.
@@ -186,7 +194,7 @@ disc-golf-companion/
 │  │  ├─ drills/             library, detail, recommendations
 │  │  ├─ resources/
 │  │  ├─ training/           (later) sessions, baseline/follow-up
-│  │  ├─ throws/             (later) metrics, TechDisc entry/import
+│  │  ├─ throws/             throw metrics page, TechDisc / CSV import (manual entry later)
 │  │  ├─ bag/                (later)
 │  │  └─ settings/           data export/import/delete, preferences
 │  ├─ core/                  pure logic, fully unit-tested
@@ -255,7 +263,7 @@ Frame accuracy: the HTML `<video>` element doesn't guarantee frame-exact seeking
 | **3. Drills + resources + first observations** | Original drill library, verified resource directory, rule engine with evidence-linked recommendations based on manual events + measurements | Each recommendation shows the measurement(s) that triggered it |
 | **4. Automatic event detection** | Plant-foot contact first, then arm events; confidence + uncertainty; **measured error vs. owner's manual marks** | Error table published in docs; detectors below threshold stay "experimental" |
 | **5. Training loop** | Priorities, baseline, drill session, follow-up, before/after comparison | Full workflow completes end to end |
-| **6. Throw metrics / TechDisc** | Manual entry, generic CSV import with mapping, dedupe, charts, video↔throw links | — |
+| **6. Throw metrics / TechDisc** | Manual entry, generic CSV import with mapping, dedupe, charts, video↔throw links | Started 2026-10-30: CSV import (TechDisc + column mapping), dedupe, summary and list are built; manual entry, charts and links are not |
 | **7. Content + monetization** | Guides, policy pages, SEO, affiliate registry, ad slots (real ads only after approval) | — |
 | **8. Flight simulator** | Independent 2D model (published disc-flight research, e.g. Hummel 2003, and later CFD work), calibration, labelled uncertainty | — |
 | **9. Advanced** | Courses, 3D, AI coach, sync | Only after the data sources are confirmed |
@@ -272,7 +280,7 @@ Frame accuracy: the HTML `<video>` element doesn't guarantee frame-exact seeking
 6. **Browser storage eviction** (especially Safari). Mitigated with persistence requests, backups and PWA install.
 7. **Left-handed/forehand mapping bugs.** Covered by synthetic tests for all four style × hand combinations, plus real clips.
 8. **Mobile performance** of pose estimation is unmeasured. Desktop comes first, with a mobile fallback of manual events only.
-9. **TechDisc** has no documented export or API, so it depends on manual entry until that changes.
+9. **TechDisc** has no API. Its app can export a CSV, but the import is built against a third-party sample, not a real export, so the columns still need confirming.
 10. **AdSense approval** needs substantial original content; it won't be approved for an app shell alone.
 11. **Instructional resources**: some creators in the brief aren't verified yet (see §7).
 12. **Scope creep.** This plan is long; each phase ships something usable.
@@ -302,7 +310,7 @@ Resource links are added only after checking the creator's own channel/site (Pha
 5. Revised phase order in §5, including the **pose spike (1b)**.
 6. The fps precision policy in Q4.
 7. Confirm the three unverified creators.
-8. Do you own a TechDisc, and does its app show any export/share option?
+8. Do you own a TechDisc? If so, please export a real CSV from its app (and note the menu path) so we can confirm the import.
 
 ---
 

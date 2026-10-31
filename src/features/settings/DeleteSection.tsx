@@ -23,7 +23,7 @@ export function DeleteSection({ onDeleted }: { onDeleted: () => void }) {
       const r = await deleteAllData();
       setTyped("");
       setDone(
-        `All data was deleted from this device (${r.analysesDeleted} ${r.analysesDeleted === 1 ? "analysis" : "analyses"}, ${r.liveSessionsDeleted} Live Coach ${r.liveSessionsDeleted === 1 ? "session" : "sessions"}, ${r.guidedSessionsDeleted} Guided ${r.guidedSessionsDeleted === 1 ? "Session" : "Sessions"}). Settings are back to their defaults.`,
+        `All data was deleted from this device (${r.analysesDeleted} ${r.analysesDeleted === 1 ? "analysis" : "analyses"}, ${r.liveSessionsDeleted} Live Coach ${r.liveSessionsDeleted === 1 ? "session" : "sessions"}, ${r.guidedSessionsDeleted} Guided ${r.guidedSessionsDeleted === 1 ? "Session" : "Sessions"}, ${r.throwsDeleted} ${r.throwsDeleted === 1 ? "throw" : "throws"}). Settings are back to their defaults.`,
       );
       onDeleted();
     } catch (e) {
@@ -39,7 +39,7 @@ export function DeleteSection({ onDeleted }: { onDeleted: () => void }) {
         Delete all data
       </h2>
       <p className={s.lead}>
-        Permanently removes every analysis, your Live Coach session history and your settings from this browser on this device. This cannot be undone.{" "}
+        Permanently removes every analysis, your Live Coach and Guided Session history, your saved throws and your settings from this browser on this device. This cannot be undone.{" "}
         <a href="#backup">Export a backup first</a> if you might want them later. Backup files you already downloaded are
         not affected.
       </p>

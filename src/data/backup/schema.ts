@@ -12,9 +12,10 @@
  *   "settings": SettingsRecord | null,
  *   "liveSessions": [ LiveSessionRecord, ... ]   // since schemaVersion 4; optional
  *   "guidedSessions": [ GuidedSessionRecord, ... ]   // since schemaVersion 5; optional
+ *   "throws": [ ThrowRecord, ... ]   // since schemaVersion 6; optional
  * }
  *
- * Compatibility: `liveSessions` and `guidedSessions` were added without changing the envelope
+ * Compatibility: `liveSessions`, `guidedSessions` and `throws` were added without changing the envelope
  * (formatVersion stays 1). Older backups simply have none; older app versions ignore the extra keys.
  *
  * Design notes:
@@ -29,7 +30,7 @@ import { KEY_LABEL_EVENTS, THROW_EVENT_TYPES } from "../../core/events/types";
 import type { MeasurementUnit } from "../../core/measurements/types";
 import type { PoseFrame } from "../../core/pose/types";
 import { LIVE_VIEWS, TEMPOS } from "../../core/live/types";
-import type { GuidedSessionRecord, LiveSessionRecord, SettingsRecord, VideoAnalysisRecord } from "../types";
+import type { GuidedSessionRecord, LiveSessionRecord, SettingsRecord, ThrowRecord, VideoAnalysisRecord } from "../types";
 
 export const BACKUP_APP_ID = "disc-golf-companion";
 export const BACKUP_FORMAT_VERSION = 1;
@@ -222,6 +223,42 @@ export const guidedSessionRecordSchema = z.looseObject({
   captureFps: finite.nullable(),
 });
 
+// ---------- Throws ----------
+
+const optionalNumber = finite.optional();
+
+export const throwRecordSchema = z.looseObject({
+  id: z.string().min(1).max(200),
+  source: z.enum(["techdisc", "csv", "manual", "camera", "watch"]),
+  sourceId: z.string().max(200).nullable(),
+  dedupeKey: z.string().min(1).max(400),
+  thrownAt: isoDate,
+  style: z.enum(["backhand", "forehand"]).nullable(),
+  styleRaw: z.string().max(200).nullable(),
+  shapeRaw: z.string().max(200).nullable(),
+  metrics: z.looseObject({
+    speedMps: optionalNumber,
+    spinRpm: optionalNumber,
+    launchDeg: optionalNumber,
+    noseDeg: optionalNumber,
+    hyzerDeg: optionalNumber,
+    wobbleDeg: optionalNumber,
+    advanceRatio: optionalNumber,
+    distanceM: optionalNumber,
+  }),
+  tags: z.string().max(2000),
+  notes: z.string().max(5000),
+  importInfo: z
+    .looseObject({
+      batchId: z.string().min(1).max(200),
+      fileName: z.string().max(500),
+      importedAt: isoDate,
+      line: z.number().int().min(1),
+      format: z.enum(["techdisc", "mapped"]),
+    })
+    .nullable(),
+});
+
 // ---------- Envelope ----------
 
 /** First pass: checks the outer shape only. Records are validated one by one afterwards so
@@ -237,6 +274,8 @@ export const envelopeSchema = z.object({
   liveSessions: z.array(z.unknown()).optional(),
   /** Added with database schema 5. Absent in older backups. */
   guidedSessions: z.array(z.unknown()).optional(),
+  /** Added with database schema 6. Absent in older backups. */
+  throws: z.array(z.unknown()).optional(),
 });
 
 export interface Backup {
@@ -250,6 +289,8 @@ export interface Backup {
   liveSessions: LiveSessionRecord[];
   /** Saved Guided Sessions (empty for backups made before schema 5). */
   guidedSessions: GuidedSessionRecord[];
+  /** Saved throws, e.g. from a TechDisc CSV (empty for backups made before schema 6). */
+  throws: ThrowRecord[];
 }
 
 // Compile-time check that the schema output still fits the stored record types.
@@ -263,3 +304,5 @@ const _liveFits: SchemaFits<z.infer<typeof liveSessionRecordSchema>, LiveSession
 void _liveFits;
 const _guidedFits: SchemaFits<z.infer<typeof guidedSessionRecordSchema>, GuidedSessionRecord> = true;
 void _guidedFits;
+const _throwFits: SchemaFits<z.infer<typeof throwRecordSchema>, ThrowRecord> = true;
+void _throwFits;
