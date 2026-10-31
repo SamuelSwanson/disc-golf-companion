@@ -5,7 +5,7 @@ import { computeIntervals, computeMeasurements } from "../measurements/compute";
 import { IDEAL_RANGES } from "../measurements/idealRanges";
 import type { Measurement, Quality } from "../measurements/types";
 import type { CameraView, ThrowSetup } from "../pose/types";
-import { compareScores, SCORE_PARAMS, scoreThrow, sessionScore } from "./score";
+import { bestRangeView, compareScores, compareSets, SCORE_PARAMS, scoreThrow, sessionScore, setScore, type ScoreItem, type ViewThrow } from "./score";
 
 const SIDE: ThrowSetup = { style: "backhand", handedness: "right", view: "side", targetDirection: "image-right" };
 
@@ -91,6 +91,81 @@ describe("sessionScore", () => {
   it("ignores throws without a score", () => {
     expect(sessionScore([null, 70, null])).toEqual({ score: 70, n: 1, spread: null });
     expect(sessionScore([null, null])).toEqual({ score: null, n: 0, spread: null });
+  });
+});
+
+describe("setScore (side + rear throws)", () => {
+  const item = (key: string, view: CameraView, points: number, weight = 1): ScoreItem => ({
+    key, view, label: key, phase: "plant", measurementId: key, value: 0, unit: "deg", verdict: points === 1 ? "target" : points ? "watch" : "fault", points, weight,
+  });
+  const thr = (view: CameraView, score: number | null, items: ScoreItem[]): ViewThrow => ({ view, score: { score, items } });
+  // Side sees stride and knee best and hips-fire timing only roughly; rear sees hips fire and the shoulder best.
+  const side = (score: number, hips = 0) => thr("side", score, [item("stride-length", "side", 1), item("plant-knee-at-plant", "side", 1), item("plant-to-hips-fire", "side", hips, 0.5)]);
+  const rear = (score: number, shoulder = 1) => thr("rear", score, [item("plant-to-hips-fire", "rear", 1), item("shoulder-arm-angle", "rear", shoulder)]);
+
+  it("scores each view by its median and counts every range once, from the view that sees it best", () => {
+    const s = setScore([side(60), side(70), side(80), rear(50), rear(55), rear(90)]);
+    expect(s.views).toEqual({ side: { score: 70, n: 3, spread: 20 }, rear: { score: 55, n: 3, spread: 40 } });
+    // Hips fire comes from behind (best) rather than the side (rough), where it was off target.
+    expect(s.ranges.map((r) => [r.key, r.view]).sort()).toEqual([
+      ["plant-knee-at-plant", "side"], ["plant-to-hips-fire", "rear"], ["shoulder-arm-angle", "rear"], ["stride-length", "side"],
+    ]);
+    expect(s.overall).toEqual({ score: 100, n: 6, spread: 40 });
+  });
+
+  it("takes the median of a range's points over that view's throws, weighted like one throw", () => {
+    const s = setScore([side(60), side(70), side(80), rear(50, 0), rear(55, 0.5), rear(90, 1)]);
+    expect(s.ranges.find((r) => r.key === "shoulder-arm-angle")).toMatchObject({ points: 0.5, weight: 1, throws: 3 });
+    expect(s.overall.score).toBe(Math.round((100 * (1 + 1 + 1 + 0.5)) / 4));
+  });
+
+  it("leaves out unscored throws, so a view without any doesn't contribute", () => {
+    const s = setScore([side(60), side(70), thr("rear", null, [item("shoulder-arm-angle", "rear", 0)])]);
+    expect(Object.keys(s.views)).toEqual(["side"]);
+    expect(s.ranges.find((r) => r.key === "plant-to-hips-fire")).toMatchObject({ view: "side", points: 0, weight: 0.5 });
+    // Three ranges is too few for a score.
+    expect(s.overall.score).toBeNull();
+    expect(setScore([]).overall).toEqual({ score: null, n: 0, spread: null });
+  });
+
+  it("breaks a visibility tie by the number of throws, then side first", () => {
+    expect(bestRangeView("hips-fire-to-pocket", [{ view: "side", n: 1 }, { view: "rear", n: 2 }])).toBe("rear");
+    expect(bestRangeView("hips-fire-to-pocket", [{ view: "rear", n: 2 }, { view: "side", n: 2 }])).toBe("side");
+    expect(bestRangeView("shoulder-arm-angle", [{ view: "side", n: 3 }, { view: "rear", n: 1 }])).toBe("rear");
+    expect(bestRangeView("shoulder-arm-angle", [])).toBeNull();
+  });
+});
+
+describe("compareSets", () => {
+  const item = (key: string, view: CameraView, points: number): ScoreItem => ({
+    key, view, label: key, phase: "plant", measurementId: key, value: 0, unit: "deg", verdict: points === 1 ? "target" : points ? "watch" : "fault", points, weight: 1,
+  });
+  const keys = { side: ["stride-length", "plant-knee-at-plant", "torso-lean-at-plant", "reach-back-distance"], rear: ["shoulder-arm-angle", "arm-torso-angle", "plant-foot-angle", "plant-to-hips-fire"] };
+  const thr = (view: "side" | "rear", score: number, points: number): ViewThrow => ({ view, score: { score, items: keys[view].map((k) => item(k, view, points)) } });
+
+  it("compares the combined scores and each view", () => {
+    const c = compareSets([thr("side", 60, 0.5), thr("side", 62, 0.5), thr("rear", 40, 0), thr("rear", 42, 0)], [thr("side", 80, 1), thr("side", 82, 1), thr("rear", 41, 0), thr("rear", 43, 0)]);
+    expect(c.sharedViews).toEqual(["side", "rear"]);
+    expect(c.before.overall.score).toBe(25);
+    expect(c.after.overall.score).toBe(50);
+    expect(c.overall).toEqual({ delta: 25, clear: true });
+    expect(c.views).toEqual({ side: { delta: 20, clear: true }, rear: { delta: 1, clear: false } });
+  });
+
+  it("stays like-for-like when the retest has only one of the views", () => {
+    const c = compareSets([thr("side", 60, 0.5), thr("rear", 40, 0)], [thr("side", 80, 1)]);
+    expect(c.sharedViews).toEqual(["side"]);
+    // The rear throws are left out of the combined score before, but still have their own score.
+    expect(c.before.overall).toEqual({ score: 50, n: 1, spread: null });
+    expect(c.before.views.rear!.score).toBe(40);
+    expect(c.overall).toEqual({ delta: 50, clear: true });
+    expect(Object.keys(c.views)).toEqual(["side"]);
+  });
+
+  it("can't compare sets from different views", () => {
+    const c = compareSets([thr("side", 60, 0.5)], [thr("rear", 80, 1)]);
+    expect(c.overall).toBeNull();
+    expect(c.views).toEqual({});
   });
 });
 

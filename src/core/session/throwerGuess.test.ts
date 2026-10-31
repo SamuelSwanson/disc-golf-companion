@@ -75,6 +75,13 @@ describe("combineGuesses", () => {
     expect(combineGuesses([g("right", "backhand"), g("left", "forehand")])?.confidence).toBe("low");
     expect(combineGuesses([g("right", "backhand", "low"), g("right", "backhand", "low")])?.confidence).toBe("low");
   });
+  it("counts unsure guesses (all of them, from behind) as half a vote", () => {
+    const side = [g("right", "backhand"), g("right", "backhand"), g("right", "backhand")];
+    const rear = [g("right", "forehand", "low"), g("right", "forehand", "low"), g("right", "forehand", "low")];
+    expect(combineGuesses([...side, ...rear])).toMatchObject({ style: "backhand", confidence: "high" });
+    // One clear throw against two unsure ones is a tie: unsure.
+    expect(combineGuesses([g("right", "backhand"), g("right", "forehand", "low"), g("right", "forehand", "low")])?.confidence).toBe("low");
+  });
   it("handles no guesses", () => {
     expect(combineGuesses([null])).toBeNull();
   });

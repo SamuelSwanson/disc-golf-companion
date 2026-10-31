@@ -3,7 +3,18 @@ import { listGuidedSessions } from "../../../data/repositories/guidedSessions";
 import type { GuidedSessionRecord } from "../../../data/types";
 import { Card } from "../../../ui/components";
 import live from "../../live-coach/live.module.css";
-import { playerWords } from "../lib/wording";
+import { playerWords, SESSION_VIEW_NAME } from "../lib/wording";
+
+/** "Side 58 → 67 · Back 63 → 72" for sessions filmed from both views (older ones had one). */
+function viewsLine(r: GuidedSessionRecord): string | null {
+  const parts = (["side", "rear"] as const).flatMap((v) => {
+    const b = r.before.views?.[v];
+    if (!b) return [];
+    const a = r.after?.views?.[v];
+    return [`${SESSION_VIEW_NAME[v]} ${b.score ?? "–"}${r.after ? ` → ${a?.score ?? "–"}` : ""}`];
+  });
+  return parts.length > 1 ? parts.join(" · ") : null;
+}
 
 /** The last few saved Guided Sessions: date, before → after, and the main thing worked on. */
 export function SessionHistory({ limit = 5 }: { limit?: number }) {
@@ -51,6 +62,12 @@ export function SessionHistory({ limit = 5 }: { limit?: number }) {
                         {r.change.clear ? "" : ", may be noise"})
                       </small>
                     )}
+                  </>
+                )}
+                {viewsLine(r) && (
+                  <>
+                    <br />
+                    <small className="muted">{viewsLine(r)}</small>
                   </>
                 )}
               </td>

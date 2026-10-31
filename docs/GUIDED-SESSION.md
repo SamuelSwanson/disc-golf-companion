@@ -1,18 +1,20 @@
 # Guided Session
 
-Status: built in the web app (issues #47–#51), **not yet tried on a real camera or phone**. Last updated 2026-10-30.
+Status: built in the web app (issues #47–#51), **not yet tried on a real camera or phone**. Last updated 2026-10-31.
 
 ## Why
 Testers said filming and uploading is a chore, and most people have no tripod. The Guided Session is the main flow now: a hands-free, audio-led session of about 10 minutes. You only look at the screen at the end. It's built in the web app first so it can be tried on a computer and shared with testers easily; mobile comes later.
 
 ## The flow (`/session`)
 1. **Setup.** The voice talks you into frame. The phone never moves: every correction asks *you* to move ("take a few steps back"). While you stand ready to throw, the coach works out where the phone is from which way your head points (you look at your target): head side-on = the phone sees you from the side, back of your head = from behind. It says so once with "You're set" ("I can see you from the side."). Facing the phone isn't a test-throw view, so then it asks you to turn, once, and waits up to 8 s.
-2. **3 test throws.** A live wrist-speed trigger spots each throw. The camera frames around it are kept at full frame rate, run through the full pose model and the Video Analysis pipeline, and scored. The throwing hand, the style and the target side are worked out from the throws, said once, and can be corrected. Each throw's run-up is checked for the camera view too: if the throws clearly show the other view (two throws when the setup stance had already decided), the coach switches and re-scores every throw.
+2. **6 test throws: 3 from the side, 3 from behind.** It starts with the view you're already standing in ("Side view, throw one, whenever you're ready."). A live wrist-speed trigger spots each throw. The camera frames around it are kept at full frame rate, run through the full pose model and the Video Analysis pipeline, and scored for the view it was filmed from. After 3 scored throws (or 6 tries) the voice says "That's the side view done. Now 3 from behind.", asks you to turn (the phone stays put), checks the turn like a drill setup, then "You're set. Back view, throw one…". If you still clearly stand the first way after being asked twice (and 8 s), it says "You still look side-on to the phone, so let's skip the throws from behind." and carries on with what was scored.
 
-Nobody has to pick anything: hand, style and camera angle start on "worked out automatically". The intro's "Set them myself" opens the old pickers; picking one there makes it your choice (and stops the coach changing it), and "Work them all out for me again" hands them back.
-3. **Plan.** The voice says your score, the main thing to work on, and two drills.
-4. **Drills.** Each runs in a view that needs no turn when it can; otherwise the voice says how to turn. If you still clearly stand the old way a few seconds after that, it says the turn once more and waits up to 8 s (the retest does the same). Coached-sequence drills go slow → medium → game speed.
-5. **3 retest throws**, then **before/after**: both scores, whether the change is bigger than your throw-to-throw wobble, and what changed per target range. The summary is saved to the history (no video, no pose frames).
+   The throwing hand, the style and the target side are worked out from all the throws, said once, and can be corrected (every throw is then re-measured for its own view). Each first-view throw's run-up is checked for the camera view too: if those throws clearly show the other view (two throws when the setup stance had already decided), the coach switches, re-scores them, and the other view comes second.
+
+   Nobody has to pick anything: hand, style and camera angle start on "worked out automatically". The intro's "Set them myself" opens the old pickers ("Start the test throws" side-on or back to the phone); picking one there makes it your choice (and stops the coach changing it), and "Work them all out for me again" hands them back.
+3. **Plan.** The voice says your score ("62 out of 100: 58 from the side, 66 from behind"), the main thing to work on (from both views), and two drills.
+4. **Drills.** Each runs in a view that needs no turn when it can (you're still in the second test view); otherwise the voice says how to turn. If you still clearly stand the old way a few seconds after that, it says the turn once more and waits up to 8 s (the retest does the same). Coached-sequence drills go slow → medium → game speed.
+5. **Retest: the same views again** (3 + 3, starting with the view you're in after the drills; only the views the test throws scored), then **before/after**: the combined score, whether the change is bigger than your throw-to-throw wobble, a Side / Back breakdown, and what changed per target range. The summary is saved to the history (no video, no pose frames), with each view's own scores.
 
 Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Spoken commands are an opt-in, because Chrome and Edge send speech-recognition audio to their makers.
 
@@ -20,7 +22,7 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 | Piece | File |
 |---|---|
 | Throw trigger | `src/core/session/throwTrigger.ts` |
-| Score, session score, before/after | `src/core/session/score.ts` |
+| Score: one throw, each view, the combined score of both views, before/after | `src/core/session/score.ts` |
 | Hand / style / target guess | `src/core/session/throwerGuess.ts` |
 | Camera view guess (side / rear / front) from the stance and from each throw's run-up | `src/core/session/viewGuess.ts` |
 | What to work on across throws | `src/core/session/findings.ts` |
@@ -29,13 +31,16 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 | Rolling camera-frame buffer | `src/video/frameRing.ts` |
 | Session controller (state machine) | `src/features/session/lib/controller.ts` |
 | Page | `src/features/session/SessionPage.tsx` |
-| History table | `guidedSessions` (database version 5), included in backups |
+| History table | `guidedSessions` (database version 5), included in backups. Per-view scores (`views`, `viewChanges`) are optional fields, so older one-view sessions still load |
 
 ## Placeholder numbers to tune with real throws
 - Throw trigger: peak wrist speed ≥ 3 body-heights/s, cooldown 2.5 s. **If it misses throws**, the "score the last 3 seconds" button (or saying "you missed it") is the fallback.
 - Clip: 2.0 s before the fastest wrist moment, 0.7 s after. The buffer keeps 4.5 s of 480-px-wide frames, only while test throws are collected (≈ 140 MB at 60 fps).
+- Test sets: 3 scored throws per view (`TEST_THROWS`), side and rear (`TEST_VIEWS`), at most 6 tries per view (`MAX_ATTEMPTS`).
 - Score: target = 1 point, watch = ½, outside = 0. Weighted by how well the view shows each range (best 1, usable ¾, rough ½); low-quality values count half. At least 4 ranges are needed.
-- Before/after is called clear when the change is ≥ 8 points **and** at least half the larger throw-to-throw spread.
+- Each view's score: the median of its throws. The **combined score** counts every target range once, from the view that sees it best (best > usable > rough; a tie goes to the view that measured it in more throws, then side): the median of that view's per-throw points for it, weighted like one throw. A view with no scored throw doesn't count. (Rule in `src/core/session/score.ts`.)
+- Before/after is called clear when the change is ≥ 8 points **and** at least half the larger throw-to-throw spread (for the combined score: the larger of the two views' spreads). If the retest scored fewer views than the test throws, both combined scores are rebuilt from the views both have. "What changed" compares each range from the same view, the best one both sets measured it from.
+- Hand / style from several throws: the majority, where an unsure guess (every rear-view guess) counts half a vote.
 - Standstill throws (no step): when no plant step is found but the plant foot was seen staying put for the 0.8 s before the arm’s fastest moment, the other moments are searched from 200 ms before that moment instead of from the plant. Plant-timed checks (knee at plant, plant → hips, stride, head movement) are skipped, so a standstill throw is scored on fewer checks (reach-back and arm angles). Thresholds: `PLANT_PARAMS.standstillLookMs`, `standstillAnchorMs`.
 - Hand/style: the faster wrist must be 1.3× the other; the lead foot must be ≥ 0.08 body heights ahead at release (side view). The style cue assumes the app's plant-foot table (backhand plants the throwing-side foot). Check this against real forehands.
 - Raise-hand: wrist ≥ 0.12 body heights above the nose for 0.9 s.
@@ -47,7 +52,9 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 
 ## Known limits
 - Laptop webcams are usually 30 fps, so timing ranges get "low" quality and count for less.
-- From behind (rear view), the hand/style guess is never confident; the coach keeps your settings.
+- From behind (rear view), the hand/style guess is never confident; it counts for little next to the side-on throws, and with only rear throws the coach keeps your settings.
+- "What to work on" ranks a problem by its share of the throws from the view it showed in most (3 of 3 from behind beats 2 of 3 from the side), since some problems only show from one side.
+- The skip-a-view check relies on the stance guess. From behind it's often only "unsure", so someone asked to turn side-on who stays with their back to the phone may not be caught: their throws are then scored as side-on.
 - The camera view guess assumes you look at your target while you stand ready and run up. Someone looking at the phone (to listen, or to check the screen) can look like "facing the phone": side-on with your chest to the phone and your face to it is the same picture as facing it. The coach then asks you to turn only once per setup and carries on after 8 s.
 - From behind, the pose model may still report a clearly seen face, or label the body as if it faced the camera. Then the view guess is only "unsure" and the coach keeps the side view until the throws show otherwise. How faint the face really is from behind is the first thing to check on real footage.
 - A view guess needs the head and torso in the picture, so drills framed from the hips down never get a turn check.

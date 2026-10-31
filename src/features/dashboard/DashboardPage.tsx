@@ -24,9 +24,13 @@ interface Step {
 /** The Guided Session, step by step. Keep `status` honest: only mark "ready" what actually works today. */
 const STEPS: Step[] = [
   { title: "Get set", text: "Prop your phone up and step back. The voice tells you where to stand: you move, the phone doesn't.", status: "early", link: { to: "/session", label: "Start a session" } },
-  { title: "3 test throws", text: "Throw at your normal speed. Each throw is spotted and scored by itself, and the coach says one thing it saw.", status: "early" },
+  {
+    title: "6 test throws",
+    text: "3 from the side, then you turn and throw 3 with your back to the phone. Each throw is spotted and scored by itself, and the coach says one thing it saw.",
+    status: "early",
+  },
   { title: "Drills, slow to game speed", text: "Two drills picked for what it saw, coached live by voice: slow first, then faster.", status: "early" },
-  { title: "Retest", text: "3 more throws and a before/after score, with what changed. No need to look at the screen until then.", status: "early" },
+  { title: "Retest", text: "The same 6 throws again and a before/after score, with what changed. No need to look at the screen until then.", status: "early" },
 ];
 
 const STATUS_LABEL: Record<StepStatus, { text: string; color: string }> = {

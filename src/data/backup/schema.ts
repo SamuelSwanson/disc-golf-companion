@@ -204,22 +204,28 @@ export const liveSessionRecordSchema = z.looseObject({
 // ---------- Guided Sessions ----------
 
 const score100 = finite.refine((n) => n >= 0 && n <= 100, { message: "score must be between 0 and 100" });
-const throwSet = z.looseObject({ score: score100.nullable(), throwScores: z.array(score100.nullable()), spread: finite.nullable() });
+const viewSet = z.looseObject({ score: score100.nullable(), throwScores: z.array(score100.nullable()), spread: finite.nullable() });
+const guidedView = z.enum(["side", "rear"]);
+const scoreChange = z.looseObject({ delta: finite, clear: z.boolean() });
+// `views`, `viewChanges` and the `view` of focus and items came with the side + rear test sets;
+// they're optional so sessions saved before still import.
+const throwSet = viewSet.extend({ views: z.looseObject({ side: viewSet.optional(), rear: viewSet.optional() }).optional() });
 
 export const guidedSessionRecordSchema = z.looseObject({
   id: z.string().min(1).max(200),
   startedAt: isoDate,
   endedAt: isoDate,
-  view: z.enum(["side", "rear"]),
+  view: guidedView,
   style: z.enum(["backhand", "forehand"]),
   handedness: z.enum(["right", "left"]),
   playerSource: z.enum(["auto", "user"]),
   before: throwSet,
   after: throwSet.nullable(),
-  change: z.looseObject({ delta: finite, clear: z.boolean() }).nullable(),
-  focus: z.array(z.looseObject({ ruleId: z.string(), title: z.string(), seenIn: count, throws: count })),
+  change: scoreChange.nullable(),
+  viewChanges: z.looseObject({ side: scoreChange.optional(), rear: scoreChange.optional() }).optional(),
+  focus: z.array(z.looseObject({ ruleId: z.string(), title: z.string(), seenIn: count, throws: count, view: guidedView.optional() })),
   drills: z.array(z.looseObject({ id: z.string(), status: z.enum(["todo", "now", "done", "skipped"]), reps: count })),
-  items: z.array(z.looseObject({ key: z.string(), label: z.string(), before: finite, after: finite, delta: finite })),
+  items: z.array(z.looseObject({ key: z.string(), label: z.string(), before: finite, after: finite, delta: finite, view: guidedView.optional() })),
   captureFps: finite.nullable(),
 });
 

@@ -11,8 +11,8 @@ import { formatValue, REASON_TEXT, STATUS_WORD, TEMPO_LABEL, VIEW_LABEL } from "
 import { SessionHistory } from "./components/SessionHistory";
 import { downloadReport } from "./lib/report";
 import { isNativeApp } from "../../platform/native";
-import { GuidedSessionController, TEST_THROWS, type SessionSnapshot, type TestThrow } from "./lib/controller";
-import { playerWords, SESSION_PLACEMENT, SESSION_PLACEMENT_AUTO, SESSION_VIEW_LABEL, type SessionView } from "./lib/wording";
+import { GuidedSessionController, TEST_THROWS, TEST_VIEWS, type SessionSnapshot, type TestThrow } from "./lib/controller";
+import { playerWords, SESSION_PLACEMENT, SESSION_PLACEMENT_AUTO, SESSION_VIEW_LABEL, SESSION_VIEW_NAME, VIEW_FROM, type SessionView } from "./lib/wording";
 import s from "./session.module.css";
 
 /** Route: /session — the hands-free Guided Session (issue #47): test throws → drills → retest. */
@@ -110,9 +110,10 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
   return (
     <>
       <p className={live.intro}>
-        About 10 minutes, hands-free. Prop your phone or laptop up, step back, and listen: the coach gets you into the picture, scores {TEST_THROWS}{" "}
-        test throws, takes you through two drills from slow to game speed, then scores {TEST_THROWS} more throws so you can see what changed. The phone
-        never moves: when a drill needs a different angle, you turn.
+        About 10 minutes, hands-free. Prop your phone or laptop up, step back, and listen: the coach gets you into the picture, scores{" "}
+        {TEST_THROWS * TEST_VIEWS.length} test throws ({TEST_THROWS} from the side, {TEST_THROWS} from behind), takes you through two drills from slow to
+        game speed, then scores the same throws again so you can see what changed. The phone never moves: when the coach needs a different angle, you
+        turn.
       </p>
       <Card>
         <h2>You</h2>
@@ -127,7 +128,7 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
           </p>
           <PlayerPicker snap={snap} onPick={(st, h) => controller.setPlayer(st, h)} />
           <div className={s.pickRow}>
-            <span>Test throws</span>
+            <span>Start the test throws</span>
             {(["side", "rear"] as const).map((v: SessionView) => (
               <Button key={v} size="small" aria-pressed={snap.view === v} onClick={() => controller.setView(v)}>
                 {SESSION_VIEW_LABEL[v]}
@@ -212,10 +213,12 @@ const scoredCount = (ts: TestThrow[]) => ts.filter((t) => t.measured.score.score
 function Steps({ snap }: { snap: SessionSnapshot }) {
   const plan = snap.plan;
   const inBefore = snap.set === "before" && !plan;
+  // The retest repeats the views the test throws scored; until then, assume both.
+  const retestViews = snap.set === "after" ? snap.legs.after.length : snap.legs.before.length;
   const items: { label: string; state: "done" | "now" | "todo" | "skipped" }[] = [
-    { label: `Test throws ${scoredCount(snap.before)}/${TEST_THROWS}`, state: inBefore ? "now" : "done" },
+    { label: `Test throws ${scoredCount(snap.before)}/${TEST_THROWS * snap.legs.before.length}`, state: inBefore ? "now" : "done" },
     ...(plan?.drills ?? [{ name: "Drills", status: "todo" as const }]).map((d) => ({ label: d.name, state: d.status })),
-    { label: `Retest ${scoredCount(snap.after)}/${TEST_THROWS}`, state: snap.set === "after" ? "now" : "todo" },
+    { label: `Retest ${scoredCount(snap.after)}/${TEST_THROWS * retestViews}`, state: snap.set === "after" ? "now" : "todo" },
   ];
   return (
     <ol className={s.steps} aria-label="Session steps">
@@ -271,7 +274,7 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
           <p className={live.setupIssue} aria-live="polite">
             {snap.stage === "analysing"
               ? "Scoring that throw…"
-              : `${snap.set === "after" ? "Retest" : "Test"} throw ${scoredCount(set) + 1} of ${TEST_THROWS}: whenever you're ready`}
+              : `${snap.set === "after" ? "Retest" : "Test"} · ${SESSION_VIEW_NAME[snap.view]} view, throw ${scoredCount(set.filter((t) => t.view === snap.view)) + 1} of ${TEST_THROWS}: whenever you're ready`}
           </p>
           <ThrowChips throws={set} />
         </Card>
@@ -419,7 +422,9 @@ function ThrowChips({ throws }: { throws: TestThrow[] }) {
       {throws.map((t) => (
         <li key={t.attempt} className={t.measured.score.score === null ? s.chipMissed : undefined}>
           {t.measured.score.score ?? "Not scored"}
-          <small>{Math.round(t.posed.fps)} fps</small>
+          <small>
+            {SESSION_VIEW_NAME[t.view]} · {Math.round(t.posed.fps)} fps
+          </small>
         </li>
       ))}
     </ul>
@@ -450,6 +455,7 @@ function fmt(v: number, unit: MeasurementUnit): string {
 function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; controller: GuidedSessionController; onAgain: () => void }) {
   const r = snap.results!;
   const b = r.before.score, a = r.after?.score ?? null;
+  const views = TEST_VIEWS.filter((v) => r.before.views[v] || r.after?.views[v]);
   return (
     <>
       <Card>
@@ -458,7 +464,6 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
             <div>
               <p className={s.scoreLabel}>Before</p>
               <p className={s.score}>{b.score ?? "–"}</p>
-              <ThrowChips throws={snap.before} />
             </div>
             <div aria-hidden className={s.arrow}>
               →
@@ -466,14 +471,12 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
             <div>
               <p className={s.scoreLabel}>After</p>
               <p className={s.score}>{a?.score ?? "–"}</p>
-              <ThrowChips throws={snap.after} />
             </div>
           </div>
         ) : (
           <>
             <p className={s.scoreLabel}>Your score</p>
             <p className={s.score}>{b.score ?? "–"}</p>
-            <ThrowChips throws={snap.before} />
           </>
         )}
         {r.change && (
@@ -485,9 +488,32 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
             {r.change.clear ? "That's more than your throws usually vary." : "That's within your normal throw-to-throw wobble, so it may be noise."}
           </p>
         )}
+        {views.length > 0 && (
+          <table className={s.viewTable} aria-label="Score from each side">
+            <thead>
+              <tr>
+                <th>
+                  <span className={s.srOnly}>View</span>
+                </th>
+                <th>{r.after ? "Before" : "Score"}</th>
+                {r.after && <th>After</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {views.map((v) => (
+                <tr key={v}>
+                  <th scope="row">{SESSION_VIEW_NAME[v]}</th>
+                  <ViewCell score={r.before.views[v]?.score ?? null} throws={snap.before.filter((t) => t.view === v)} />
+                  {r.after && <ViewCell score={r.after.views[v]?.score ?? null} throws={snap.after.filter((t) => t.view === v)} change={r.viewChanges[v]} />}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
         <p className="muted" style={{ marginBottom: 0 }}>
-          Each score is the median of the scored throws: the share of the app's target ranges they hit, from what this camera view can see. The ranges
-          are early, hand-picked placeholders, so use it to compare your own throws, not against other players.
+          The big score counts each of the app&rsquo;s target ranges once, from the camera angle that sees it best, across all your throws. The Side
+          and Back scores are the middle score of the throws from that angle. The ranges are early, hand-picked placeholders, so use these to compare
+          your own throws, not against other players.
         </p>
       </Card>
 
@@ -506,7 +532,15 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
               <tbody>
                 {r.items.map((x) => (
                   <tr key={x.key}>
-                    <td>{x.label}</td>
+                    <td>
+                      {x.label}
+                      {(x.view === "side" || x.view === "rear") && (
+                        <>
+                          <br />
+                          <small className="muted">{VIEW_FROM[x.view]}</small>
+                        </>
+                      )}
+                    </td>
                     <td>{pointsWord(x.before)}</td>
                     <td className={x.delta > 0.2 ? s.target : x.delta < -0.2 ? s.fault : undefined}>{pointsWord(x.after)}</td>
                   </tr>
@@ -520,12 +554,15 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
       <Card>
         <h2>What to work on</h2>
         {r.before.focus.length === 0 ? (
-          <p style={{ marginBottom: 0 }}>Nothing stood out across your test throws from this view.</p>
+          <p style={{ marginBottom: 0 }}>Nothing stood out across your test throws.</p>
         ) : (
           <ol className={live.list}>
             {r.before.focus.map((f) => (
               <li key={f.ruleId}>
-                <strong>{f.title}</strong> <span className="muted">(seen in {f.seenIn} of {f.throws} test throws)</span>
+                <strong>{f.title}</strong>{" "}
+                <span className="muted">
+                  (seen in {f.seenIn} of {f.throws} test throws{f.view === "side" || f.view === "rear" ? ` ${VIEW_FROM[f.view]}` : ""})
+                </span>
                 <br />
                 {f.explanation}
               </li>
@@ -582,6 +619,28 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
   );
 }
 
+/** One view's score in the Side / Back breakdown, with its throws' scores (and the change, after). */
+function ViewCell({ score, throws, change }: { score: number | null; throws: TestThrow[]; change?: { delta: number; clear: boolean } | undefined }) {
+  return (
+    <td>
+      <strong className={s.viewScore}>{score ?? "–"}</strong>
+      {change && (
+        <span className={change.clear ? (change.delta > 0 ? s.target : s.fault) : "muted"}>
+          {" "}
+          ({change.delta > 0 ? "+" : ""}
+          {change.delta})
+        </span>
+      )}
+      {throws.length > 0 && (
+        <>
+          <br />
+          <small className="muted">{throws.map((t) => t.measured.score.score ?? "–").join(" · ")}</small>
+        </>
+      )}
+    </td>
+  );
+}
+
 function pointsWord(p: number): string {
   if (p >= 0.85) return "● On target";
   if (p >= 0.4) return "◐ Close";
@@ -604,8 +663,10 @@ function ThrowTable({ title, throws }: { title: string; throws: TestThrow[] }) {
             <thead>
               <tr>
                 <th>What</th>
-                {scored.map((t, i) => (
-                  <th key={t.attempt}>Throw {i + 1}</th>
+                {scored.map((t) => (
+                  <th key={t.attempt}>
+                    {SESSION_VIEW_NAME[t.view]} {scored.filter((x) => x.view === t.view).indexOf(t) + 1}
+                  </th>
                 ))}
               </tr>
             </thead>
