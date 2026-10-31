@@ -163,7 +163,7 @@ This is an early **MVP** (minimum viable product). Measurements are 2D estimates
 
 | Area | Status |
 |---|---|
-| App shell, navigation, light/dark theme | Built |
+| App shell: blue–violet look, five main pages in a bottom tab bar on phones (sidebar on bigger screens), the rest under **More**; light / dark theme with a System / Light / Dark switch (Settings → Appearance, or the round button at the top) | Built |
 | Dashboard (workflow overview, recent analyses, backup reminder) | Built |
 | Settings: default hand/style/units, pose model choice with consent for the heavy model | Built |
 | Local data: storage on this device, backup export, backup import with preview and conflict handling, delete all data, persistent-storage request, storage usage | Built |

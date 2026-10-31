@@ -1,9 +1,30 @@
 import { Card, Notice } from "../../ui/components";
 import type { SettingsRecord } from "../../data/types";
+import { useThemePref } from "../../ui/theme";
 import { RadioGroup } from "./RadioGroup";
 import s from "./SettingsPage.module.css";
 
 type Patch = Partial<Omit<SettingsRecord, "id">>;
+
+/** Light / dark. Saved in this browser right away (not in the database or the backup). */
+export function AppearanceSection() {
+  const [theme, setTheme] = useThemePref();
+  return (
+    <Card className={s.section}>
+      <h2 id="appearance">Appearance</h2>
+      <RadioGroup
+        legend="Theme"
+        value={theme}
+        onChange={setTheme}
+        options={[
+          { value: "system", label: "System", hint: "Match this phone or computer" },
+          { value: "light", label: "Light" },
+          { value: "dark", label: "Dark" },
+        ]}
+      />
+    </Card>
+  );
+}
 
 export function DefaultsSection({ settings, onChange }: { settings: SettingsRecord; onChange: (p: Patch) => void }) {
   return (

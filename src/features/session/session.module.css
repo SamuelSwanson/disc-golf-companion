@@ -1,30 +1,42 @@
 /* Guided Session — extras on top of the Live Coach styles (live.module.css). */
 .pickRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
 .pickRow > span { min-width: 8rem; font-weight: 600; }
+/* Phones: the label sits on its own line so the choices stay side by side. */
+@media (max-width: 480px) { .pickRow > span { flex-basis: 100%; } }
 .pickRow button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
 .chips { list-style: none; margin: var(--space-2) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.chips li { display: flex; flex-direction: column; align-items: center; min-width: 4.5rem; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; }
-.chips small { font-size: 0.75rem; font-weight: 500; color: var(--text-muted); }
-.chips .chipMissed { font-size: 1rem; color: var(--text-muted); }
-.scoreLabel { margin: 0; font-weight: 600; color: var(--text-muted); }
-.score { margin: 0; font-size: clamp(3rem, 12vw, 5rem); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.chips li {
+  display: flex; flex-direction: column; align-items: center; min-width: 4.75rem; padding: var(--space-2) var(--space-3);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
+}
+.chips small { font-size: 0.75rem; font-weight: 500; letter-spacing: 0; color: var(--text-muted); }
+.chips .chipMissed { font-size: 1rem; color: var(--text-muted); background: transparent; border-style: dashed; }
+.scoreLabel { margin: 0; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+/* The big score numbers: the brand gradient, clipped to the digits. */
+.score {
+  margin: 0; font-size: clamp(3.25rem, 14vw, 5.5rem); font-weight: 850; line-height: 1; letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-strong); background: var(--brand-gradient-text); -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
 .tableWrap { overflow-x: auto; }
 .target { color: var(--band-target); }
 .watch { color: var(--band-watch); }
 .fault { color: var(--band-fault); }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-2); font-size: 0.9rem; }
-.steps li { padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: 999px; }
-.step_now { border-color: var(--accent) !important; background: var(--accent); color: var(--accent-contrast); font-weight: 700; }
+.steps li { padding: var(--space-1) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-pill); background: var(--surface); }
+.step_now { border-color: transparent !important; background: var(--brand-gradient) !important; color: var(--accent-contrast); font-weight: 700; }
 .step_done { color: var(--text-muted); }
-.step_done::before { content: "✓ "; }
+.step_done::before { content: "✓ "; color: var(--q-high); }
 .step_skipped { color: var(--text-muted); text-decoration: line-through; }
 .step_todo { color: var(--text-muted); }
-.repCount { margin: 0; font-size: clamp(2.5rem, 10vw, 4rem); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
-.repCount small { font-size: 0.45em; color: var(--text-muted); }
-.beforeAfter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); }
+.repCount { margin: 0; font-size: clamp(2.75rem, 12vw, 4.5rem); font-weight: 900; line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.repCount small { font-size: 0.45em; color: var(--text-muted); letter-spacing: 0; }
+.beforeAfter { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-5); }
 .arrow { font-size: 2.5rem; color: var(--text-muted); }
 .diag { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0; }
-.meter { position: relative; height: 18px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.meter { position: relative; height: 18px; border-radius: var(--radius-pill); background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
 .meterPeak { position: absolute; inset: 0 auto 0 0; background: var(--band-watch); opacity: 0.35; }
 .meterNow { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width 0.1s; }
 .meterLine { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--band-fault); }
