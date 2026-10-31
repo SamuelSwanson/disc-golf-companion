@@ -36,6 +36,7 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 - Clip: 2.0 s before the fastest wrist moment, 0.7 s after. The buffer keeps 4.5 s of 480-px-wide frames, only while test throws are collected (≈ 140 MB at 60 fps).
 - Score: target = 1 point, watch = ½, outside = 0. Weighted by how well the view shows each range (best 1, usable ¾, rough ½); low-quality values count half. At least 4 ranges are needed.
 - Before/after is called clear when the change is ≥ 8 points **and** at least half the larger throw-to-throw spread.
+- Standstill throws (no step): when no plant step is found but the plant foot was seen staying put for the 0.8 s before the arm’s fastest moment, the other moments are searched from 200 ms before that moment instead of from the plant. Plant-timed checks (knee at plant, plant → hips, stride, head movement) are skipped, so a standstill throw is scored on fewer checks (reach-back and arm angles). Thresholds: `PLANT_PARAMS.standstillLookMs`, `standstillAnchorMs`.
 - Hand/style: the faster wrist must be 1.3× the other; the lead foot must be ≥ 0.08 body heights ahead at release (side view). The style cue assumes the app's plant-foot table (backhand plants the throwing-side foot). Check this against real forehands.
 - Raise-hand: wrist ≥ 0.12 body heights above the nose for 0.9 s.
 - Camera view (all in torso lengths, shoulder midpoint → hip midpoint):

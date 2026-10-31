@@ -236,14 +236,15 @@ function reachBack(ctx: Ctx): ReachBackResult {
   b.geometry();
   const body = b.needBody();
   const dir = b.needDirection();
-  const p = b.needEvent("plant-foot-contact");
-  if (p && body && dir !== null) {
+  const marked = ctx.events.get("max-reach-back");
+  // Without a plant (a standstill throw), the full reach-back event alone fixes the frame.
+  const p = marked && !ctx.events.get("plant-foot-contact") ? null : b.needEvent("plant-foot-contact");
+  if ((p || marked) && body && dir !== null) {
     const g = { wrist: ctx.lm.arm.wrist, dir, aspect: ctx.aspect, bodyHeight: body.value };
     geometry = g;
-    const win = reachBackWindow(ctx.frames.length, ctx.fps, p.idx, ctx.events.get("arm-acceleration")?.idx ?? null, ctx.events.get("release")?.idx ?? null);
+    const win = p ? reachBackWindow(ctx.frames.length, ctx.fps, p.idx, ctx.events.get("arm-acceleration")?.idx ?? null, ctx.events.get("release")?.idx ?? null) : null;
     // The full reach-back event (a hand-marked one wins over the estimate) fixes the frame;
     // without one, the same search the event detector uses is run here.
-    const marked = ctx.events.get("max-reach-back");
     let best: Sample | null = null;
     if (marked) {
       if (marked.event.status === "manual") applyEventCap(b.q, marked.event);

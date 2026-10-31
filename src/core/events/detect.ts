@@ -3,7 +3,7 @@ import type { PoseFrame, ThrowSetup } from "../pose/types";
 import { THROW_EVENT_TYPES, type DetectedEvent, type ThrowEventType } from "./types";
 import { buildContext, indexOfFrame, type DetectOptions } from "./context";
 import { notDetected } from "./common";
-import { detectPlantFoot } from "./plantFoot";
+import { detectPlantFoot, detectStandstill } from "./plantFoot";
 import { detectArmAcceleration, detectElbowExtension } from "./armEvents";
 import { detectRotationEvents } from "./rotationEvents";
 import { detectMaxReachBack } from "./reachBack";
@@ -71,7 +71,10 @@ export function detectEventsWithOptions(frames: PoseFrame[], setup: ThrowSetup, 
   result.set("plant-foot-contact", plant.event);
 
   const manualPlant = ctx.manualEvents.find((e) => e.type === "plant-foot-contact" && e.status === "manual" && e.frame !== null);
-  const anchor = manualPlant ? indexOfFrame(ctx.frames, manualPlant.frame as number) : plant.index;
+  // No step found: a standstill throw still gets its other moments, from a stand-in anchor.
+  const standstill = !manualPlant && plant.index === null ? detectStandstill(ctx) : null;
+  if (standstill) result.set("plant-foot-contact", { ...plant.event, note: `Not detected: no step onto the plant foot (a standstill throw?), so there's no landing to time.` });
+  const anchor = manualPlant ? indexOfFrame(ctx.frames, manualPlant.frame as number) : (plant.index ?? standstill?.index ?? null);
 
   const armAccel = detectArmAcceleration(ctx, anchor);
   result.set("arm-acceleration", armAccel);
@@ -87,6 +90,9 @@ export function detectEventsWithOptions(frames: PoseFrame[], setup: ThrowSetup, 
   // Power pocket: after full reach-back, before elbow extension (hand-marked ones win inside).
   result.set("power-pocket", detectPowerPocket(ctx, anchor, reachBack, elbowExt));
   for (const e of detectRotationEvents(ctx, anchor)) result.set(e.type, e);
+  if (standstill) {
+    for (const [type, e] of result) if (type !== "plant-foot-contact" && e.status !== "not-detected") result.set(type, { ...e, note: `${e.note} ${standstill.note}` });
+  }
 
   return THROW_EVENT_TYPES.map((t) => result.get(t) ?? notDetected(t, safeFps, "Not detected.", NOT_IMPLEMENTED_VERSION));
 }

@@ -729,7 +729,8 @@ export class GuidedSessionController {
     const said = norm(this.recentSpeech.join(" "));
     const words = heard.split(" ").length;
     const echo = words >= 3 || performance.now() < this.speechEndsAt + ECHO_GRACE_MS;
-    if (said.includes(heard) && echo) {
+    // Whole words only: "pause" isn't an echo of the coach's "Paused".
+    if (` ${said} `.includes(` ${heard} `) && echo) {
       this.log("heard", `(ignored as the coach's own voice) ${text}`);
       return;
     }
@@ -905,7 +906,10 @@ export class GuidedSessionController {
     this.ring.clear();
     if (this.video) this.ring.start(this.video);
     this.set({ stage: "throwing", setup: null });
-    const intro = this.snap.set === "before" ? `Make ${TEST_THROWS} throws, at your normal speed. I'll score each one.` : `${TEST_THROWS} more throws, just like the first ones.`;
+    const intro =
+      this.snap.set === "before"
+        ? `Make ${TEST_THROWS} throws, at your normal speed: standstill, one step or a run-up all work. I'll score each one.`
+        : `${TEST_THROWS} more throws, just like the first ones.`;
     const seen = this.viewLine;
     this.viewLine = null;
     this.sayAll(["You're set.", ...(seen ? [seen] : []), `${intro} Throw ${throwWord(0)}, whenever you're ready.`]);
@@ -970,7 +974,7 @@ export class GuidedSessionController {
         throwFeedback({ index: scored - 1, score: result.measured.score.score, note: topNote(result), previousNote: scored >= 2 ? topNote(scoredThrows[scored - 2]!) : null, beforeScore: before }),
       );
     }
-    else lines.unshift("I couldn't see that throw well enough to score it. Keep your whole body in the picture, from the run-up to the follow-through.");
+    else lines.unshift("I couldn't see that throw well enough to score it. Keep your whole body in the picture, head to feet, right through the follow-through.");
     if (scored >= TEST_THROWS || this.attempts >= MAX_ATTEMPTS) {
       this.set({ stage: "talking" });
       return this.sayAll(lines, () => (set === "before" ? this.beginPlan() : this.complete()));

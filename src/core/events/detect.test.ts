@@ -153,6 +153,42 @@ describe("plant-foot-contact (plant-foot-v1)", () => {
   });
 });
 
+describe("standstill throws (no step)", () => {
+  it.each([
+    ["backhand", "right", 60],
+    ["backhand", "left", 30],
+    ["forehand", "right", 60],
+  ] as const)("%s %s-handed at %i fps: no plant, but the arm moments are still found and say why", (style, handedness, fps) => {
+    const { get } = run({ standstill: true, style, handedness, fps, pocketArm: true });
+    const p = get("plant-foot-contact");
+    expect(p.status).toBe("not-detected");
+    expect(p.note).toMatch(/standstill/);
+    for (const t of ["arm-acceleration", "elbow-extension"] as const) {
+      expect(get(t).status).toBe("estimated");
+      expect(get(t).note).toMatch(/No step was seen/);
+    }
+  });
+
+  it("finds full reach-back near the true frame", () => {
+    const { clip, get } = run({ standstill: true, fps: 60, pocketArm: true });
+    const rb = get("max-reach-back");
+    expect(rb.status).toBe("estimated");
+    expect(Math.abs((rb.frame as number) - clip.truth.reachBackFrame)).toBeLessThanOrEqual(3);
+  });
+
+  it("a stepping throw never gets the standstill note", () => {
+    const { events } = run({ fps: 60 });
+    expect(events.some((e) => /No step was seen|standstill/.test(e.note))).toBe(false);
+  });
+
+  it("no stand-in when the plant foot can't be seen", () => {
+    const plant = sideLandmarks("right");
+    const { get } = run({ standstill: true, visibility: (_i, k) => (k === plant.ankle || k === plant.heel ? 0.2 : 0.95) });
+    expect(get("plant-foot-contact").note).not.toMatch(/standstill/);
+    expect(get("arm-acceleration").status).toBe("not-detected");
+  });
+});
+
 describe("estimated arm events", () => {
   it("arm-acceleration and elbow-extension are 'estimated', after plant and before/at release", () => {
     for (const handedness of ["right", "left"] as const) {

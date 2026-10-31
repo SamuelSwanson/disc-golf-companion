@@ -36,6 +36,10 @@ export const PLANT_PARAMS = {
   transitionHighFraction: 0.8,
   /** Share of frames between the stop and the wrist peak where the foot must be tracked. */
   minCoverageToPeak: 0.7,
+  /** Standstill check: how far back from the throwing-wrist peak the plant foot must have stayed put. */
+  standstillLookMs: 800,
+  /** Standstill stand-in anchor: this long before the wrist peak (≈ where a stepping throw plants). */
+  standstillAnchorMs: 200,
 } as const;
 
 function viewConfidence(view: CameraView): EventConfidence {
@@ -50,15 +54,57 @@ export interface PlantDetection {
   index: number | null;
 }
 
+/** Plant-foot speed per frame (mean of smoothed ankle and heel), in body heights per second. */
+function plantFootSpeed(ctx: DetectContext, bodyHeight: number): (number | null)[] {
+  const { fps, lm } = ctx;
+  return averageAvailable([
+    speedSeries(ctx.smoothed(lm.plant.ankle), fps, ctx.aspect),
+    speedSeries(ctx.smoothed(lm.plant.heel), fps, ctx.aspect),
+  ]).map((v) => (v === null ? null : v / bodyHeight));
+}
+
+export interface StandstillAnchor {
+  /** Array index into ctx.frames of the stand-in anchor. */
+  index: number;
+  note: string;
+}
+
+/**
+ * Standstill throws: the feet are set before the throw, so the plant foot never steps and there is
+ * no landing for detectPlantFoot to find. When the plant foot was tracked through most of the
+ * standstillLookMs before the throwing-wrist peak and never moved like a step (below movingBHps),
+ * the other events are searched from a stand-in anchor standstillAnchorMs before the wrist peak.
+ * Plant-foot contact itself stays not detected, so plant-timed measurements are skipped.
+ * Only for use when no plant (automatic or manual) was found.
+ */
+export function detectStandstill(ctx: DetectContext): StandstillAnchor | null {
+  const { fps, body, wristPeak } = ctx;
+  if (!body || wristPeak === null) return null;
+  const footSpeed = plantFootSpeed(ctx, body.value);
+  const from = Math.max(0, wristPeak - Math.round((PLANT_PARAMS.standstillLookMs * fps) / 1000));
+  let seen = 0;
+  for (let j = from; j <= wristPeak; j++) {
+    const s = footSpeed[j];
+    if (s === null || s === undefined) continue;
+    if (s >= PLANT_PARAMS.movingBHps) return null;
+    seen++;
+  }
+  if (seen / (wristPeak - from + 1) < PLANT_PARAMS.minCoverageToPeak) return null;
+  const index = Math.max(0, wristPeak - Math.round((PLANT_PARAMS.standstillAnchorMs * fps) / 1000));
+  return {
+    index,
+    note:
+      `No step was seen: the ${ctx.lm.sides.plantFoot} (plant) foot stayed in place through the throw (a standstill throw?), ` +
+      `so this was searched from ${PLANT_PARAMS.standstillAnchorMs} ms before the throwing arm's fastest moment instead of from the plant.`,
+  };
+}
+
 export function detectPlantFoot(ctx: DetectContext): PlantDetection {
   const { frames, fps, body, lm } = ctx;
   const nd = (note: string): PlantDetection => ({ event: notDetected("plant-foot-contact", fps, note, PLANT_DETECTOR_VERSION), index: null });
   if (!body) return nd("Not detected: the body could not be measured (nose and both ankles were not reliably visible in enough frames).");
 
-  const footSpeed = averageAvailable([
-    speedSeries(ctx.smoothed(lm.plant.ankle), fps, ctx.aspect),
-    speedSeries(ctx.smoothed(lm.plant.heel), fps, ctx.aspect),
-  ]).map((v) => (v === null ? null : v / body.value));
+  const footSpeed = plantFootSpeed(ctx, body.value);
 
   const n = frames.length;
   const minStill = Math.max(2, Math.ceil((PLANT_PARAMS.minStillMs * fps) / 1000));

@@ -42,6 +42,11 @@ export interface SyntheticOptions {
   durationS?: number;
   /** Plant-foot contact time (s). */
   plantS?: number;
+  /**
+   * Standstill throw: the feet are already in place and the hips barely drift, so the plant foot
+   * never steps (plantS still times the arm and the turn). truth.plantFrame stays plantS.
+   */
+  standstill?: boolean;
   /** Release time (s) — truth only; release is never auto-detected. */
   releaseS?: number;
   /** Raw visibility per landmark; default 0.95. */
@@ -341,15 +346,17 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     const pts = new Map<number, P>();
     // Pelvis
     const vx = 0.6;
-    const pelvisX = t < P ? 0.3 + vx * t : 0.3 + vx * P + 0.048 * (1 - Math.exp(-(t - P) / 0.08));
+    const still = !!opts.standstill;
+    const pelvisX = t < P ? 0.3 + vx * (still ? P : t) : 0.3 + vx * P + 0.048 * (1 - Math.exp(-(t - P) / 0.08));
     const hipY = 0.55 + 0.01 * Math.sin(2 * Math.PI * 3 * t);
     // Feet
     const pl = (() => {
+      if (still) return { x: 0.3 + vx * P + 0.2, lift: 0 };
       if (t < 0.4) return step(t, 0.1, 0.35, 0.25, 0.55);
       return step(t, P - 0.25, P, 0.55, 0.3 + vx * P + 0.2);
     })();
     const tr = (() => {
-      if (t < P) return step(t, 0.35, P - 0.25, 0.4, 0.6);
+      if (t < P) return still ? { x: 0.6, lift: 0 } : step(t, 0.35, P - 0.25, 0.4, 0.6);
       return step(t, P + 0.1, P + 0.4, 0.6, 0.85);
     })();
     const plantAnkle = { X: pl.x, Y: ground - pl.lift }, trailAnkle = { X: tr.x, Y: ground - tr.lift };
