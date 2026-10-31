@@ -27,10 +27,10 @@
   border: 2px dashed var(--border); border-radius: var(--radius); padding: var(--space-5);
   text-align: center; background: var(--surface); display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
 }
-.dropActive { border-color: var(--accent); background: var(--surface-2); }
+.dropActive { border-color: var(--accent); background: var(--accent-soft); }
 .fileLabel {
   display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 var(--space-4);
-  border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-contrast); font-weight: 600; cursor: pointer;
+  border-radius: var(--radius-sm); background: var(--brand-gradient); color: var(--accent-contrast); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-brand);
 }
 .fileLabel:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 .fileInput { position: absolute; width: 1px; height: 1px; opacity: 0; }
@@ -57,10 +57,10 @@
 
 /* ---------- Player ---------- */
 .stage {
-  position: relative; width: 100%; max-height: 70vh; background: #000; border-radius: var(--radius);
+  position: relative; width: 100%; max-height: 70vh; background: var(--video-bg); border-radius: var(--radius);
   overflow: hidden; touch-action: manipulation;
 }
-.stageSkeleton { background: #0b1117; }
+.stageSkeleton { background: var(--video-bg); }
 .video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .stageBadge {
@@ -133,7 +133,7 @@
 .itemMeta { font-size: 0.8rem; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin-top: var(--space-1); }
 .itemActions { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: var(--space-2); }
 .itemActions button { min-height: 36px; }
-.prominent { border: 2px solid var(--accent); background: var(--surface-2); }
+.prominent { border: 2px solid var(--accent); background: var(--accent-soft); }
 .guidance { font-size: 0.85rem; margin: var(--space-1) 0 0; }
 .value { font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .groupTitle { font-size: 0.95rem; margin: var(--space-3) 0 var(--space-2); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -146,8 +146,8 @@
   display: flex; flex-direction: column; gap: var(--space-1); text-decoration: none; color: var(--text);
   border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--surface); height: 100%;
 }
-.savedCard:hover { border-color: var(--accent); }
-.savedThumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #0b1117; display: block; }
+.savedCard:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); box-shadow: var(--shadow-lg); }
+.savedThumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--video-bg); display: block; }
 .savedBody { padding: var(--space-2) var(--space-3) var(--space-3); display: flex; flex-direction: column; gap: 2px; }
 
 /* ---------- Compare ---------- */
@@ -172,7 +172,7 @@
 }
 .phaseChip:hover:not(:disabled) { background: var(--surface-2); }
 .phaseChip:disabled { cursor: default; opacity: 0.7; }
-.phaseChip[data-active="true"] { border: 2px solid var(--accent); background: var(--surface-2); }
+.phaseChip[data-active="true"] { border: 2px solid var(--accent); background: var(--accent-soft); }
 .phaseLabel { font-weight: 700; font-size: 0.9rem; }
 .phaseNote { font-size: 0.78rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 4px; }
 .flagGlyph {
@@ -190,7 +190,7 @@
 .priorityTitle { margin: 0; display: flex; align-items: center; gap: var(--space-2); font-size: 1.05rem; }
 .rank {
   flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
-  background: var(--accent); color: var(--accent-contrast); font-size: 0.8rem;
+  background: var(--brand-gradient); color: var(--accent-contrast); font-size: 0.8rem;
 }
 .drillCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-2); }
 .drillCard {
@@ -256,7 +256,7 @@
 .phaseItem { display: flex; flex-direction: column; gap: 2px; }
 .phaseItem > .phaseChip { height: auto; flex: 1 1 auto; }
 .phaseAdjust {
-  min-height: 32px; padding: 0 var(--space-2); font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--accent);
+  min-height: 32px; padding: 0 var(--space-2); font: inherit; font-size: 0.78rem; font-weight: 600; color: var(--accent-strong);
   background: none; border: 1px dashed var(--border); border-radius: var(--radius-sm); cursor: pointer;
 }
 .phaseAdjust:hover { background: var(--surface-2); }
@@ -273,7 +273,7 @@
 
 /* ---------- Reference labelling ---------- */
 .linkButton { background: none; border: 0; padding: var(--space-1) 0; min-height: 36px; font: inherit; color: var(--text); cursor: pointer; text-align: left; display: inline-flex; gap: var(--space-2); align-items: center; }
-.linkButton:hover { color: var(--accent); }
+.linkButton:hover { color: var(--accent-strong); }
 
 /* ---------- Ideal-position bands (target from the ideal-positions table) ---------- */
 .idealBand { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2); }

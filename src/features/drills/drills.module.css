@@ -21,7 +21,10 @@
   display: grid; gap: var(--space-4);
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
 }
-.cardLink { color: inherit; text-decoration: none; display: block; height: 100%; border-radius: var(--radius); }
+.cardLink { color: inherit; text-decoration: none; display: block; height: 100%; border-radius: var(--radius); transition: transform 0.15s ease; }
+.cardLink:hover { transform: translateY(-2px); }
+.cardLink:hover > section { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); box-shadow: var(--shadow-lg); }
+@media (prefers-reduced-motion: reduce) { .cardLink { transition: none; } .cardLink:hover { transform: none; } }
 .cardLink:hover h2, .cardLink:focus-visible h2 { color: var(--accent-strong); text-decoration: underline; }
 .cardInner { height: 100%; display: flex; flex-direction: column; gap: var(--space-2); }
 .cardInner h2, .cardInner h3 { font-size: 1.05rem; margin: 0; }
@@ -35,7 +38,7 @@
 .stageNumber {
   display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
   width: 1.75rem; height: 1.75rem; border-radius: 50%;
-  background: var(--accent); color: var(--accent-contrast); font-size: 0.9rem;
+  background: var(--brand-gradient); color: var(--accent-contrast); font-size: 0.9rem; font-variant-numeric: tabular-nums;
 }
 .stageHint { margin: 0 0 var(--space-3); color: var(--text-muted); }
 .cardInner p { margin: 0; color: var(--text-muted); }
@@ -75,7 +78,7 @@
 /* "Coach me live" link styled as a primary button */
 .liveButton {
   display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-4);
-  border-radius: var(--radius-sm); background: var(--accent); color: var(--accent-contrast);
+  border-radius: var(--radius-sm); background: var(--brand-gradient); color: var(--accent-contrast); box-shadow: var(--shadow-brand);
   font-weight: 700; text-decoration: none;
 }
-.liveButton:hover { background: var(--accent-strong); }
+.liveButton:hover { filter: brightness(1.08) saturate(1.05); }

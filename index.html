@@ -2,11 +2,23 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="Free disc golf throwing-form analysis that runs on your own device." />
-    <meta name="theme-color" content="#0f1720" />
+    <meta name="theme-color" content="#f5f6fb" />
     <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
     <title>Disc Golf Companion</title>
+    <script>
+      // Apply the saved light/dark choice before the page draws, so it never flashes the wrong theme.
+      // A copy of applyTheme() in src/ui/theme.ts: keep the key and colours in sync with it.
+      (function () {
+        var pref = null;
+        try { pref = localStorage.getItem("dgc-theme"); } catch (e) {}
+        if (pref === "light" || pref === "dark") document.documentElement.dataset.theme = pref;
+        var dark = pref === "dark" || (pref !== "light" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.content = dark ? "#0b0d1a" : "#f5f6fb";
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

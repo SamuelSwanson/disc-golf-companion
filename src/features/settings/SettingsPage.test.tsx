@@ -17,7 +17,7 @@ beforeEach(resetDb);
 describe("SettingsPage", () => {
   it("renders every section", async () => {
     renderSettings();
-    for (const name of ["Defaults", "Pose model", "Where your data lives", "Export a backup", "Import a backup", "Delete all data"]) {
+    for (const name of ["Appearance", "Defaults", "Pose model", "Where your data lives", "Export a backup", "Import a backup", "Delete all data"]) {
       expect(await screen.findByRole("heading", { name, level: 2 })).toBeInTheDocument();
     }
     expect(screen.getByText(/Safari \(iPhone, iPad and Mac\) may delete it after 7/)).toBeInTheDocument();

@@ -14,16 +14,16 @@
 .field { display: flex; flex-direction: column; gap: var(--space-1); font-size: 0.9rem; font-weight: 600; }
 .field select, .field input[type="range"] { font: inherit; min-height: 40px; }
 .field select { padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); }
-.check { display: flex; align-items: center; gap: var(--space-2); font-weight: 500; min-height: 40px; }
-.check input { width: 20px; height: 20px; }
+.check { display: flex; align-items: flex-start; gap: var(--space-2); font-weight: 500; min-height: 40px; padding-top: 8px; }
+.check input { width: 20px; height: 20px; flex: none; margin: 1px 0 0; }
 .prefs { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; }
 
 /* ---------- Session ---------- */
 .session { display: flex; flex-direction: column; gap: var(--space-3); }
-.session:fullscreen { background: #000; padding: var(--space-3); overflow: auto; }
+.session:fullscreen { background: var(--video-bg); padding: var(--space-3); overflow: auto; }
 .stageWrap { display: flex; justify-content: center; }
 .stage {
-  position: relative; background: #000; border-radius: var(--radius); overflow: hidden;
+  position: relative; background: var(--video-bg); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow-lg);
   max-width: 100%;
 }
 .hidden { display: none; }
@@ -61,8 +61,8 @@
 
 .setupBox { display: flex; flex-direction: column; gap: var(--space-2); }
 .setupIssue { font-size: clamp(1.4rem, 4.5vw, 2.4rem); font-weight: 800; margin: 0; }
-.progress { height: 14px; background: var(--surface-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
-.progress > div { height: 100%; background: var(--accent); transition: width 0.15s; }
+.progress { height: 14px; background: var(--surface-2); border-radius: var(--radius-pill); overflow: hidden; border: 1px solid var(--border); }
+.progress > div { height: 100%; background: var(--brand-gradient); border-radius: inherit; transition: width 0.15s; }
 .targetButtons { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 .targetButtons button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
 .controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -73,7 +73,9 @@
 
 /* Summary */
 .summaryTable { width: 100%; border-collapse: collapse; }
-.summaryTable th, .summaryTable td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var(--border); }
+.summaryTable th, .summaryTable td { text-align: left; padding: var(--space-2) var(--space-3) var(--space-2) 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.summaryTable thead th { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); }
+.summaryTable tbody tr:last-child td, .summaryTable tbody tr:last-child th { border-bottom: 0; }
 .big { font-size: 1.6rem; font-weight: 800; margin: 0; }
 
 /* "Free reps" switch (coached-sequence drills) */
@@ -89,3 +91,12 @@
 .trendTable { width: 100%; border-collapse: collapse; }
 .trendTable th, .trendTable td { text-align: left; padding: var(--space-1) var(--space-2) var(--space-1) 0; vertical-align: top; }
 .trendRates { font-variant-numeric: tabular-nums; }
+
+/* Phones: the camera picture runs edge to edge, and the coaching text is big enough to read from a few metres away. */
+@media (max-width: 600px) {
+  .stageWrap { margin-inline: calc(-1 * var(--page-gutter)); }
+  .stage { border-radius: 0; box-shadow: none; }
+  .setupIssue { font-size: clamp(1.5rem, 7vw, 2.2rem); line-height: 1.2; }
+  .controls button { flex: 1 1 auto; }
+  .bigButton { width: 100%; }
+}

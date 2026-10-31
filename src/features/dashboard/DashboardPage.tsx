@@ -5,6 +5,7 @@ import { getSettings } from "../../data/repositories/settings";
 import { daysSince, isBackupDue } from "../../data/storage";
 import type { VideoAnalysisRecord } from "../../data/types";
 import { Badge, Card, Notice } from "../../ui/components";
+import { Icon } from "../../ui/icons";
 import { RecentLiveSessions } from "../live-coach/components/LiveHistory";
 import { SessionHistory } from "../session/components/SessionHistory";
 import s from "./DashboardPage.module.css";
@@ -85,6 +86,7 @@ export default function DashboardPage() {
           </p>
           <div className={s.ctas}>
             <Link to="/session" className={[s.cta, s.ctaPrimary].join(" ")}>
+              <Icon name="session" size={20} />
               Start a Guided Session
             </Link>
             <Link to="/analyze" className={s.cta}>

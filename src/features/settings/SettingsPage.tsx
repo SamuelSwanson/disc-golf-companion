@@ -6,12 +6,13 @@ import { Notice } from "../../ui/components";
 import { DataLocationSection, ExportSection } from "./DataSections";
 import { DeleteSection } from "./DeleteSection";
 import { ImportSection } from "./ImportSection";
-import { DefaultsSection, PoseModelSection } from "./PreferencesSections";
+import { AppearanceSection, DefaultsSection, PoseModelSection } from "./PreferencesSections";
 import s from "./SettingsPage.module.css";
 
 type Patch = Partial<Omit<SettingsRecord, "id">>;
 
 const SECTIONS = [
+  { id: "appearance", label: "Appearance" },
   { id: "defaults", label: "Defaults" },
   { id: "pose-model", label: "Pose model" },
   { id: "data", label: "Where your data lives" },
@@ -85,6 +86,8 @@ export default function SettingsPage() {
           site storage.
         </Notice>
       )}
+
+      <AppearanceSection />
 
       {settings ? (
         <>
