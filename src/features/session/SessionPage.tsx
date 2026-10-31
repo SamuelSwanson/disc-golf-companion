@@ -12,7 +12,7 @@ import { SessionHistory } from "./components/SessionHistory";
 import { downloadReport } from "./lib/report";
 import { isNativeApp } from "../../platform/native";
 import { GuidedSessionController, TEST_THROWS, type SessionSnapshot, type TestThrow } from "./lib/controller";
-import { playerWords, SESSION_PLACEMENT, SESSION_VIEW_LABEL, type SessionView } from "./lib/wording";
+import { playerWords, SESSION_PLACEMENT, SESSION_PLACEMENT_AUTO, SESSION_VIEW_LABEL, type SessionView } from "./lib/wording";
 import s from "./session.module.css";
 
 /** Route: /session — the hands-free Guided Session (issue #47): test throws → drills → retest. */
@@ -96,7 +96,17 @@ function PlayerPicker({ snap, onPick }: { snap: SessionSnapshot; onPick: (style:
   );
 }
 
+/** What the coach works out by itself, and what the person set. */
+function autoLine(snap: SessionSnapshot): string {
+  const player = snap.playerSource === "auto", view = snap.viewSource === "auto";
+  if (player && view) return "Hand, style and camera angle are worked out from you automatically.";
+  if (player) return "Hand and style are worked out from your throws; the camera angle is as you set it.";
+  if (view) return "The camera angle is worked out from how you stand; hand and style are as you set them.";
+  return "Hand, style and camera angle are as you set them.";
+}
+
 function Intro({ snap, controller }: { snap: SessionSnapshot; controller: GuidedSessionController }) {
+  const allAuto = snap.playerSource === "auto" && snap.viewSource === "auto";
   return (
     <>
       <p className={live.intro}>
@@ -106,23 +116,36 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
       </p>
       <Card>
         <h2>You</h2>
-        <label className={live.check}>
-          <input type="checkbox" checked={snap.playerSource === "auto"} onChange={(e) => controller.setAutoPlayer(e.target.checked)} />
-          Work out my hand and style from my throws
-        </label>
-        <p className="muted">{snap.playerSource === "auto" ? "Until then, the coach assumes:" : "The coach will use:"}</p>
-        <PlayerPicker snap={snap} onPick={(st, h) => (snap.playerSource === "auto" ? controller.setDefaults(st, h, true) : controller.setPlayer(st, h))} />
-        <div className={s.pickRow}>
-          <span>Test throws</span>
-          {(["side", "rear"] as const).map((v: SessionView) => (
-            <Button key={v} size="small" aria-pressed={snap.view === v} onClick={() => controller.setView(v)}>
-              {SESSION_VIEW_LABEL[v]}
-            </Button>
-          ))}
-        </div>
-        <p className="muted" style={{ marginBottom: 0 }}>
-          {SESSION_PLACEMENT[snap.view]} Throw into a net or away from the phone.
+        <p>{autoLine(snap)}</p>
+        <p className="muted">
+          {snap.viewSource === "auto" ? SESSION_PLACEMENT_AUTO : SESSION_PLACEMENT[snap.view]} Throw into a net or away from the phone.
         </p>
+        <details>
+          <summary>Set them myself</summary>
+          <p className="muted">
+            {allAuto ? "Pick any of these to set it yourself. Until then, the highlighted ones are only the coach's starting guess." : "The coach uses what you picked here."}
+          </p>
+          <PlayerPicker snap={snap} onPick={(st, h) => controller.setPlayer(st, h)} />
+          <div className={s.pickRow}>
+            <span>Test throws</span>
+            {(["side", "rear"] as const).map((v: SessionView) => (
+              <Button key={v} size="small" aria-pressed={snap.view === v} onClick={() => controller.setView(v)}>
+                {SESSION_VIEW_LABEL[v]}
+              </Button>
+            ))}
+          </div>
+          {!allAuto && (
+            <Button
+              size="small"
+              onClick={() => {
+                controller.setAutoPlayer(true);
+                controller.setAutoView(true);
+              }}
+            >
+              Work them all out for me again
+            </Button>
+          )}
+        </details>
       </Card>
       <Card>
         <h2>Camera &amp; voice</h2>
