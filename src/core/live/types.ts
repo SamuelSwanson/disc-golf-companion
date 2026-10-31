@@ -64,6 +64,12 @@ export const LIVE_METRIC_IDS = [
   "knee-angle",
   "trunk-lean",
   "knee-width-ratio",
+  // Lines and angles held through the throw (rear-view drills). See the end of metrics.ts.
+  "disc-line",
+  "facing-target",
+  "shoulder-tilt",
+  "head-ahead-of-plant",
+  "wrist-roll",
 ] as const;
 export type LiveMetricId = (typeof LIVE_METRIC_IDS)[number];
 
@@ -111,6 +117,11 @@ export const SOURCE_UNITS: Record<LiveSourceId, LiveUnit> = {
   "knee-angle": "deg",
   "trunk-lean": "deg",
   "knee-width-ratio": "ratio",
+  "disc-line": "bh",
+  "facing-target": "deg",
+  "shoulder-tilt": "deg",
+  "head-ahead-of-plant": "bh",
+  "wrist-roll": "deg",
   "hand-forward": "bh",
   "stride-width": "bh",
   "shoulder-width": "bh",
@@ -125,14 +136,21 @@ export function sourceUnit(s: SourceRef, transform?: SourceTransform): LiveUnit 
 
 /** Views in which each named source can be computed at all (content may restrict further, never widen). */
 export const SOURCE_VIEWS: Record<LiveSourceId, readonly LiveView[]> = {
-  "shoulder-arm-angle": ["side"],
-  "arm-torso-angle": ["side"],
+  // Rear: the pocket angles lie in the body's front plane, which a rear camera sees face-on once the
+  // back turns toward it. The metric refuses while the shoulders still look edge-on (metrics.ts).
+  "shoulder-arm-angle": ["side", "rear"],
+  "arm-torso-angle": ["side", "rear"],
   "plant-foot-direction": ["rear", "front"],
   "plant-knee-angle": ["side"],
   "plant-knee-ahead": ["side"],
   "knee-angle": ["side", "front", "rear"],
   "trunk-lean": ["side"],
   "knee-width-ratio": ["front", "rear"],
+  "disc-line": ["rear"],
+  "facing-target": ["side", "rear", "front"],
+  "shoulder-tilt": ["side", "rear", "front"],
+  "head-ahead-of-plant": ["side"],
+  "wrist-roll": ["side", "rear", "front"],
   "hand-forward": ["side"],
   "stride-width": ["side", "front", "rear"],
   "shoulder-width": ["side", "front", "rear"],
@@ -143,7 +161,14 @@ export const SOURCE_VIEWS: Record<LiveSourceId, readonly LiveView[]> = {
 export const METRIC_VIEWS = SOURCE_VIEWS;
 
 /** Sources that need the target side (side view only). */
-export const SOURCES_NEEDING_TARGET: readonly LiveSourceId[] = ["hand-forward", "plant-knee-ahead"];
+export const SOURCES_NEEDING_TARGET: readonly LiveSourceId[] = ["hand-forward", "plant-knee-ahead", "head-ahead-of-plant"];
+
+/**
+ * Sources read from a few small, easily confused points: LOW CONFIDENCE. Use them only for gentle
+ * cues, never to detect reps or sequence steps, and list their checks after all the others
+ * (validate.ts enforces both). wrist-roll comes from the pose model's coarse hand points.
+ */
+export const LOW_CONFIDENCE_SOURCES: readonly LiveSourceId[] = ["wrist-roll"];
 
 // ---------------------------------------------------------------------------------------------
 // Sub-events and windows
@@ -311,6 +336,13 @@ export interface SequenceStepSpec {
   reCue?: string;
   /** When the body has done this step. */
   detect: PoseCondition;
+  /**
+   * The same step seen from another camera: a detector per view, used instead of `detect` in that
+   * view (e.g. from behind, the hips widen as they open instead of narrowing). The step's id, calls
+   * and checks stay the same, so `step:<id>` events mean the same moment in every view. See
+   * sequenceForView in sequence.ts.
+   */
+  detectByView?: Partial<Record<LiveView, PoseCondition>>;
   /** How long to wait (after the cue has been said) before re-cueing. */
   timeoutMs: number;
   /** Checks judged over this step (from the previous step to this one). */
@@ -328,6 +360,10 @@ export interface SequenceSpec {
   ready?: PoseCondition;
   /** Spoken once when waiting for the start position, e.g. "Set up side-on". */
   readyCue?: string;
+  /** Per-view start position, used instead of `ready` in that view. */
+  readyByView?: Partial<Record<LiveView, PoseCondition>>;
+  /** Per-view ready cue, used instead of `readyCue` in that view. */
+  readyCueByView?: Partial<Record<LiveView, string>>;
   /** Pause after the feedback before the next rep is called (ms). */
   restMs: number;
   defaultTempo: Tempo;

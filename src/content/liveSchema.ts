@@ -35,7 +35,8 @@ const viewId = z.enum(LIVE_VIEWS);
 const role = z.enum(JOINT_ROLES as [JointRole, ...JointRole[]]);
 const sourceRef = z.union([z.enum(LIVE_SOURCE_IDS as [LiveSourceId, ...LiveSourceId[]]), z.object({ angle: z.tuple([role, role, role]) })]);
 const transform = z.enum(["rate", "abs-rate"]);
-const eventRef = z.union([z.enum(LIVE_EVENT_IDS), z.string().regex(/^step:[a-z0-9]+(-[a-z0-9]+)*$/)]) as z.ZodType<EventRef>;
+// `step:<id>` = when the step was reached; `step:<id>:end` = when its hold was done.
+const eventRef = z.union([z.enum(LIVE_EVENT_IDS), z.string().regex(/^step:[a-z0-9]+(-[a-z0-9]+)*(:end)?$/)]) as z.ZodType<EventRef>;
 const range = z.object({ min: z.number().optional(), max: z.number().optional() });
 
 export const repSpecSchema = z
@@ -123,6 +124,7 @@ export const sequenceSchema = z.object({
         cue: callText,
         reCue: cueText.max(40).optional(),
         detect: poseConditionSchema,
+        detectByView: z.partialRecord(viewId, poseConditionSchema).optional(),
         timeoutMs: z.number().int().min(500).max(15000),
         checks: z.array(id).optional(),
         passThrough: z.boolean().optional(),
@@ -132,6 +134,8 @@ export const sequenceSchema = z.object({
     .max(8),
   ready: poseConditionSchema.optional(),
   readyCue: cueText.optional(),
+  readyByView: z.partialRecord(viewId, poseConditionSchema).optional(),
+  readyCueByView: z.partialRecord(viewId, cueText).optional(),
   restMs: z.number().int().min(0).max(10000),
   defaultTempo: z.enum(TEMPOS),
 });
