@@ -51,6 +51,9 @@ import {
   tempoLadder,
   ThrowTrigger,
   THROW_TRIGGER_PARAMS,
+  THROW_CLIP_PARAMS,
+  MAX_THROW_CLIP_MS,
+  clipWindow,
   turnLine,
   combineViewGuesses,
   guessViewFromThrow,
@@ -101,11 +104,8 @@ import {
 export const TEST_THROWS = 3;
 /** Give up on scoring after this many tries per set (unscorable throws don't count toward the 3). */
 export const MAX_ATTEMPTS = 6;
-/** Buffered frames kept around each throw's fastest moment (the run-up and plant come before it). */
-export const CLIP_BEFORE_MS = 2000;
-export const CLIP_AFTER_MS = 700;
-/** How much camera history is kept while test throws are collected. */
-export const RING_KEEP_MS = 4500;
+/** How much camera history is kept while test throws are collected: the longest clip (clipWindow) plus a margin. */
+export const RING_KEEP_MS = MAX_THROW_CLIP_MS + 500;
 /** Recognition results can arrive this long after the speech they heard. */
 export const ECHO_GRACE_MS = 1500;
 /** After the plan (spoken commands on): how long to wait for "drill two" before starting drill one. */
@@ -605,8 +605,8 @@ export class GuidedSessionController {
     // Spoken requests arrive a second or two after the throw: score the fastest wrist moment
     // that still has its run-up in the buffer, else simply the latest seconds.
     const now = performance.now();
-    const found = this.trigger?.fastestBetween(now - RING_KEEP_MS + CLIP_BEFORE_MS, now - CLIP_AFTER_MS) ?? null;
-    const peakT = found ?? now - CLIP_AFTER_MS;
+    const found = this.trigger?.fastestBetween(now - RING_KEEP_MS + THROW_CLIP_PARAMS.manualBeforeMs, now - THROW_CLIP_PARAMS.manualAfterMs) ?? null;
+    const peakT = found ?? now - THROW_CLIP_PARAMS.manualAfterMs;
     const peak = found === null ? null : this.trigger?.peakSpeedBetween(found - 1, found + 1);
     this.log("command", `missed throw: scoring ${Math.round(now - peakT)} ms ago${peak != null ? ` (wrist peaked at ${peak.toFixed(1)} body heights/s)` : ""}`);
     void this.onThrow({ peakT, wrist: "right", peakBhPerS: 0 }, true);
@@ -930,9 +930,12 @@ export class GuidedSessionController {
     this.throttler.clearQueue();
     this.say(manual ? "Scoring the last few seconds." : "Got it.");
     // Let the follow-through reach the buffer.
-    await wait(Math.max(0, det.peakT + CLIP_AFTER_MS + 100 - performance.now()));
+    // From before the reach-back to after the follow-through.
+    const clip = clipWindow(det);
+    await wait(Math.max(0, clip.to + 100 - performance.now()));
     if (token !== this.token || this.disposed) return;
-    const frames = this.ring.take(det.peakT - CLIP_BEFORE_MS, det.peakT + CLIP_AFTER_MS);
+    const frames = this.ring.take(clip.from, clip.to);
+    this.log("setup", `clip: ${Math.round(det.peakT - clip.from)} ms before the fastest moment, ${Math.round(clip.to - det.peakT)} ms after (${frames.length} frames)`);
     this.ring.clear();
     let result: TestThrow | null = null;
     if (this.analyser && frames.length >= 10) {

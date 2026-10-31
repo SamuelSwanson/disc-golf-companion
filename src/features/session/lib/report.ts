@@ -9,7 +9,7 @@
  */
 import type { CoachingResult } from "../../../core/coaching/types";
 import type { PoseFrame } from "../../../core/pose/types";
-import { GESTURE_PARAMS, GUESS_PARAMS, SCORE_PARAMS, THROW_TRIGGER_PARAMS, VIEW_GUESS_PARAMS } from "../../../core/session";
+import { GESTURE_PARAMS, GUESS_PARAMS, SCORE_PARAMS, THROW_CLIP_PARAMS, THROW_TRIGGER_PARAMS, VIEW_GUESS_PARAMS } from "../../../core/session";
 import type { SessionSnapshot, TestThrow } from "./controller";
 
 export type SessionLogKind = "stage" | "say" | "heard" | "command" | "trigger" | "setup" | "gesture" | "warn";
@@ -97,7 +97,7 @@ export function buildReport(s: SessionSnapshot, x: ReportExtras) {
       gesture: s.control.gesture,
       voiceCommands: s.control.voiceCommands,
     },
-    params: { trigger: THROW_TRIGGER_PARAMS, score: SCORE_PARAMS, guess: GUESS_PARAMS, view: VIEW_GUESS_PARAMS, gesture: GESTURE_PARAMS },
+    params: { trigger: THROW_TRIGGER_PARAMS, clip: THROW_CLIP_PARAMS, score: SCORE_PARAMS, guess: GUESS_PARAMS, view: VIEW_GUESS_PARAMS, gesture: GESTURE_PARAMS },
     stage: s.stage,
     plan: s.plan ? { focus: s.plan.focus.map((f) => ({ ruleId: f.ruleId, title: f.title, seenIn: f.seenIn, throws: f.throws })), drills: s.plan.drills } : null,
     results: s.results
