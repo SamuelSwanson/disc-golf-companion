@@ -69,11 +69,24 @@ export interface SyntheticOptions {
    */
   pocketArm?: boolean;
   /**
-   * Side view only, opt-in: the hip line looks wide before plant (hips closed, hip line along the
-   * target line) and narrows as the hips open (fastest change at plant + 0.03 s), like a side-on
-   * backhand. Default false keeps the near edge-on 0.03 width.
+   * Side view only, opt-in: the hips and shoulders turn as in the rear/front views (SYNTH_TURN), so
+   * the hip line looks wide before plant (hips closed, hip line along the target line) and narrows
+   * as the hips open, like a side-on backhand. Default false keeps the near edge-on 0.03 widths
+   * (a side clip with no visible turn).
    */
   sideHipTurn?: boolean;
+  /**
+   * When the hips start opening (hips fire), in s after plant. Default
+   * SYNTH_TURN.hipsFireAfterPlantS (just after plant, with full reach-back). Negative = the hips
+   * open before the foot lands (spinning out); large = an arm-led throw.
+   */
+  hipsFireAfterPlantS?: number;
+  /** When the shoulders start opening, in s after the hips. Default SYNTH_TURN.shouldersAfterHipsS. */
+  shouldersAfterHipsS?: number;
+  /** Multiplies the true depth before it is written to z (MediaPipe tends to squash depth). Default 1. */
+  zScale?: number;
+  /** Gaussian noise SD added to z (square units). Default 0. */
+  zNoiseSd?: number;
   /** Gaussian position noise SD in square units. */
   noiseSd?: number;
   seed?: number;
@@ -108,6 +121,42 @@ export interface SyntheticTruth {
   footLength: number | null;
   /** Per frame plant-foot angle drawn (deg), when plantFootAngleDeg was given. */
   plantFootDeg: number[];
+  /**
+   * Per frame true pelvis (hip line) and torso (shoulder line) opening toward the target (deg):
+   * 0 = closed (the line runs along the target line, lead side toward the target), 90 = square to
+   * the target. Constant in a side clip without sideHipTurn.
+   */
+  pelvisOpenDeg: number[];
+  torsoOpenDeg: number[];
+  /** Frame where the hips start opening (hips fire) and where the shoulders do; null when the clip has no turn. */
+  hipsFireFrame: number | null;
+  torsoStartFrame: number | null;
+}
+
+/**
+ * The 3D turn drawn by the generator (rear and front-oblique clips always; side clips with
+ * sideHipTurn). Each line coils a little closed during the reach-back, then opens with a smooth
+ * minimum-jerk turn that STARTS at a known moment (so "hips fire" has a true frame). Owner's model:
+ * hips fire just after plant (≈ full reach-back, plant + 0.03 s), shoulders follow. The shoulders
+ * start more closed than the hips (hip–shoulder separation ≈ 20° at plant). Line lengths are in
+ * square units. Peak hip turning speed ≈ 1.875 × 90° ÷ 0.16 s ≈ 1050°/s — a cartoon, not a norm.
+ */
+export const SYNTH_TURN = {
+  hipLength: 0.16,
+  shoulderLength: 0.2,
+  hipsFireAfterPlantS: 0.02,
+  shouldersAfterHipsS: 0.05,
+  hips: { approachDeg: 60, closedDeg: 40, openDeg: 130, coilS: 0.35, turnS: 0.16 },
+  shoulders: { approachDeg: 50, closedDeg: 20, openDeg: 120, coilS: 0.35, turnS: 0.16 },
+} as const;
+
+/** Minimum-jerk ramp 0 → 1 over u ∈ [0, 1] (zero speed at both ends). */
+const minJerk = (u: number) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * u * (10 - 15 * u + 6 * u * u));
+
+/** Opening angle at time t for a line that coils until `start`, then opens over turnS. */
+function openingDeg(t: number, start: number, p: { approachDeg: number; closedDeg: number; openDeg: number; coilS: number; turnS: number }): number {
+  if (t < start) return p.closedDeg + (p.approachDeg - p.closedDeg) * (1 - minJerk((t - (start - p.coilS)) / p.coilS));
+  return p.closedDeg + (p.openDeg - p.closedDeg) * minJerk((t - start) / p.turnS);
 }
 
 /** Rear-view image side (+1 right, −1 left) the plant toe points to when perpendicular — the generator's own table. */
@@ -250,6 +299,33 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     elbowDeg: [], plantKneeDeg: [], torsoLeanDeg: [], hipWidth: [], shoulderWidth: [], shoulderArmDeg: [], armTorsoDeg: [],
     plantSide: sides.plant, armSide: sides.arm,
     wristBehind: [], footLength: null, plantFootDeg: [], powerPocketFrame: null,
+    pelvisOpenDeg: [], torsoOpenDeg: [], hipsFireFrame: null, torsoStartFrame: null,
+  };
+  // 3D turn (see SYNTH_TURN). Depth is "away from the camera" in square units, like MediaPipe z.
+  const turns = view === "rear" || view === "front-oblique" || (view === "side" && !!opts.sideHipTurn);
+  const hipsFireT = P + (opts.hipsFireAfterPlantS ?? SYNTH_TURN.hipsFireAfterPlantS);
+  const torsoStartT = hipsFireT + (opts.shouldersAfterHipsS ?? SYNTH_TURN.shouldersAfterHipsS);
+  if (turns) {
+    truth.hipsFireFrame = Math.round(hipsFireT * fps);
+    truth.torsoStartFrame = Math.round(torsoStartT * fps);
+  }
+  const front = targetDirection === "toward-camera" || (view === "front-oblique" && targetDirection !== "away-from-camera");
+  // Anatomy for the "square to the target" side: seen from behind your right side is on the image
+  // right, from the front on the image left. The cartoon draws the lead (plant-side) hip on +X, so
+  // it is mirrored where that would put it on the wrong side (rear: plant side left; front: right).
+  const anatomicalMirror = (view === "rear" || view === "front-oblique") && (front ? sides.plant === "right" : sides.plant === "left");
+  const mirrorX = (targetDirection === "image-left") !== anatomicalMirror;
+  // +1 when the plant (lead) side is the right side: which way "square to the target" points.
+  const latSign = sides.plant === "right" ? 1 : -1;
+  const zScale = opts.zScale ?? 1;
+  const zNoise = opts.zNoiseSd ?? 0;
+  /** Image-x extent (lead − trail, square units, before mirroring) and depth (lead − trail) of a line. */
+  const line = (L: number, deg: number): { dx: number; depth: number } => {
+    const a = rad(deg);
+    if (view === "rear" || view === "front-oblique") return { dx: L * Math.sin(a), depth: (front ? -1 : 1) * L * Math.cos(a) };
+    // Side (and other): along the target is across the picture, square-to-target is the depth axis.
+    // Target image-right: the thrower's right is toward the camera (the image-left mirror flips z below).
+    return { dx: L * Math.cos(a), depth: -latSign * L * Math.sin(a) };
   };
   const hold = Math.max(0, opts.reachBackHoldS ?? 0);
   const peakT = P + REACH_PEAK_AFTER_PLANT_S;
@@ -278,17 +354,30 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     })();
     const plantAnkle = { X: pl.x, Y: ground - pl.lift }, trailAnkle = { X: tr.x, Y: ground - tr.lift };
 
-    // Rotation (apparent widths)
-    let hipW: number, shW: number;
-    if (view === "rear" || view === "front-oblique") {
-      hipW = 0.16 * Math.sin(rad(90 * sig((t - (P + 0.03)) / 0.04)));
-      shW = 0.2 * Math.sin(rad(90 * sig((t - (P + 0.08)) / 0.04)));
+    // Rotation: hip and shoulder lines turning in 3D. hipW / shW = signed image-x extent lead − trail.
+    let hipW: number, shW: number, hipDepth: number, shDepth: number, hipDeg: number, shDeg: number;
+    if (turns) {
+      hipDeg = openingDeg(t, hipsFireT, SYNTH_TURN.hips);
+      shDeg = openingDeg(t, torsoStartT, SYNTH_TURN.shoulders);
+      const h = line(SYNTH_TURN.hipLength, hipDeg);
+      hipW = h.dx; hipDepth = h.depth;
+      const s = opts.sideShoulderWidth !== undefined && view === "side" ? null : line(SYNTH_TURN.shoulderLength, shDeg);
+      shW = s ? s.dx : (opts.sideShoulderWidth as number);
+      shDepth = s ? s.depth : 0;
     } else {
-      hipW = opts.sideHipTurn && view === "side" ? 0.03 + 0.12 * (1 - sig((t - (P + 0.03)) / 0.04)) : 0.03;
+      // No visible turn: near edge-on lines (the hips and shoulders square to the camera), depth to match.
+      hipW = 0.03;
       shW = opts.sideShoulderWidth ?? 0.03;
+      const flat = (L: number, w: number) => Math.sqrt(Math.max(0, L * L - w * w));
+      hipDeg = (Math.acos(Math.min(1, hipW / SYNTH_TURN.hipLength)) * 180) / Math.PI;
+      shDeg = (Math.acos(Math.min(1, shW / SYNTH_TURN.shoulderLength)) * 180) / Math.PI;
+      hipDepth = -latSign * flat(SYNTH_TURN.hipLength, hipW);
+      shDepth = -latSign * flat(SYNTH_TURN.shoulderLength, shW);
     }
-    truth.hipWidth.push(hipW);
-    truth.shoulderWidth.push(shW);
+    truth.pelvisOpenDeg.push(hipDeg);
+    truth.torsoOpenDeg.push(shDeg);
+    truth.hipWidth.push(Math.abs(hipW));
+    truth.shoulderWidth.push(Math.abs(shW));
     // Offsets are by ROLE (plant/trail, throwing/off) so left- and right-handed clips are exact
     // anatomical mirrors: the same motion, carried by the opposite-side landmarks.
     const plantHip = { X: pelvisX + hipW / 2, Y: hipY };
@@ -306,8 +395,13 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     const up = { X: Math.sin(rad(lean)) * fwd, Y: -Math.cos(rad(lean)) };
     const shMid = { X: pelvisX + 0.24 * up.X, Y: hipY + 0.24 * up.Y };
     const nose = { X: shMid.X + 0.1 * up.X + 0.02 * fwd, Y: shMid.Y + 0.1 * up.Y };
-    const armShoulder = { X: shMid.X + shW / 2, Y: shMid.Y };
-    const offShoulder = { X: shMid.X - shW / 2, Y: shMid.Y };
+    // The lead (plant-side) shoulder sits on the same side as the plant hip: the throwing shoulder
+    // for a backhand, the other shoulder for a forehand.
+    const leadShoulder = { X: shMid.X + shW / 2, Y: shMid.Y };
+    const trailShoulder = { X: shMid.X - shW / 2, Y: shMid.Y };
+    const armIsLead = sides.arm === sides.plant;
+    const armShoulder = armIsLead ? leadShoulder : trailShoulder;
+    const offShoulder = armIsLead ? trailShoulder : leadShoulder;
 
     // Throwing arm: interior elbow angle theta, arm-line direction psi (0 = forward, 90 = down)
     const Lu = 0.15, Lf = 0.15;
@@ -326,7 +420,7 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     let elbow = { X: armShoulder.X + Lu * Math.cos(rad(psi + lag) + beta) * fwd, Y: armShoulder.Y + Lu * Math.sin(rad(psi + lag) + beta) };
     if (opts.pocketArm && t > pullT) {
       // Key poses relative to the chest (shoulder midpoint), X toward the target, Y down.
-      const start = windmillArm(pullT, { peakT, hold, P, R, Lu, Lf, shW });
+      const start = windmillArm(pullT, { peakT, hold, P, R, Lu, Lf, shW: armIsLead ? shW : -shW });
       const rel = interpKeys(
         [
           { t: pullT, w: start.w, e: start.e },
@@ -373,6 +467,15 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
     set(TR.hip, trailHip); set(TR.knee, trailLeg.mid); set(TR.ankle, trailAnkle);
     set(TR.heel, { X: trailAnkle.X - 0.02 * fwd, Y: trailAnkle.Y + 0.02 }); set(TR.toe, { X: trailAnkle.X + 0.05 * fwd, Y: trailAnkle.Y + 0.03 });
 
+    // Depth per landmark (lead − trail split evenly about the hip / shoulder midpoint, as MediaPipe's
+    // z is relative to the hip midpoint). Limbs take the depth of their own side's hip or shoulder.
+    const depth = new Map<number, number>();
+    const armDepth = ((armIsLead ? 1 : -1) * shDepth) / 2;
+    for (const k of [A.shoulder, A.elbow, A.wrist, A.pinky, A.index, A.thumb]) depth.set(k, armDepth);
+    for (const k of [O.shoulder, O.elbow, O.wrist, O.pinky, O.index, O.thumb]) depth.set(k, -armDepth);
+    for (const k of [PL.hip, PL.knee, PL.ankle, PL.heel, PL.toe]) depth.set(k, hipDepth / 2);
+    for (const k of [TR.hip, TR.knee, TR.ankle, TR.heel, TR.toe]) depth.set(k, -hipDepth / 2);
+
     const dropped = opts.dropFrame?.(i) ?? false;
     let landmarks: Landmark[] | null = null;
     if (!dropped) {
@@ -381,8 +484,11 @@ export function makeSyntheticThrow(opts: SyntheticOptions = {}): SyntheticClip {
         const p = pts.get(k) as P;
         let X = p.X + (noise ? noise * gauss() : 0);
         const Y = p.Y + (noise ? noise * gauss() : 0);
-        if (targetDirection === "image-left") X = W - X;
-        landmarks.push({ x: X / aspect, y: Y, z: 0, visibility: opts.visibility ? opts.visibility(i, k, t) : 0.95, presence: 0.99 });
+        if (mirrorX) X = W - X;
+        // Side view, image-left: the mirror is a turn of the camera to the other side, so depth flips too.
+        let Z = (depth.get(k) ?? 0) * zScale * (view !== "rear" && view !== "front-oblique" && targetDirection === "image-left" ? -1 : 1);
+        if (zNoise) Z += zNoise * gauss();
+        landmarks.push({ x: X / aspect, y: Y, z: Z / aspect, visibility: opts.visibility ? opts.visibility(i, k, t) : 0.95, presence: 0.99 });
       }
     }
     frames.push({ frameIndex: i, timeMs: (i * 1000) / fps, landmarks });

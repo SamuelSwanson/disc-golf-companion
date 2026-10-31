@@ -4,6 +4,7 @@
  */
 import { bodyHeightScale, type BodyScale } from "../signal/bodyScale";
 import { extractLandmarkSeries, smoothSeries, speedSeries, type SmoothedSeries } from "../signal/series";
+import { bodyTurnSeries, type BodyTurn } from "../signal/rotation";
 import { setupLandmarks } from "../pose/sides";
 import type { PoseFrame, ThrowSetup } from "../pose/types";
 import type { DetectedEvent } from "./types";
@@ -36,6 +37,8 @@ export interface DetectContext {
   /** Array index of the peak throwing-wrist speed, or null. */
   wristPeak: number | null;
   manualEvents: DetectedEvent[];
+  /** Per-frame hip and shoulder turn (signal/rotation.ts), computed on first use from `smoothed`. */
+  turn: () => BodyTurn | null;
 }
 
 export function buildContext(frames: PoseFrame[], setup: ThrowSetup, fps: number, opts: DetectOptions): DetectContext {
@@ -51,6 +54,7 @@ export function buildContext(frames: PoseFrame[], setup: ThrowSetup, fps: number
     }
     return s;
   };
+  let turn: BodyTurn | null | undefined;
   const lm = setupLandmarks(setup);
   const body = bodyHeightScale(sorted, aspect);
   let wristSpeed: (number | null)[] = sorted.map(() => null);
@@ -69,6 +73,10 @@ export function buildContext(frames: PoseFrame[], setup: ThrowSetup, fps: number
     wristSpeed,
     wristPeak: argMax(wristSpeed),
     manualEvents: opts.manualEvents ?? [],
+    turn: () => {
+      if (turn === undefined) turn = bodyTurnSeries(sorted, setup, fps, aspect, smoothed);
+      return turn;
+    },
   };
 }
 

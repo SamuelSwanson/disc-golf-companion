@@ -10,6 +10,12 @@
  *                                         # to tune the provisional targets in idealRanges.ts
  *   npm run benchmark -- --private        # also read datasets/private (pro clips without permission
  *                                         # yet; that folder is git-ignored and never shipped)
+ *   npm run benchmark -- --synthetic      # score the detectors on computer-made throws whose true
+ *                                         # plant and hips-fire frames are known (normal, spinning
+ *                                         # out, arm-led; rear, front-oblique and side; 60–240 fps;
+ *                                         # clean and noisy depth). Checks the SOFTWARE, not real
+ *                                         # throws. Add --no-depth to blank the depth (z) and see the
+ *                                         # older hip-width fallback.
  *
  * Runs the SAME pure detectors as the app (src/core) on the stored landmarks, so you can change a
  * threshold in src/core/events and re-run this to see if it got better. Runs with vite-node (it
@@ -17,7 +23,8 @@
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { accuracyTable, benchmarkThrows, formatAccuracyTable, type BenchmarkMode } from "../src/core/benchmark";
+import { accuracyTable, benchmarkThrows, formatAccuracyTable, type BenchmarkMode, type ReferenceThrowInput } from "../src/core/benchmark";
+import { makeSyntheticThrow } from "../src/core/events/testing/syntheticThrow";
 import { formatWindowValueTable, windowValueTable } from "../src/core/benchmark/windowValues";
 import { THROW_EVENT_LABELS } from "../src/core/events/types";
 import { datasetThrowToReference, parseDataset, type DatasetThrow } from "../src/data/dataset/schema";
@@ -47,6 +54,36 @@ if (includePrivate) {
   }
 }
 
+if (args.includes("--synthetic")) {
+  runSynthetic(args.includes("--no-depth"));
+  files = [];
+}
+
+/** Synthetic labelled throws (test generator): true plant and hips-fire frames are known. */
+function runSynthetic(noDepth: boolean): void {
+  const refs: ReferenceThrowInput[] = [];
+  let n = 0;
+  for (const view of ["rear", "front-oblique", "side"] as const)
+    for (const hipsFireAfterPlantS of [-0.1, 0.02, 0.1])
+      for (const fps of [60, 120, 240])
+        for (const noisy of [false, true]) {
+          const clip = makeSyntheticThrow({
+            view, fps, hipsFireAfterPlantS, sideHipTurn: true, seed: ++n,
+            ...(noisy ? { zScale: 0.6, zNoiseSd: 0.01, noiseSd: 0.002 } : {}),
+          });
+          const frames = noDepth ? clip.frames.map((f) => ({ ...f, landmarks: f.landmarks?.map((l) => ({ ...l, z: 0 })) ?? null })) : clip.frames;
+          refs.push({
+            id: `synthetic-${n}`, title: `${view}, hips ${hipsFireAfterPlantS >= 0 ? "+" : ""}${hipsFireAfterPlantS * 1000} ms, ${fps} fps${noisy ? ", noisy" : ""}`,
+            thrower: "synthetic", setup: clip.setup, playbackFps: fps, captureFps: fps, aspect: clip.aspect, frames,
+            labels: { "plant-foot-contact": clip.truth.plantFrame, "pelvis-rotation-start": clip.truth.hipsFireFrame as number },
+          });
+        }
+  const scores = benchmarkThrows(refs, mode);
+  console.log(`Detector accuracy — ${refs.length} SYNTHETIC throws (software check only)${noDepth ? ", depth blanked (hip-width fallback)" : ""}, mode: ${mode}`);
+  console.log("Error = detected frame − true frame (+ = late).\n");
+  console.log(formatAccuracyTable(accuracyTable(scores)));
+}
+
 const throws: DatasetThrow[] = [];
 const seen = new Set<string>();
 let problems = 0;
@@ -67,7 +104,9 @@ for (const f of files) {
   console.log(`✓ ${f}: ${parsed.dataset.throws.length} throws${dup ? ` (${dup} already seen in another file, skipped)` : ""}`);
 }
 
-if (throws.length === 0) {
+if (args.includes("--synthetic")) {
+  // already printed above
+} else if (throws.length === 0) {
   console.log(`\nNo labelled throws found in ${dir}. Label clips on the app's Training page, then use “Save straight into the datasets folder”, or put the downloaded training file there.`);
 } else {
   const scores = benchmarkThrows(throws.map(datasetThrowToReference), mode);

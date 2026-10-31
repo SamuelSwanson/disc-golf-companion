@@ -6,6 +6,7 @@
 import type { Observation } from "../coaching/types";
 import { isUserCleared, type DetectedEvent, type ThrowEventType } from "../events/types";
 import { pickPowerPocketEvent } from "../events/powerPocket";
+import { ROTATION_ANGLE_VERSION } from "../events/rotationEvents";
 import { classifyIdeal, describeBands, describeTarget, IDEAL_RANGES, idealFor, idealPhaseOf, rangeForStyle, VERDICT_WORDS, type Band, type IdealRange } from "../measurements/idealRanges";
 import { isProvisionalTarget } from "../measurements/idealWords";
 import type { Measurement, Quality } from "../measurements/types";
@@ -476,6 +477,16 @@ const HIPS_FROM_BEHIND =
 /** How sure the app is about a hips-fire frame, in plain words (always shown on the card). */
 function hipsConfidenceNote(e: DetectedEvent, view: ReviewInput["setup"]["view"]): string[] {
   if (e.status === "manual") return ["You marked this frame yourself."];
+  if (e.detectorVersion === ROTATION_ANGLE_VERSION) {
+    if (view === "side")
+      return [
+        "From the side this is a rough, low-confidence estimate: the app follows your hip turn frame by frame using the camera's depth guess, but the far hip is mostly hidden. Check it frame by frame.",
+        HIPS_FROM_BEHIND,
+      ];
+    return [
+      `Estimated (${CONFIDENCE_WORDS[e.confidence]}) by following your hip turn frame by frame (the hip chart under the video shows it), so it may be a frame or two off. Check it frame by frame.`,
+    ];
+  }
   if (view === "side")
     return [
       "From the side this is a rough, low-confidence estimate: the app watches your hip line look narrower as your hips open toward the target, but the far hip is mostly hidden. Check it frame by frame.",
@@ -504,17 +515,19 @@ function hipsMissing(ctx: Ctx, raw: DetectedEvent | null, plantFound: boolean): 
         missingDetails: ["Even then it's only a rough estimate from the side. " + HIPS_FROM_BEHIND],
       };
     const why =
-      style !== "backhand"
+      style !== "backhand" && /only estimated for backhands/.test(note)
         ? "From the side the app only estimates hips fire for backhands."
         : /edge-on/.test(note)
           ? "From this angle your hips already looked edge-on when you planted, so their turn can't be seen."
-          : /didn't clearly narrow/.test(note)
+          : /didn't clearly (narrow|turn)|only turned a little/.test(note)
             ? "Your hips didn't clearly turn between the plant and the arm's fastest moment, as far as the camera could see."
             : "Your hips couldn't be followed clearly enough from the side.";
     return { missingHeadline: null, missingDetails: [], unclearHeadline: "We couldn't locate your hips fire from this side view.", unclearDetails: [why, HIPS_FROM_BEHIND] };
   }
   if (view === "rear" || view === "front-oblique") {
-    const why = /no clear change/.test(note)
+    const why = /didn't clearly turn|only turned a little/.test(note)
+      ? "The app didn't see your hips clearly turn toward the target between the plant and the arm's fastest moment."
+      : /no clear change/.test(note)
       ? "The app didn't see your hips clearly change width as they turned."
       : /already turning/.test(note)
         ? "Your hips seemed to be turning already at the start of the search, or tracking was lost."

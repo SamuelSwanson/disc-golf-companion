@@ -21,6 +21,12 @@ export interface LandmarkSeries {
   timeMs: number[];
   x: (number | null)[];
   y: (number | null)[];
+  /**
+   * The model's relative depth (MediaPipe z: same scale as x, origin at the hip midpoint, smaller =
+   * closer to the camera; noisy, NOT a measurement). Null wherever x/y are, or where z is not a
+   * finite number. Optional so hand-built series stay valid.
+   */
+  z?: (number | null)[];
   /** Raw visibility when a landmark exists (even if below threshold), else null. */
   visibility: (number | null)[];
   /** true where the sample is a straight-line bridge over a short gap (not observed). */
@@ -34,7 +40,8 @@ export interface ExtractOptions {
 /** Extracts one landmark's positions; unreliable samples become gaps (null). */
 export function extractLandmarkSeries(frames: PoseFrame[], landmark: number, opts: ExtractOptions = {}): LandmarkSeries {
   const minVis = opts.minVisibility ?? MIN_RELIABLE_VISIBILITY;
-  const s: LandmarkSeries = { landmark, frameIndex: [], timeMs: [], x: [], y: [], visibility: [], interpolated: [] };
+  const z: (number | null)[] = [];
+  const s: LandmarkSeries = { landmark, frameIndex: [], timeMs: [], x: [], y: [], z, visibility: [], interpolated: [] };
   for (const f of frames) {
     s.frameIndex.push(f.frameIndex);
     s.timeMs.push(f.timeMs);
@@ -42,6 +49,7 @@ export function extractLandmarkSeries(frames: PoseFrame[], landmark: number, opt
     const ok = lm !== undefined && Number.isFinite(lm.x) && Number.isFinite(lm.y) && lm.visibility >= minVis;
     s.x.push(ok ? lm.x : null);
     s.y.push(ok ? lm.y : null);
+    z.push(ok && Number.isFinite(lm.z) ? lm.z : null);
     s.visibility.push(lm !== undefined ? lm.visibility : null);
     s.interpolated.push(false);
   }
@@ -57,8 +65,10 @@ export function fillShortGaps(series: LandmarkSeries, maxGapFrames = 2): Landmar
     ...series,
     x: [...series.x],
     y: [...series.y],
+    ...(series.z ? { z: [...series.z] } : {}),
     interpolated: [...series.interpolated],
   };
+  const z = out.z;
   const n = out.x.length;
   let i = 0;
   while (i < n) {
@@ -71,10 +81,12 @@ export function fillShortGaps(series: LandmarkSeries, maxGapFrames = 2): Landmar
     if (before < 0 || end >= n || len > maxGapFrames) continue;
     const x0 = out.x[before] as number, y0 = out.y[before] as number;
     const x1 = out.x[end] as number, y1 = out.y[end] as number;
+    const z0 = z?.[before] ?? null, z1 = z?.[end] ?? null;
     for (let k = start; k < end; k++) {
       const u = (k - before) / (end - before);
       out.x[k] = x0 + (x1 - x0) * u;
       out.y[k] = y0 + (y1 - y0) * u;
+      if (z) z[k] = z0 !== null && z1 !== null ? z0 + (z1 - z0) * u : null;
       out.interpolated[k] = true;
     }
   }
@@ -125,7 +137,13 @@ export interface SmoothedSeries extends LandmarkSeries {
 export function smoothSeries(series: LandmarkSeries, fps: number, maxGapFrames = 2): SmoothedSeries {
   const filled = fillShortGaps(series, maxGapFrames);
   const h = smoothingHalfWidth(fps);
-  return { ...filled, x: movingAverage(filled.x, h), y: movingAverage(filled.y, h), halfWidth: h };
+  return {
+    ...filled,
+    x: movingAverage(filled.x, h),
+    y: movingAverage(filled.y, h),
+    ...(filled.z ? { z: movingAverage(filled.z, h) } : {}),
+    halfWidth: h,
+  };
 }
 
 /** Time step between two samples, from timestamps when sensible, else from fps. */
