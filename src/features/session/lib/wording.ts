@@ -18,6 +18,25 @@ export const SESSION_PLACEMENT: Record<SessionView, string> = {
   rear: "Prop the phone up at about hip height, then stand 5 to 8 metres in front of it with your back to it, facing your target.",
 };
 
+/** Spoken at the start when the coach works out the view itself: either way round is fine. */
+export const SESSION_PLACEMENT_AUTO =
+  "Prop the phone up at about hip height, 5 to 8 metres away, then stand side-on to it, or with your back to it, facing your target.";
+
+/** Said once, when the stance shows where the phone is. */
+export function viewSeenLine(view: SessionView): string {
+  return view === "side" ? "I can see you from the side." : "I can see you from behind.";
+}
+
+/** Said when the test throws show another view than the one in use (they're re-scored with it). */
+export function viewFromThrowsLine(view: SessionView): string {
+  return view === "side" ? "Those throws look side-on to the phone, so I'll score them that way." : "Those throws look like the phone is behind you, so I'll score them that way.";
+}
+
+/** Said when someone stands facing the phone before the test throws: `turn` is the turn line for the view wanted. */
+export function facingPhoneLine(turn: string): string {
+  return `You seem to be facing the phone. ${turn}`;
+}
+
 export function sessionSetupText(issue: SetupIssue, facing: Facing): { say: string; show: string } {
   switch (issue) {
     case "no-person":

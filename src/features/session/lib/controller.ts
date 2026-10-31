@@ -9,7 +9,8 @@
  * Test throws: a live wrist-speed trigger spots each throw; the buffered camera frames around it
  * get the full pose model once (poseThrow), then are measured and scored (measureThrow). The
  * throwing hand, style and target side are guessed from the throws (#49) and every throw is
- * re-measured when that guess, or the person's own choice, changes.
+ * re-measured when that guess, or the person's own choice, changes. The camera view is worked out
+ * the same way: from the stance during setup (viewGuess), then checked on each throw's run-up.
  *
  * Per-frame state lives outside React like the Live Coach controller; the page subscribes to a
  * snapshot.
@@ -51,6 +52,10 @@ import {
   ThrowTrigger,
   THROW_TRIGGER_PARAMS,
   turnLine,
+  combineViewGuesses,
+  guessViewFromThrow,
+  ViewTracker,
+  type ViewGuess,
   type ItemChange,
   type LadderStage,
   type ScoreChange,
@@ -80,7 +85,18 @@ import { saveSession } from "./persistence";
 import { buildReport, type SessionLogEntry, type SessionLogKind, type SessionReport } from "./report";
 import type { SaveState } from "../../live-coach/lib/persistence";
 import { newId } from "../../../data/backup/backup";
-import { playerWords, SESSION_PLACEMENT, sessionSetupText, throwFeedback, throwWord, type SessionView } from "./wording";
+import {
+  facingPhoneLine,
+  playerWords,
+  SESSION_PLACEMENT,
+  SESSION_PLACEMENT_AUTO,
+  sessionSetupText,
+  throwFeedback,
+  throwWord,
+  viewFromThrowsLine,
+  viewSeenLine,
+  type SessionView,
+} from "./wording";
 
 export const TEST_THROWS = 3;
 /** Give up on scoring after this many tries per set (unscorable throws don't count toward the 3). */
@@ -94,6 +110,12 @@ export const RING_KEEP_MS = 4500;
 export const ECHO_GRACE_MS = 1500;
 /** After the plan (spoken commands on): how long to wait for "drill two" before starting drill one. */
 export const DRILL_CHOICE_MS = 6000;
+/** Setup waits this long for a turn the coach asked for, then carries on anyway (the guess may be wrong). */
+export const TURN_WAIT_MS = 8000;
+/** After the setup's own instructions, how long the person gets to turn before a stance that doesn't match is pointed out. */
+export const TURN_GRACE_MS = 3000;
+/** Auto view: once setup is otherwise done, it waits this long for the stance to show the view (else the throws decide). */
+export const VIEW_SETTLE_MS = 4000;
 
 export type SessionStage = "intro" | "starting" | "setup" | "throwing" | "analysing" | "talking" | "drill" | "results" | "error";
 export type ThrowSet = "before" | "after";
@@ -104,6 +126,8 @@ export interface TestThrow {
   posed: PosedThrow;
   measured: MeasuredThrow;
   guess: ThrowerGuess | null;
+  /** Where the phone seemed to be, from the start of the clip (run-up and set-up). */
+  viewGuess: ViewGuess | null;
   /** Scored by the "score the last seconds" button rather than the trigger. */
   manual: boolean;
 }
@@ -150,6 +174,8 @@ export interface SessionSnapshot {
   /** Hands-free control settings, and what the command listener last heard. */
   control: SessionPrefs & { speechSupported: boolean; micBlocked: boolean; heard: string | null };
   view: SessionView;
+  /** auto: the test-throw view follows the stance in setup and the throws; user: as picked. */
+  viewSource: "auto" | "user";
   /** Which way the person is standing relative to the phone right now. */
   orientation: LiveView;
   style: ThrowStyle;
@@ -242,6 +268,22 @@ export class GuidedSessionController {
   /** When the coach's current speech ends (an estimate until it really ends). */
   private speechEndsAt = 0;
   private playerPicked = false;
+  /** Where the phone is, from the stance during setup. */
+  private viewTracker = new ViewTracker(16 / 9);
+  /** This setup: the steady stance view (null = not clear), and when the setup's own instructions ended. */
+  private stance: LiveView | null = null;
+  private instructedAt: number | null = null;
+  /** This setup: a turn was asked for (once per setup), and until when setup waits for it. */
+  private turnAsked = false;
+  private holdUntil = 0;
+  /** This setup (test throws, auto view): the stance showed the view; when setup was otherwise ready. */
+  private viewSettled = false;
+  private readyAt: number | null = null;
+  /** Said with "You're set" (the view, said once a session). */
+  private viewLine: string | null = null;
+  private viewAnnounced = false;
+  /** The view came from a steady stance: the throws must then agree twice to change it. */
+  private viewFromStance = false;
   private choiceTimer: ReturnType<typeof setTimeout> | null = null;
   private choiceOnResume = false;
   /** The page shows the diagnostics strip: update it 10 times a second (otherwise twice). */
@@ -268,6 +310,7 @@ export class GuidedSessionController {
       paused: null,
       control: { ...loadSessionPrefs(), speechSupported: this.listener.supported, micBlocked: false, heard: null },
       view: "side",
+      viewSource: "auto",
       orientation: "side",
       style: "backhand",
       handedness: "right",
@@ -379,8 +422,30 @@ export class GuidedSessionController {
     if (this.snap.targetSideSource === "default") this.set({ targetSide: getThrowSides(style, handedness).plantFoot });
   }
 
+  /** The person picked the test-throw view: stop working it out, and re-measure any throws. */
   setView(view: SessionView): void {
-    if (this.snap.stage === "intro") this.set({ view, orientation: view });
+    if (this.snap.stage !== "intro" && (this.snap.set !== "before" || this.snap.plan)) return;
+    this.set({ viewSource: "user" });
+    if (view === this.snap.view) return;
+    this.applyView(view);
+    this.adoptGuess();
+  }
+
+  /** Let the stance and the throws decide the view again. */
+  setAutoView(on: boolean): void {
+    this.set({ viewSource: on ? "auto" : "user" });
+  }
+
+  /**
+   * A new test-throw view. The hand / style guess depends on the view, so it's redone for every
+   * throw; the caller then runs adoptGuess, which re-measures them.
+   */
+  private applyView(view: SessionView): void {
+    this.log("setup", `view: ${view} (${this.snap.viewSource})`);
+    const aspect = this.snap.videoAspect;
+    const reguess = (ts: TestThrow[]) => ts.map((t) => ({ ...t, guess: guessThrower(t.posed.frames, view, aspect) }));
+    this.set({ view, orientation: view, before: reguess(this.snap.before), after: reguess(this.snap.after) });
+    this.setupTracker?.setContext(this.setupContext());
   }
 
   setTargetSide(side: TargetSide): void {
@@ -456,6 +521,8 @@ export class GuidedSessionController {
     this.speedTrace = [];
     this.set({ stage: "starting", error: null, before: [], after: [], plan: null, results: null, set: "before", startedAt: new Date().toISOString(), orientation: this.snap.view });
     this.attempts = 0;
+    this.viewAnnounced = false;
+    this.viewFromStance = false;
     try {
       if (this.sourceFile) await this.openFile(this.sourceFile);
       else await this.openStream(this.snap.prefs.facing);
@@ -807,13 +874,23 @@ export class GuidedSessionController {
     const d = setupFor.kind === "drill" ? this.currentDrill() : null;
     const required = d ? d.drill.live!.views[d.planned.viewIndex]!.requiredLandmarks : undefined;
     this.setupTracker = new SetupTracker(ctx, { needsTarget: false, required });
+    this.viewTracker.reset();
+    this.viewTracker.setAspect(ctx.aspect);
+    this.stance = null;
+    this.instructedAt = null;
+    this.turnAsked = false;
+    this.holdUntil = 0;
+    this.viewSettled = false;
+    this.readyAt = null;
+    this.viewLine = null;
     this.set({ stage: "setup", setup: { text: "Checking…", progress: 0, framing: FRAMING_TEXT[ctx.framing].show }, drillHud: null, orientation: ctx.view });
     // Spoken through sayAll so a pause can restart it; setup corrections wait until it's done.
     this.sayAll(lines);
   }
 
   private beginThrowSetup(): void {
-    this.beginSetup({ kind: "throws" }, [`Let's see your throw. ${SESSION_PLACEMENT[this.snap.view]} I'll tell you when you're set.`]);
+    const placement = this.snap.viewSource === "auto" ? SESSION_PLACEMENT_AUTO : SESSION_PLACEMENT[this.snap.view];
+    this.beginSetup({ kind: "throws" }, [`Let's see your throw. ${placement} I'll tell you when you're set.`]);
   }
 
   private beginThrows(st: SetupState): void {
@@ -829,7 +906,9 @@ export class GuidedSessionController {
     if (this.video) this.ring.start(this.video);
     this.set({ stage: "throwing", setup: null });
     const intro = this.snap.set === "before" ? `Make ${TEST_THROWS} throws, at your normal speed. I'll score each one.` : `${TEST_THROWS} more throws, just like the first ones.`;
-    this.sayAll(["You're set.", `${intro} Throw ${throwWord(0)}, whenever you're ready.`]);
+    const seen = this.viewLine;
+    this.viewLine = null;
+    this.sayAll(["You're set.", ...(seen ? [seen] : []), `${intro} Throw ${throwWord(0)}, whenever you're ready.`]);
   }
 
   private throwsOf(set: ThrowSet): TestThrow[] {
@@ -856,7 +935,9 @@ export class GuidedSessionController {
       try {
         const posed = await poseThrow(frames, this.analyser, this.analyses * 600_000);
         const guess = guessThrower(posed.frames, this.snap.view, this.snap.videoAspect);
-        const draft = { attempt: this.attempts - 1, posed, guess, manual };
+        const viewGuess = guessViewFromThrow(posed.frames, this.snap.videoAspect);
+        if (viewGuess) this.log("setup", `throw view: ${viewGuess.view} (${viewGuess.confidence})`);
+        const draft = { attempt: this.attempts - 1, posed, guess, viewGuess, manual };
         result = { ...draft, measured: measureThrow(posed, this.throwSetup(draft), this.snap.videoAspect) };
         for (const e of result.measured.errors) {
           console.warn("[session]", e);
@@ -874,9 +955,11 @@ export class GuidedSessionController {
     const lines: string[] = [];
     if (result) {
       this.set(set === "before" ? { before: [...this.snap.before, result] } : { after: [...this.snap.after, result] });
+      const viewLine = set === "before" ? this.adoptViewFromThrows() : null;
       const announce = this.adoptGuess();
       // adoptGuess may have re-measured this throw: read its score back.
       result = this.throwsOf(set).at(-1)!;
+      if (viewLine) lines.push(viewLine);
       if (announce) lines.push(announce);
     }
     const scoredThrows = this.throwsOf(set).filter((t) => t.measured.score.score !== null);
@@ -923,12 +1006,25 @@ export class GuidedSessionController {
     return `Looks like a ${playerWords(guess.style, guess.handedness)}. If that's not right, ${fix}.`;
   }
 
-  /** Re-measure every test throw with the current hand, style and target side (cheap: pose is kept). */
+  /**
+   * Auto view: follow the test throws when they confidently show the other test-throw view (side or
+   * rear). A view the stance showed in setup needs two throws to overturn it. Returns a line to say.
+   */
+  private adoptViewFromThrows(): string | null {
+    if (this.snap.viewSource !== "auto") return null;
+    const g = combineViewGuesses(this.snap.before.map((t) => t.viewGuess), this.viewFromStance ? 2 : 1);
+    if (!g || g.confidence !== "high" || g.view === "front" || g.view === this.snap.view) return null;
+    this.applyView(g.view);
+    this.viewAnnounced = true;
+    return viewFromThrowsLine(g.view);
+  }
+
+  /** Re-measure every test throw with the current view, hand, style and target side (cheap: pose is kept). */
   private remeasureAll(): void {
     const redo = (ts: TestThrow[]) => ts.map((t) => {
       const setup = this.throwSetup(t);
       const s = t.measured.setup;
-      if (s.style === setup.style && s.handedness === setup.handedness && s.targetDirection === setup.targetDirection) return t;
+      if (s.view === setup.view && s.style === setup.style && s.handedness === setup.handedness && s.targetDirection === setup.targetDirection) return t;
       return { ...t, measured: measureThrow(t.posed, setup, this.snap.videoAspect) };
     });
     this.set({ before: redo(this.snap.before), after: redo(this.snap.after) });
@@ -1198,12 +1294,13 @@ export class GuidedSessionController {
       }
       edge = primary === "no-person" ? "fail" : primary ? "warn" : "pass";
       if (stage === "setup") {
+        this.watchView(l, t);
         if (t - this.lastHud > 100) {
           this.lastHud = t;
           const setup = this.snap.setup;
           this.set({ setup: { text: words?.show ?? (st.progress > 0 ? "Looks good. Hold still…" : "Checking…"), progress: st.progress, framing: setup?.framing ?? "" }, liveFps: this.fps.fps() });
         }
-        if (st.ready && !this.chain) {
+        if (st.ready && !this.chain && this.setupMayEnd(t)) {
           if (this.setupFor.kind === "throws") this.beginThrows(st);
           else this.beginDrillReps(st);
         }
@@ -1258,6 +1355,70 @@ export class GuidedSessionController {
     }
     if (edge !== this.snap.edge) this.set({ edge });
     if (this.canvas) drawOverlay(this.canvas, l, { mirror: this.snap.mirrored, arrow, arc, skeleton: true });
+  }
+
+  /** Test-throw setup with the view left to the coach. */
+  private autoViewNow(): boolean {
+    return this.setupFor.kind === "throws" && this.snap.set === "before" && this.snap.viewSource === "auto";
+  }
+
+  /**
+   * Setup: where is the phone, judged from how the person stands? Before the test throws (auto
+   * view) a side or rear stance becomes the view, said once with "You're set". Otherwise (drills,
+   * the retest, a picked view, or facing the phone before the throws) a stance that clearly
+   * doesn't match gets one turn line (after the setup's own instructions, which may already have
+   * asked for the turn, and a moment to do it), and setup waits a little for the turn.
+   */
+  private watchView(l: Landmark[] | null, t: number): void {
+    const { steady } = this.viewTracker.step(l, t);
+    this.stance = steady;
+    if (this.chain) this.instructedAt = null;
+    else this.instructedAt ??= t;
+    if (!steady) return;
+    if (!this.stanceMismatch()) {
+      this.holdUntil = 0;
+      if (!this.autoViewNow() || this.viewSettled) return;
+      // Auto view, test throws: the stance decides (said once, with "You're set").
+      this.viewSettled = true;
+      this.viewFromStance = true;
+      const view = steady as SessionView;
+      if (view !== this.snap.view) {
+        this.applyView(view);
+        this.adoptGuess();
+      }
+      if (!this.viewAnnounced) {
+        this.viewAnnounced = true;
+        this.viewLine = viewSeenLine(view);
+      }
+      return;
+    }
+    if (this.turnAsked || this.instructedAt === null || t - this.instructedAt < TURN_GRACE_MS) return;
+    this.turnAsked = true;
+    this.holdUntil = t + TURN_WAIT_MS;
+    const want = this.setupContext().view;
+    this.log("setup", `stance looks like the ${steady} view, ${want} wanted`);
+    const turn = turnLine(steady, want)!;
+    const text = steady === "front" && this.setupFor.kind === "throws" ? facingPhoneLine(turn) : turn;
+    this.throttler.offer({ key: "view-turn", text, kind: "setup", priority: 60, maxDelayMs: 3000 }, t);
+  }
+
+  /** The person clearly stands another way than this part needs (auto view: only facing the phone counts). */
+  private stanceMismatch(): boolean {
+    const s = this.stance;
+    if (s === null || s === this.setupContext().view) return false;
+    return !(this.autoViewNow() && s !== "front");
+  }
+
+  /**
+   * Setup is otherwise done. Waits while the stance doesn't match until the coach has asked for
+   * the turn, then for the turn (TURN_WAIT_MS at most); with the view left to the coach, also a
+   * moment for the stance to show it.
+   */
+  private setupMayEnd(t: number): boolean {
+    this.readyAt ??= t;
+    if (t < this.holdUntil || this.throttler.isBusy(t)) return false;
+    if (this.stanceMismatch() && !this.turnAsked) return false;
+    return !this.autoViewNow() || this.viewSettled || t - this.readyAt >= VIEW_SETTLE_MS;
   }
 
   /** Side view, target side not chosen by hand: follow the stance once it is consistent. */

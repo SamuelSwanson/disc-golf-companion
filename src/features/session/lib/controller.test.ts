@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeSyntheticThrow } from "../../../core/events/testing/syntheticThrow";
 import { makePose } from "../../../core/live/testing/synthetic";
+import { makeStance } from "../../../core/session/testing/syntheticStance";
 import type { Landmark } from "../../../core/pose/types";
 import { db } from "../../../data/db";
 import { resetDb } from "../../../data/testing/fixtures";
@@ -44,10 +45,13 @@ function setupController() {
   return { c, x };
 }
 
-/** Feeds standing poses (and lets speech timers run) until `done` or the time runs out. */
-async function stand(c: GuidedSessionController, x: Internals, done: (s: SessionSnapshot) => boolean, maxMs = 60000) {
+/**
+ * Feeds standing poses (and lets speech timers run) until `done` or the time runs out. The default
+ * pose faces the phone, square-on.
+ */
+async function stand(c: GuidedSessionController, x: Internals, done: (s: SessionSnapshot) => boolean, maxMs = 60000, pose: () => Landmark[] = () => makePose()) {
   for (let ms = 0; ms < maxMs && !done(c.getSnapshot()); ms += FRAME) {
-    x.onPose(makePose(), (clock += FRAME));
+    x.onPose(pose(), (clock += FRAME));
     await vi.advanceTimersByTimeAsync(FRAME);
   }
 }
@@ -289,6 +293,94 @@ describe("GuidedSessionController", () => {
     c.setDefaults("forehand", "left", true);
     c.setDefaults("backhand", "right");
     expect(c.getSnapshot()).toMatchObject({ style: "forehand", handedness: "left" });
+  });
+
+  describe("camera view", () => {
+    /** Side-on to the phone at address, head turned to a target on the image right. */
+    const sideOn = () => makeStance({ bodyDeg: 0, headDeg: 90 });
+    /** Backhand address with the phone behind: body side-on to it, looking away at the target. */
+    const fromBehind = () => makeStance({ bodyDeg: 90, headDeg: 180, faceVisibility: 0.4 });
+    const said = (c: GuidedSessionController, re: RegExp) => c.report().log.filter((e) => e.kind === "say" && re.test(e.detail)).length;
+
+    it("works out a rear view from the stance and says it once; two side-on throws overturn it", async () => {
+      const { c, x } = setupController();
+      x.beginThrowSetup();
+      expect(c.getSnapshot().caption).toMatch(/side-on to it, or with your back to it/);
+      await stand(c, x, (s) => s.stage === "throwing", 60000, fromBehind);
+      expect(c.getSnapshot()).toMatchObject({ stage: "throwing", view: "rear", viewSource: "auto", orientation: "rear" });
+      // Said with "You're set", before the first throw is asked for.
+      await stand(c, x, (s) => /Throw one/.test(s.caption), 10000, fromBehind);
+      expect(said(c, /I can see you from behind\./)).toBe(1);
+
+      // The (faked) clip is a side-on throw: one isn't enough to overturn what the stance showed…
+      await throwOnce(c, x);
+      let s = c.getSnapshot();
+      expect(s.before[0]!.viewGuess).toMatchObject({ view: "side", confidence: "high" });
+      expect(s.view).toBe("rear");
+      expect(s.before[0]!.measured.setup).toMatchObject({ view: "rear", targetDirection: "away-from-camera" });
+
+      // …two are, and every throw is re-measured (and re-guessed) side-on.
+      await stand(c, x, (st) => st.stage === "throwing", 20000);
+      await throwOnce(c, x);
+      s = c.getSnapshot();
+      expect(s.view).toBe("side");
+      expect(s.before.map((t) => t.measured.setup.view)).toEqual(["side", "side"]);
+      expect(s.guess).toMatchObject({ handedness: "right", style: "backhand", confidence: "high" });
+      await stand(c, x, (st) => /Throw three/.test(st.caption), 20000);
+      expect(said(c, /Those throws look side-on/)).toBe(1);
+      c.dispose();
+    }, 60000);
+
+    it("asks someone facing the phone to turn, once, and waits for the turn", async () => {
+      const { c, x } = setupController();
+      x.beginThrowSetup();
+      await stand(c, x, (s) => /facing the phone/.test(s.caption), 30000);
+      expect(c.getSnapshot().caption).toMatch(/^You seem to be facing the phone\. Turn side-on to the phone/);
+      expect(c.getSnapshot().stage).toBe("setup");
+      await stand(c, x, (s) => s.stage === "throwing", 30000, sideOn);
+      expect(c.getSnapshot()).toMatchObject({ stage: "throwing", view: "side", viewSource: "auto" });
+      await stand(c, x, (s) => /Throw one/.test(s.caption), 10000, sideOn);
+      expect(said(c, /facing the phone/)).toBe(1);
+      expect(said(c, /I can see you from the side\./)).toBe(1);
+      c.dispose();
+    }, 60000);
+
+    it("carries on after a while when the person stays facing the phone", async () => {
+      const { c, x } = setupController();
+      x.beginThrowSetup();
+      await stand(c, x, (s) => s.stage === "throwing", 60000);
+      expect(c.getSnapshot()).toMatchObject({ stage: "throwing", view: "side" });
+      expect(said(c, /facing the phone/)).toBe(1);
+      c.dispose();
+    }, 60000);
+
+    it("keeps a picked view, and points out a stance that doesn't match it once", async () => {
+      const { c, x } = setupController();
+      c.setView("rear");
+      expect(c.getSnapshot()).toMatchObject({ view: "rear", viewSource: "user" });
+      x.beginThrowSetup();
+      expect(c.getSnapshot().caption).toMatch(/with your back to it/);
+      await stand(c, x, (s) => s.stage === "throwing", 60000, sideOn);
+      expect(c.getSnapshot().view).toBe("rear");
+      expect(said(c, /^Turn your back to the phone\./)).toBe(1);
+      expect(said(c, /I can see you/)).toBe(0);
+      c.dispose();
+    }, 60000);
+
+    it("re-measures the throws when the person picks another view", async () => {
+      const { c, x } = setupController();
+      x.beginThrowSetup();
+      await stand(c, x, (s) => s.stage === "throwing", 60000, sideOn);
+      await throwOnce(c, x);
+      const first = c.getSnapshot().before[0]!;
+      expect(first.measured.setup.view).toBe("side");
+      c.setView("rear");
+      const again = c.getSnapshot().before[0]!;
+      expect(again.measured.setup).toMatchObject({ view: "rear", targetDirection: "away-from-camera" });
+      expect(again.posed).toBe(first.posed);
+      expect(c.getSnapshot()).toMatchObject({ view: "rear", viewSource: "user" });
+      c.dispose();
+    }, 30000);
   });
 
   it("takes a spoken hand / style correction", async () => {
