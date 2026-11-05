@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db, SCHEMA_VERSION } from "../db";
 import { saveAnalysis } from "../repositories/analyses";
 import { getSettings, updateSettings } from "../repositories/settings";
-import { makeAnalysis, makeFrames, makeGuidedSession, makeLiveSession, makeThrow, resetDb } from "../testing/fixtures";
+import { makeAnalysis, makeFrames, makeGuidedSession, makeLiveSession, makePlan, makeThrow, resetDb } from "../testing/fixtures";
 import { DEFAULT_SETTINGS } from "../types";
 import {
   applyImport,
@@ -394,6 +394,46 @@ describe("Throws in backups", () => {
     if (!bad.ok) expect(bad.error.details[0]).toMatch(/Throw #1.*speedMps/);
     const t = makeThrow();
     const dup = parseBackup(env([t, t]));
+    expect(dup.ok).toBe(false);
+    if (!dup.ok) expect(dup.error.code).toBe("duplicate-ids");
+  });
+});
+
+describe("2-week plans in backups", () => {
+  it("are exported and re-imported with their ticked-off days; ones already here are left alone", async () => {
+    const running = makePlan();
+    running.days[0]!.completedAt = "2026-11-02T18:00:00.000Z";
+    const done = makePlan({ endedAt: "2026-11-20T10:00:00.000Z", retest: { sessionId: "guided-9", score: 66 } });
+    await db.plans.bulkPut([running, done]);
+    const backup = parsedOrThrow(await exportText());
+    expect(backup.plans.map((p) => p.id).sort()).toEqual([running.id, done.id].sort());
+    expect(deepEqual(backup.plans.find((p) => p.id === running.id), running)).toBe(true);
+
+    // This device ticked off another day since: its copy wins.
+    await db.plans.delete(done.id);
+    await db.plans.update(running.id, { days: running.days.map((d) => (d.day === 2 ? { ...d, completedAt: "2026-11-03T18:00:00.000Z" } : d)) });
+    const plan = await planImport(backup);
+    expect(plan.newPlans.map((p) => p.id)).toEqual([done.id]);
+    expect(plan.existingPlans).toBe(1);
+    const r = await applyImport(plan, { conflict: "skip" });
+    expect(r.plansAdded).toBe(1);
+    expect(deepEqual(await db.plans.get(done.id), done)).toBe(true);
+    expect((await db.plans.get(running.id))?.days[1]?.completedAt).toBe("2026-11-03T18:00:00.000Z");
+  });
+
+  it("an older backup without plans still imports", () => {
+    const old = { app: "disc-golf-companion", formatVersion: 1, schemaVersion: 6, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [], throws: [] };
+    expect(parsedOrThrow(JSON.stringify(old)).plans).toEqual([]);
+  });
+
+  it("rejects a damaged plan and repeated ids", () => {
+    const env = (plans: unknown[]) =>
+      JSON.stringify({ app: "disc-golf-companion", formatVersion: 1, schemaVersion: 7, exportedAt: "2026-10-01T10:00:00.000Z", analyses: [], plans });
+    const p = makePlan();
+    const bad = parseBackup(env([{ ...p, days: [{ ...p.days[0], tempo: "very fast" }] }]));
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error.details[0]).toMatch(/2-week plan #1.*tempo/);
+    const dup = parseBackup(env([p, p]));
     expect(dup.ok).toBe(false);
     if (!dup.ok) expect(dup.error.code).toBe("duplicate-ids");
   });

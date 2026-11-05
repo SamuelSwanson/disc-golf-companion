@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
-import type { GuidedSessionRecord, LiveSessionRecord, SettingsRecord, ThrowRecord, VideoAnalysisRecord } from "./types";
+import type { GuidedSessionRecord, LiveSessionRecord, PlanRecord, SettingsRecord, ThrowRecord, VideoAnalysisRecord } from "./types";
 import type { AppStateRecord, TrainingItemRecord } from "./training/types";
 
 /**
@@ -21,6 +21,8 @@ export class AppDatabase extends Dexie {
   guidedSessions!: EntityTable<GuidedSessionRecord, "id">;
   /** Throw flight numbers (speed, spin, angles), e.g. imported from a TechDisc CSV export. */
   throws!: EntityTable<ThrowRecord, "id">;
+  /** 2-week plans written after a throw test, with each day's tick-off. */
+  plans!: EntityTable<PlanRecord, "id">;
 
   constructor(name = "disc-golf-companion") {
     super(name);
@@ -55,9 +57,12 @@ export class AppDatabase extends Dexie {
     // unchanged, so no upgrade function is needed. Indexed by throw time (lists, date filters),
     // dedupe key (skip throws already imported) and import batch (delete one import).
     this.version(6).stores({ throws: "id, thrownAt, dedupeKey, importInfo.batchId" });
+    // Version 7: 2-week plans. One NEW table; existing tables are unchanged, so no upgrade
+    // function is needed. Indexed by creation time (the newest plan is the one running).
+    this.version(7).stores({ plans: "id, createdAt" });
   }
 }
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const db = new AppDatabase();

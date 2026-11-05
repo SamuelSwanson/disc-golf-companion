@@ -91,7 +91,7 @@ export interface DeleteAllResult {
 
 /**
  * Permanently deletes everything this app stored on this device: all analyses, Live Coach and
- * Guided sessions, throws, settings (back to defaults) and any saved video files. Cannot be undone, so the UI must confirm first.
+ * Guided sessions, throws, 2-week plans, settings (back to defaults) and any saved video files. Cannot be undone, so the UI must confirm first.
  *
  * Tables are cleared rather than deleting the whole database, because other parts of the app
  * keep the database open; clearing takes effect immediately without a page reload.
@@ -101,7 +101,7 @@ export async function deleteAllData(): Promise<DeleteAllResult> {
   let liveSessionsDeleted = 0;
   let guidedSessionsDeleted = 0;
   let throwsDeleted = 0;
-  await db.transaction("rw", [db.analyses, db.settings, db.trainingItems, db.appState, db.liveSessions, db.guidedSessions, db.throws], async () => {
+  await db.transaction("rw", [db.analyses, db.settings, db.trainingItems, db.appState, db.liveSessions, db.guidedSessions, db.throws, db.plans], async () => {
     analysesDeleted = await db.analyses.count();
     liveSessionsDeleted = await db.liveSessions.count();
     guidedSessionsDeleted = await db.guidedSessions.count();
@@ -110,6 +110,7 @@ export async function deleteAllData(): Promise<DeleteAllResult> {
     await db.liveSessions.clear();
     await db.guidedSessions.clear();
     await db.throws.clear();
+    await db.plans.clear();
     await db.settings.clear();
     // Training mode's batch and the remembered datasets folder go too ("delete everything").
     await db.trainingItems.clear();

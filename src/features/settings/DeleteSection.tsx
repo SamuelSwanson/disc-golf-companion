@@ -39,7 +39,7 @@ export function DeleteSection({ onDeleted }: { onDeleted: () => void }) {
         Delete all data
       </h2>
       <p className={s.lead}>
-        Permanently removes every analysis, your Live Coach and Guided Session history, your saved throws and your settings from this browser on this device. This cannot be undone.{" "}
+        Permanently removes every analysis, your Live Coach and Guided Session history, your 2-week plans, your saved throws and your settings from this browser on this device. This cannot be undone.{" "}
         <a href="#backup">Export a backup first</a> if you might want them later. Backup files you already downloaded are
         not affected.
       </p>

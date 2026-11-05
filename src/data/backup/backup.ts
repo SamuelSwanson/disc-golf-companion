@@ -25,6 +25,7 @@ import {
   DEFAULT_SETTINGS,
   type GuidedSessionRecord,
   type LiveSessionRecord,
+  type PlanRecord,
   type SettingsRecord,
   type ThrowRecord,
   type VideoAnalysisRecord,
@@ -36,6 +37,7 @@ import {
   envelopeSchema,
   guidedSessionRecordSchema,
   liveSessionRecordSchema,
+  planRecordSchema,
   settingsRecordSchema,
   throwRecordSchema,
   type Backup,
@@ -47,12 +49,13 @@ export type { Backup } from "./schema";
 
 /** Reads everything from the local database into a backup object. */
 export async function createBackup(now: Date = new Date()): Promise<Backup> {
-  const [analyses, settings, liveSessions, guidedSessions, throws] = await Promise.all([
+  const [analyses, settings, liveSessions, guidedSessions, throws, plans] = await Promise.all([
     db.analyses.orderBy("createdAt").toArray(),
     db.settings.get("settings"),
     db.liveSessions.orderBy("endedAt").toArray(),
     db.guidedSessions.orderBy("endedAt").toArray(),
     db.throws.orderBy("thrownAt").toArray(),
+    db.plans.orderBy("createdAt").toArray(),
   ]);
   return {
     app: BACKUP_APP_ID,
@@ -64,6 +67,7 @@ export async function createBackup(now: Date = new Date()): Promise<Backup> {
     liveSessions,
     guidedSessions,
     throws,
+    plans,
   };
 }
 
@@ -204,6 +208,16 @@ export function parseBackup(text: string): ParseBackupResult {
     }
   });
 
+  const plans: PlanRecord[] = [];
+  (env.plans ?? []).forEach((rec, index) => {
+    const r = planRecordSchema.safeParse(rec);
+    if (r.success) plans.push(r.data as PlanRecord);
+    else {
+      badCount++;
+      details.push(`2-week plan #${index + 1}: ${describeIssues(r.error)}`);
+    }
+  });
+
   if (badCount > 0) {
     return fail(
       "invalid-records",
@@ -251,6 +265,11 @@ export function parseBackup(text: string): ParseBackupResult {
     return fail("duplicate-ids", "This backup contains the same throw more than once, so it may be damaged.", [...throwDupes].map((id) => `Repeated id: ${id}`));
   }
 
+  const planDupes = plans.map((p) => p.id).filter((id, i, all) => all.indexOf(id) !== i);
+  if (planDupes.length > 0) {
+    return fail("duplicate-ids", "This backup contains the same 2-week plan more than once, so it may be damaged.", [...new Set(planDupes)].map((id) => `Repeated id: ${id}`));
+  }
+
   const warnings: string[] = [];
   if (env.schemaVersion > SCHEMA_VERSION) {
     warnings.push(
@@ -271,6 +290,7 @@ export function parseBackup(text: string): ParseBackupResult {
       liveSessions,
       guidedSessions,
       throws,
+      plans,
     },
   };
 }
@@ -310,6 +330,13 @@ export interface ImportPlan {
   newThrows: ThrowRecord[];
   /** Throws already on this device (left as they are). */
   existingThrows: number;
+  /**
+   * 2-week plans not on this device yet. A plan already here is left as it is: this device's
+   * copy has its own ticked-off days, and the one in use wins.
+   */
+  newPlans: PlanRecord[];
+  /** 2-week plans already on this device. */
+  existingPlans: number;
 }
 
 /** Compares the backup against the database without changing anything. */
@@ -328,6 +355,8 @@ export async function planImport(backup: Backup): Promise<ImportPlan> {
     keysHere.add(t.dedupeKey); // the same throw twice in one backup is added once
     return true;
   });
+  const plansHere = await db.plans.bulkGet(backup.plans.map((p) => p.id));
+  const newPlans = backup.plans.filter((_, i) => !plansHere[i]);
   const plan: ImportPlan = {
     backup,
     newRecords: [],
@@ -339,6 +368,8 @@ export async function planImport(backup: Backup): Promise<ImportPlan> {
     existingGuidedSessions: backup.guidedSessions.length - newGuidedSessions.length,
     newThrows,
     existingThrows: backup.throws.length - newThrows.length,
+    newPlans,
+    existingPlans: backup.plans.length - newPlans.length,
   };
   backup.analyses.forEach((incoming, i) => {
     const current = existing[i];
@@ -381,6 +412,8 @@ export interface ImportResult {
   guidedSessionsAdded: number;
   /** Throws added. */
   throwsAdded: number;
+  /** 2-week plans added. */
+  plansAdded: number;
   settingsRestored: boolean;
   /** Snapshot of the data as it was just before a "replace" import. Offer it as a download. */
   preImportBackup: Backup | null;
@@ -406,6 +439,7 @@ export async function applyImport(plan: ImportPlan, options: ApplyImportOptions)
     liveSessionsAdded: 0,
     guidedSessionsAdded: 0,
     throwsAdded: 0,
+    plansAdded: 0,
     settingsRestored: false,
     preImportBackup: null,
   };
@@ -414,7 +448,7 @@ export async function applyImport(plan: ImportPlan, options: ApplyImportOptions)
     result.preImportBackup = await createBackup();
   }
 
-  await db.transaction("rw", [db.analyses, db.settings, db.liveSessions, db.guidedSessions, db.throws], async () => {
+  await db.transaction("rw", [db.analyses, db.settings, db.liveSessions, db.guidedSessions, db.throws, db.plans], async () => {
     // Re-check inside the transaction so nothing is overwritten based on an outdated preview.
     const fresh = await planImport(plan.backup);
     if (!samePlan(plan, fresh)) throw new StalePlanError();
@@ -440,6 +474,8 @@ export async function applyImport(plan: ImportPlan, options: ApplyImportOptions)
     result.guidedSessionsAdded = plan.newGuidedSessions.length;
     if (plan.newThrows.length) await db.throws.bulkPut(plan.newThrows);
     result.throwsAdded = plan.newThrows.length;
+    if (plan.newPlans.length) await db.plans.bulkPut(plan.newPlans);
+    result.plansAdded = plan.newPlans.length;
 
     if (restoreSettings && plan.backup.settings) {
       const current = (await db.settings.get("settings")) ?? DEFAULT_SETTINGS;
@@ -479,6 +515,7 @@ function samePlan(a: ImportPlan, b: ImportPlan): boolean {
     ids(a.newLiveSessions) === ids(b.newLiveSessions) &&
     ids(a.newGuidedSessions) === ids(b.newGuidedSessions) &&
     ids(a.newThrows) === ids(b.newThrows) &&
+    ids(a.newPlans) === ids(b.newPlans) &&
     a.conflicting.every((c, i) => deepEqual(c.existing, b.conflicting[i]?.existing))
   );
 }

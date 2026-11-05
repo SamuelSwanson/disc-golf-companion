@@ -24,7 +24,7 @@
 import Dexie from "dexie";
 import { describe, expect, it } from "vitest";
 import { AppDatabase, SCHEMA_VERSION } from "./db";
-import { makeAnalysis, makeGuidedSession, makeLiveSession, makeThrow } from "./testing/fixtures";
+import { makeAnalysis, makeGuidedSession, makeLiveSession, makePlan, makeThrow } from "./testing/fixtures";
 import { DEFAULT_SETTINGS } from "./types";
 
 describe("AppDatabase", () => {
@@ -96,6 +96,34 @@ describe("AppDatabase", () => {
     expect((await current.throws.orderBy("thrownAt").reverse().first())?.id).toBe(b.id);
     expect(await current.throws.where("dedupeKey").equals(a.dedupeKey).count()).toBe(1);
     expect(await current.throws.where("importInfo.batchId").equals("batch-1").count()).toBe(1);
+    current.close();
+    await Dexie.delete(name);
+  });
+
+  it("version 7 adds an empty plans table and keeps the throws from version 6", async () => {
+    const name = "migration-v6-to-v7";
+    const t = makeThrow();
+    const v6 = new Dexie(name);
+    v6.version(1).stores({ analyses: "id, createdAt, updatedAt, isSample", settings: "id" });
+    v6.version(2).stores({ analyses: "id, createdAt, updatedAt, isSample" });
+    v6.version(3).stores({ trainingItems: "id, createdAt, updatedAt, view", appState: "id" });
+    v6.version(4).stores({ liveSessions: "id, endedAt, drillId" });
+    v6.version(5).stores({ guidedSessions: "id, endedAt" });
+    v6.version(6).stores({ throws: "id, thrownAt, dedupeKey, importInfo.batchId" });
+    await v6.open();
+    await v6.table("throws").put(t);
+    v6.close();
+
+    const current = new AppDatabase(name);
+    await current.open();
+    expect(current.verno).toBe(SCHEMA_VERSION);
+    expect(await current.throws.get(t.id)).toEqual(t);
+    expect(await current.plans.count()).toBe(0);
+    // The new table is indexed by creation time.
+    const a = makePlan({ createdAt: "2026-11-01T10:00:00.000Z" });
+    const b = makePlan({ createdAt: "2026-11-03T10:00:00.000Z" });
+    await current.plans.bulkPut([a, b]);
+    expect((await current.plans.orderBy("createdAt").last())?.id).toBe(b.id);
     current.close();
     await Dexie.delete(name);
   });
