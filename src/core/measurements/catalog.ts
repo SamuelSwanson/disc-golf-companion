@@ -45,6 +45,14 @@ export const MEASUREMENT_CATALOG = {
   "head-sway-throw": { label: "Head movement range across the throw (plant → release)", unit: "bodyHeights", views: ["side", "rear"], span: true, shortLabel: "Head range" },
   "follow-through-sway": { label: "Head sway while holding the finish after release", unit: "bodyHeights", views: ["side", "rear"], span: true, shortLabel: "Finish hold" },
   "hip-shoulder-separation-lag": { label: "Hips → shoulders turning delay, from the whole turn (+ = shoulders follow the hips)", unit: "ms", views: ["rear", "front-oblique"], span: true, shortLabel: "Hips → shoulders" },
+  // Angles at the key positions (issue #61). Turns: 0° = the line side-on (along the target line),
+  // 90° = square to the target, − = coiled past side-on (body-turn-v1).
+  "elbow-angle-at-reach-back": { label: "Throwing-arm elbow angle at full reach-back", unit: "deg", views: ["side", "rear", "front-oblique"] },
+  "shoulder-turn-at-reach-back": { label: "Shoulder turn toward the target at full reach-back (0° = side-on, − = coiled past it)", unit: "deg", views: ["rear", "front-oblique", "side"] },
+  "hip-turn-at-reach-back": { label: "Hip turn toward the target at full reach-back (0° = side-on, − = coiled past it)", unit: "deg", views: ["rear", "front-oblique", "side"] },
+  "hip-shoulder-separation-at-plant": { label: "Hips turned ahead of the shoulders at plant (+ = hips more open)", unit: "deg", views: ["rear", "front-oblique", "side"] },
+  "plant-knee-angle-at-finish": { label: "Plant-leg knee angle at the finish", unit: "deg", views: ["side"] },
+  "hips-over-plant-foot-at-finish": { label: "Hips over the plant foot at the finish (plant ankle → hips from vertical, + = toward the target)", unit: "deg", views: ["side"] },
   // Rotation proxies (estimates — rear/front views only)
   "shoulder-width-ratio-at-plant": { label: "Apparent shoulder width ÷ hip width at plant (rotation proxy)", unit: "ratio", views: ["rear", "front-oblique"] },
   // Timing intervals

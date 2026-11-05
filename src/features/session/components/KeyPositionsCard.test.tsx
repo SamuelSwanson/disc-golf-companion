@@ -79,4 +79,19 @@ describe("KeyPositionsCard", () => {
     );
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("marks rows whose aim is only proposed, and never makes them the main fix", () => {
+    const t = testThrow(0, { "plant-knee-at-plant": 150 });
+    const m = (id: string, value: number) => ({ id, label: id, value, unit: "deg" as const, kind: "measured-2d" as const, quality: "moderate" as const, qualityReasons: [], methodId: "test", view: "side" as const, frameRange: [5, 5] as [number, number] });
+    t.measured.measurements = [m("elbow-angle-at-reach-back", 100), m("plant-knee-angle-at-finish", 160)];
+    show([t]);
+    expect(screen.getByText(/Main fix:|Every angle/)).toHaveTextContent(
+      "Every angle with an approved aim is on target. Some angles are off their proposed aims (early, not yet in your score).",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reach-back: Fix" }));
+    expect(screen.getByText("Arm long at the back")).toBeInTheDocument();
+    expect(screen.getByText("· proposed aim", { exact: false })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Finish: On target" }));
+    expect(screen.getByText("Front leg posted")).toBeInTheDocument();
+  });
 });

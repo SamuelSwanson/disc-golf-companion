@@ -1,6 +1,6 @@
 # How every number is calculated
 
-Status: **first version (v1), untuned**, last updated 2026-10-13 (window measurements §5, ideal positions §6).
+Status: **first version (v1), untuned**, last updated 2026-11-05 (angles at the key positions §3 and proposed targets §6, issue #61).
 Code: `src/core/signal`, `src/core/events`, `src/core/measurements`, `src/core/stats`.
 Targets (what "on target" means, phase by phase): §6 and `src/core/measurements/idealRanges.ts`.
 Multi-frame (window) measurements: §5.
@@ -486,6 +486,54 @@ into toward/away from the target, so left- and right-facing clips give the same 
   chest happens to face the camera. A shrugged shoulder can make the elbow look higher than it is.
   Thresholds in the coaching rule are placeholders.
 
+### Angles at the key positions (issue #61, `src/core/measurements/keyAngles.ts`)
+These give the "Your angles" card a foot, hips, shoulders and arm row at every key moment. Their
+targets are **proposed** (§6, "Proposed — not yet approved"): shown on the card, never in a score.
+Each value is the median of the moment's frame and its two neighbours, with the §3 quality rules.
+
+**Full reach-back moment.** The `max-reach-back` event (a hand mark wins). It is never estimated
+from behind, so without it the app uses the **most-coiled moment**: the frame with the smallest
+shoulder turn (3-frame running median, `body-turn-v1`) in the same window around plant as
+`reach-back-max-v1` (plant − 0.25 s → the earliest of arm acceleration, plant + 0.35 s, release). A
+reason says so; the hip turn and elbow taken there are capped at *low* (a stand-in moment), the
+shoulder turn is not (the coil *is* its value). On a window edge: *low*. A full reach-back you
+**cleared** gives no value (no search), as for `reach-back-v1`.
+
+**Finish moment.** A marked follow-through; else **0.25 s after release**; else 0.25 s after the
+throwing wrist's fastest moment (release is never automatic), capped at *low* with a reason. If the
+clip ends first: *insufficient* ("keep filming…").
+
+#### `elbow-angle-2d-v1` at full reach-back
+- **Id:** `elbow-angle-at-reach-back`. Unit: degrees. Kind: measured-2d. Shoulder–elbow–wrist of the
+  throwing arm (180° = straight), as `elbow-angle-at-release`, at the full reach-back moment.
+- **Views:** side (best), rear and front-oblique (the arm reaches toward / away from the camera there,
+  so it looks more bent than it is).
+
+#### `body-turn-at-moment-v1` — hip and shoulder turn at a moment (estimates)
+- **Ids:** `shoulder-turn-at-reach-back`, `hip-turn-at-reach-back` (deg, at full reach-back) and
+  `hip-shoulder-separation-at-plant` (deg, at plant). Kind: **estimate**.
+- **What:** the per-frame hip-line and shoulder-line turn from `body-turn-v1` (`signal/rotation.ts`,
+  issue #44): **0° = side-on** (the line along the target line, plant side toward the target),
+  **90° = square** to the target, **negative = coiled past side-on** (back turned toward the target).
+  The separation is hip turn − shoulder turn: **+ = the hips are more open than the shoulders**.
+- **Quality:** never above *moderate* (a flat picture plus the pose model's depth guess). *Low* when
+  the turn curves are rough (side view, jumpy depth) or the line's per-frame quality averages under
+  0.5 around the moment; *insufficient* when depth is unusable or the view can't show the turn. The
+  turn's own reasons are added.
+- **Views:** rear (best), front-oblique (an off-line camera shifts every angle by the same amount),
+  side (rough).
+
+#### `knee-angle-2d-v1` at the finish
+- **Id:** `plant-knee-angle-at-finish`. Unit: degrees. Kind: measured-2d. Plant hip–knee–ankle at the
+  finish moment. **Views:** side only.
+
+#### `hips-over-foot-2d-v1` — hips over the plant foot at the finish
+- **Id:** `hips-over-plant-foot-at-finish`. Unit: degrees. Kind: measured-2d.
+- **What:** how far the line from the **plant ankle** up to the **hip midpoint** leans from vertical at
+  the finish. **0° = hips straight over the foot, + = past it toward the target, − = still behind
+  it.** `leanFromVerticalDeg(ankle, hipMid)`, sign flipped for image-left targets.
+- **Views:** side only; needs the target image-left or image-right. A tilted camera adds error.
+
 ### `interval-v1`
 - **Ids:** all `interval-*` ids. Unit: ms.
   plant→release, plant→brace, plant→full reach-back, plant→hips fire (pelvis start), full reach-back→hips fire, hips
@@ -770,6 +818,29 @@ column says how well each view shows it (best / usable / rough).
 | Range | Measurements | Target | Watch | Fault | Source | Views |
 |---|---|---|---|---|---|---|
 | `pose-detection` | `pose-detection-rate` | ≥ 90% of frames | 80–90% | < 80% | provisional / provisional | all |
+
+### Proposed — not yet approved (issue #61, 2026-11-05)
+`proposed: true` in `idealRanges.ts`. These are **shown on the Your angles card** (marked "proposed
+aim") but the session score skips them (`scoreThrow`; `proposedItems` judges them for display only),
+no coaching rule uses them, and they are never the card's "main fix". Approving one = deleting its
+`proposed` flag. Sources and confidence: docs/RESEARCH-THROWING-BIOMECHANICS.md §10. Turns: 0° =
+side-on, − = coiled past side-on, + = open.
+
+| Range | Measurement | Target | Watch | Fault | Source | Views |
+|---|---|---|---|---|---|---|
+| `elbow-at-reach-back` (backhand) | `elbow-angle-at-reach-back` | ≥ 140° | 120–140° | < 120° | provisional (coaching) | side best, rear / front-oblique rough |
+| `elbow-at-reach-back-forehand` | `elbow-angle-at-reach-back` | 70–130° | 50–70°, 130–150° | < 50°, > 150° | biomechanics (pitching) | side best |
+| `shoulder-turn-at-reach-back` (backhand) | `shoulder-turn-at-reach-back` | −45 to 0° | −60 to −45°, 0 to +15° | < −60°, > +15° | biomechanics (tennis 1BH) | rear best, front-oblique, side rough |
+| `shoulder-turn-at-reach-back-forehand` | `shoulder-turn-at-reach-back` | −30 to +15° | −45 to −30°, +15 to +30° | < −45°, > +30° | biomechanics (pitching) | as above |
+| `hip-turn-at-reach-back` (backhand) | `hip-turn-at-reach-back` | −20 to +30° | −35 to −20°, +30 to +45° | < −35°, > +45° | biomechanics (tennis 1BH) | as above |
+| `hip-turn-at-reach-back-forehand` | `hip-turn-at-reach-back` | +10 to +45° | −10 to +10°, +45 to +60° | < −10°, > +60° | biomechanics (pitching) | as above |
+| `hip-shoulder-separation-at-plant` (backhand) | `hip-shoulder-separation-at-plant` | 15–45° | 5–15°, 45–60° | < 5°, > 60° | biomechanics (batting, tennis, golf) | as above |
+| `hip-shoulder-separation-at-plant-forehand` | `hip-shoulder-separation-at-plant` | 25–55° | 10–25°, 55–65° | < 10°, > 65° | biomechanics (pitching) | as above |
+| `plant-knee-at-finish` | `plant-knee-angle-at-finish` | ≥ 145° | 130–145° | < 130° | biomechanics (pitching; one disc golf study) | side |
+| `hips-over-plant-foot-at-finish` | `hips-over-plant-foot-at-finish` | −10 to +20° | −20 to −10°, +20 to +30° | < −20°, > +30° | provisional (coaching) | side |
+
+The plant-foot angle at plant (`plant-foot-angle`, `plant-foot-angle-forehand`) is already an
+approved range; issue #61 only adds it to the card as the "Foot" row.
 
 **No target (on purpose):** `max-elbow-extension` (camera-dependent, context only),
 `plant-knee-angle-at-release` (judged through the change since plant), `shoulder-width-ratio-at-plant`

@@ -1,6 +1,7 @@
 // The ideal-positions table: internal consistency, coverage of the catalog, honesty labels, and
 // that docs/MEASUREMENTS.md describes every range.
 import { describe, expect, it } from "vitest";
+import { COACHING_RULES } from "../../content/rules";
 import { MEASUREMENT_CATALOG, type MeasurementId } from "./catalog";
 import measurementsDoc from "../../../docs/MEASUREMENTS.md?raw";
 import { classifyIdeal, describeBands, describeTarget, IDEAL_PHASES, IDEAL_RANGES, idealFor, idealPhaseOf, inBand, NO_IDEAL_RANGE, type IdealRange } from "./idealRanges";
@@ -117,6 +118,15 @@ describe("ideal ranges table", () => {
     expect(describeBands(IDEAL_RANGES["plant-foot-angle"])).toBe("target 80° to 115°; watch 70° to 130°; outside that = fault");
     expect(describeTarget(IDEAL_RANGES["elbow-ahead-share"])).toBe("target 80% or more");
     for (const [, r] of ranges) expect(`${r.meaning} ${r.faultMeaning}`).not.toMatch(/\b(good|bad|perfect)\b/i);
+  });
+
+  it("proposed ranges (issue #61) cite the research note and no coaching rule uses them", () => {
+    const proposed = ranges.filter(([, r]) => r.proposed);
+    expect(proposed.length).toBeGreaterThan(0);
+    for (const [key, r] of proposed) expect(r.source.note, key).toMatch(/RESEARCH-THROWING-BIOMECHANICS\.md/);
+    for (const rule of COACHING_RULES)
+      for (const t of [...rule.triggers, ...(rule.windowVariant?.triggers ?? [])])
+        if (t.ideal) expect((IDEAL_RANGES as Record<string, IdealRange>)[t.ideal]?.proposed, `${rule.id} uses ${t.ideal}`).toBeUndefined();
   });
 
   it("docs/MEASUREMENTS.md lists every range", () => {

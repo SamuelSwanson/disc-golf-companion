@@ -5,7 +5,8 @@
  * One throw's score: every ideal range (idealRanges.ts) that applies to the throwing style and
  * camera view, judged on its measurement: target = full points, watch = half, outside = none.
  * Ranges the view shows only roughly, and low-quality measurements, count for less. The score is
- * the weighted share of points. Filming-quality ranges ("clip" phase) aren't part of the score.
+ * the weighted share of points. Filming-quality ranges ("clip" phase) aren't part of the score, and
+ * neither are PROPOSED ranges (not yet approved by the owner; proposedItems judges them for display).
  *
  * Session score: the MEDIAN of the throws, so one odd throw doesn't swing it.
  *
@@ -68,12 +69,13 @@ function usable(m: Measurement | undefined, setup: ThrowSetup): m is Measurement
   return !!m && m.value !== null && Number.isFinite(m.value) && m.quality !== "insufficient" && m.view === setup.view;
 }
 
-export function scoreThrow(measurements: readonly Measurement[], setup: ThrowSetup): ThrowScore {
+/** Judges every range `which` picks (that applies to the style and view) on its first usable measurement. */
+function judgeRanges(measurements: readonly Measurement[], setup: ThrowSetup, which: (r: IdealRange) => boolean): ScoreItem[] {
   const byId = new Map<string, Measurement>();
   for (const m of measurements) if (!byId.has(m.id)) byId.set(m.id, m);
   const items: ScoreItem[] = [];
   for (const r of Object.values(IDEAL_RANGES) as IdealRange[]) {
-    if (r.phase === "clip" || !r.styles.includes(setup.style)) continue;
+    if (!which(r) || r.phase === "clip" || !r.styles.includes(setup.style)) continue;
     const view = r.views[setup.view];
     if (!view) continue;
     // A range lists its single-frame measurement first, then window versions: first usable wins.
@@ -83,10 +85,24 @@ export function scoreThrow(measurements: readonly Measurement[], setup: ThrowSet
     const weight = SCORE_PARAMS.viewWeight[view.visibility] * (m.quality === "low" ? SCORE_PARAMS.lowQualityFactor : 1);
     items.push({ key: r.key, view: setup.view, label: r.label, phase: r.phase, measurementId: m.id, value: m.value, unit: r.unit, verdict, points: SCORE_PARAMS.points[verdict], weight });
   }
+  return items;
+}
+
+/** One throw's score. PROPOSED ranges (idealRanges `proposed: true`, not yet approved by the owner) are left out. */
+export function scoreThrow(measurements: readonly Measurement[], setup: ThrowSetup): ThrowScore {
+  const items = judgeRanges(measurements, setup, (r) => !r.proposed);
   if (items.length < SCORE_PARAMS.minItems) return { score: null, items };
   const total = items.reduce((s, i) => s + i.weight, 0);
   const got = items.reduce((s, i) => s + i.weight * i.points, 0);
   return { score: Math.round((100 * got) / total), items };
+}
+
+/**
+ * The PROPOSED ranges judged exactly as scoreThrow judges approved ones — for display only (the Your
+ * angles card). They are never part of a ThrowScore, so no score, before/after or plan uses them.
+ */
+export function proposedItems(measurements: readonly Measurement[], setup: ThrowSetup): ScoreItem[] {
+  return judgeRanges(measurements, setup, (r) => !!r.proposed);
 }
 
 export interface SessionScore {

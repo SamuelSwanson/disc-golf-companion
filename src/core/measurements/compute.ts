@@ -31,6 +31,7 @@ import {
   type Ctx,
   type Sample,
 } from "./ctx";
+import { computeKeyAngleMeasurements, KEY_ANGLE_METHOD_IDS } from "./keyAngles";
 import { computeWindowMeasurements, WINDOW_METHOD_IDS } from "./windowMeasures";
 import { eventSlackFrames, rollingMedian3 } from "./windows";
 
@@ -55,6 +56,7 @@ export const METHOD_IDS = {
   footAngle: "plant-foot-angle-v1",
   reachBackHold: "reach-back-hold-v1",
   ...WINDOW_METHOD_IDS,
+  ...KEY_ANGLE_METHOD_IDS,
 } as const;
 
 export interface MeasurementOptions {
@@ -639,5 +641,7 @@ export function computeMeasurementsWithOptions(frames: PoseFrame[], setup: Throw
   add("min-arm-torso-angle-pull", () => armAngle(ctx, "arm-torso", "pull-min"));
   // Window (multi-frame) measurements: windowMeasures.ts (already filtered by view).
   for (const m of computeWindowMeasurements(ctx)) add(m.id as MeasurementId, () => m);
+  // Angles at the key positions (issue #61): keyAngles.ts (already filtered by view).
+  for (const m of computeKeyAngleMeasurements(ctx)) add(m.id as MeasurementId, () => m);
   return out;
 }

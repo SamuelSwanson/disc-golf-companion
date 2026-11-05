@@ -1,8 +1,9 @@
 /**
- * "Your angles" (issue #54): the test throws at five key positions. Position chips, one stick figure
- * of the pose at that moment with angle arcs, and up to three rows (leg / hips / arm) with the value,
- * the aim and On target / Close / Fix. Close and Fix link to a drill. The logic is in
- * src/core/session/keyPositions.ts.
+ * "Your angles" (issues #54, #61): the test throws at five key positions. Position chips, one stick
+ * figure of the pose at that moment with angle arcs (and highlighted hip / shoulder lines for turns),
+ * and up to four rows (foot / leg / hips / shoulders / arm) with the value, the aim and On target /
+ * Close / Fix. Close and Fix link to a drill. Rows whose aim is only a proposal (not yet approved by
+ * the owner; not in the score) say "proposed aim". The logic is in src/core/session/keyPositions.ts.
  */
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
@@ -52,6 +53,8 @@ export function KeyPositionsCard({ throws, aspect, drillIds = [] }: { throws: re
             Main fix: <strong>{BODY_PART_LABELS[fix.row.part].toLowerCase()} at {fix.position.label.toLowerCase()}</strong> ({fix.row.name.toLowerCase()}),{" "}
             {formatAngle(fix.row.key, fix.row.value)}, {fix.row.aim}.
           </>
+        ) : positions.some((p) => p.rows.some((r) => r.verdict !== "target")) ? (
+          "Every angle with an approved aim is on target. Some angles are off their proposed aims (early, not yet in your score)."
         ) : (
           "Every angle the app could judge is on target."
         )}
@@ -110,7 +113,10 @@ function Position({ p, throws }: { p: KeyPositionResult; throws: readonly TestTh
                   <span className={k.value}>{formatAngle(r.key, r.value)}</span>
                   <span className={k.name}>{r.name}</span>
                 </span>
-                <span className={k.aim}>{r.aim}</span>
+                <span className={k.aim}>
+                  {r.aim}
+                  {r.proposed && <span className={k.proposed}> · proposed aim</span>}
+                </span>
                 <span className={`${k.pill} ${k[r.verdict]}`}>{VERDICT_PILL[r.verdict]}</span>
                 {drill && (
                   <span className={k.drill}>
@@ -144,9 +150,17 @@ function arcPath(a: FigureArc, r: number): string {
 function Figure({ f, label }: { f: StickFigure; label: string }) {
   return (
     <svg className={k.svg} viewBox={`0 0 ${f.width.toFixed(1)} ${f.height}`} role="img" aria-label={label}>
-      {f.arcs.map((a) => (
-        <path key={a.part} d={arcPath(a, 9)} className={`${k.arc} ${k[a.verdict]}`} />
-      ))}
+      {f.arcs.map((a) =>
+        a.shape === "arc" ? (
+          <path key={a.part} d={arcPath(a, 9)} className={`${k.arc} ${k[a.verdict]}`} />
+        ) : (
+          <g key={a.part} className={k[a.verdict]}>
+            {a.segments.map(([p, q], i) => (
+              <line key={i} x1={p.x} y1={p.y} x2={q.x} y2={q.y} className={k.turnLine} />
+            ))}
+          </g>
+        ),
+      )}
       {f.bones.map(([i, j]) => {
         const p = f.points[i]!, q = f.points[j]!;
         return <line key={`${i}-${j}`} x1={p.x} y1={p.y} x2={q.x} y2={q.y} className={Math.min(p.vis, q.vis) < 0.5 ? `${k.bone} ${k.faint}` : k.bone} />;
