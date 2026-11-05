@@ -64,6 +64,16 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 | What the coach says and shows | `src/features/session/lib/wording.ts` |
 | Page | `src/features/session/SessionPage.tsx` |
 | History table | `guidedSessions` (database version 5), included in backups. Per-view scores (`views`, `viewChanges`) are optional fields, so older one-view sessions still load |
+| 2-week plan generator, plan progress | `src/core/plan/` (issue #55) |
+| Today screen, "Make my 2-week plan" | `src/features/plan/` (issue #56); home (`/`) shows Today while a plan runs |
+| Plans table | `plans` (database version 7: plan + each day's `completedAt`), included in backups |
+
+## The 2-week plan
+After the throw test, "Make my 2-week plan" writes 13 practice days and a day-14 retest for the top 1–2 fixes, saves it and goes to Today.
+- Every practice day: about 10 minutes, 2–3 drills, easy and **no equipment** (only drills whose `drillGear()` is `["none"]`, with a Live Coach script, not "advanced", not a workout). No rest or light days.
+- Tempo: slow (days 1–5) → medium (6–9) → game speed (10–13). Reps per drill are capped (slow 8, medium and game 10) and sized so the day fits about 10 minutes.
+- Drills per fix: the rule's own drills, then drills on the same measurements, topped up with drills on the same topics to at least 4. The first fix's drills rotate two a day (each drill on two days running), the second fix adds one, avoiding yesterday's. Two fixes with fewer than 6 drills between them share one rotation, two a day.
+- A day is ticked off by hand ("Mark today done") for now; issue #57 runs a whole day hands-free and ticks it off. Day 14's Start opens `/session`; a throw test saved after day 13 finishes the plan with a before → after, and its summary offers the next plan.
 
 ## Placeholder numbers to tune with real throws
 - Throw trigger: peak wrist speed ≥ 3 body-heights/s. It then waits for the follow-through to finish (both wrists below 1 body-height/s for 0.4 s, or 1.5 s after the peak at most) and traces the arm motion back to where it started (the reach-back; short pauses under 0.25 s, like turning at full reach-back, don’t end it; at most 2.5 s back). Cooldown 1.5 s after that. **If it misses throws**, the "score the last 3 seconds" button (or saying "you missed it") is the fallback.

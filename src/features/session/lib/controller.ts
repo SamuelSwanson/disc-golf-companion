@@ -404,6 +404,11 @@ export class GuidedSessionController {
     return () => this.listeners.delete(fn);
   };
   getSnapshot = (): SessionSnapshot => this.snap;
+
+  /** The id this session is saved under in the history. */
+  get sessionId(): string {
+    return this.savedId;
+  }
   private set(patch: Partial<SessionSnapshot>): void {
     if (patch.stage && patch.stage !== this.snap.stage) this.log("stage", patch.stage);
     this.snap = { ...this.snap, ...patch };

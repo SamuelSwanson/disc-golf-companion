@@ -125,6 +125,39 @@ export interface GuidedSessionRecord {
   captureFps: number | null;
 }
 
+/** One day of a saved 2-week plan: what to do (see core/plan PlanDay) and when it was ticked off. */
+export interface PlanDayRecord {
+  /** 1–14. */
+  day: number;
+  kind: "practice" | "retest";
+  tempo: Tempo | null;
+  minutes: number;
+  drills: { drillId: string; ruleId: string | null; tempo: Tempo; reps: number; minutes: number }[];
+  /** ISO time the day was ticked off (its session finished, or marked done by hand); null = not yet. */
+  completedAt: string | null;
+}
+
+/**
+ * A 2-week plan (issue #55): written after a Guided Session's throw test, 13 practice days, then the
+ * throw test again on day 14. Days change as they are ticked off; nothing else changes after saving.
+ */
+export interface PlanRecord {
+  id: string;
+  createdAt: string;
+  /** The Guided Session whose throw test the plan was written from (null if unknown). */
+  sessionId: string | null;
+  style: "backhand" | "forehand";
+  /** What the plan works on, most important first (empty: an all-round plan). */
+  fixes: { ruleId: string; title: string }[];
+  /** Combined score of the throw test the plan started from (the "before" of day 14). */
+  startScore: number | null;
+  days: PlanDayRecord[];
+  /** The day-14 throw test, once done: its session and combined score (the "after"). */
+  retest: { sessionId: string | null; score: number | null } | null;
+  /** When the plan finished (day 14 done) or was replaced by a newer plan; null while running. */
+  endedAt: string | null;
+}
+
 /**
  * Where a throw's numbers came from. Today only "techdisc" and "csv" are created (by the CSV
  * import on the Throws page). The others are reserved so the same record can later hold numbers

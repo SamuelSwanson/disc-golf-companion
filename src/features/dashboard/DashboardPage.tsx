@@ -7,6 +7,8 @@ import type { VideoAnalysisRecord } from "../../data/types";
 import { Badge, Card, Notice } from "../../ui/components";
 import { Icon } from "../../ui/icons";
 import { RecentLiveSessions } from "../live-coach/components/LiveHistory";
+import { usePlanHome } from "../plan/lib/usePlanHome";
+import { Today } from "../plan/Today";
 import { SessionHistory } from "../session/components/SessionHistory";
 import s from "./DashboardPage.module.css";
 
@@ -53,7 +55,19 @@ interface DashboardData {
   daysSinceBackup: number | null;
 }
 
+/**
+ * Route: / — Today while a 2-week plan runs (issue #56), otherwise the Guided Session home.
+ * Nothing shows for the moment it takes to look the plan up, so plan users don't see a flash of
+ * the other home.
+ */
 export default function DashboardPage() {
+  const { home, setPlan, reload } = usePlanHome();
+  if (home === undefined) return null;
+  if (home) return <Today home={home} onPlan={setPlan} onReload={reload} />;
+  return <GuidedHome />;
+}
+
+function GuidedHome() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
 

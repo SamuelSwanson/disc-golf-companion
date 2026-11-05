@@ -1,7 +1,7 @@
 /** Test-only helpers for building realistic records. Not used by the app itself. */
 import type { Landmark, PoseFrame } from "../../core/pose/types";
 import { db } from "../db";
-import type { GuidedSessionRecord, LiveSessionRecord, ThrowRecord, VideoAnalysisRecord } from "../types";
+import type { GuidedSessionRecord, LiveSessionRecord, PlanDayRecord, PlanRecord, ThrowRecord, VideoAnalysisRecord } from "../types";
 
 export function makeFrames(count: number, withPersonEvery = 1): PoseFrame[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -135,10 +135,45 @@ export function makeThrow(overrides: Partial<ThrowRecord> = {}): ThrowRecord {
   };
 }
 
+let planCounter = 0;
+
+/** A fresh 2-week plan (nothing ticked off) for one fix, created on `planCounter` Nov 2026. */
+export function makePlan(overrides: Partial<PlanRecord> = {}): PlanRecord {
+  planCounter++;
+  const days: PlanDayRecord[] = Array.from({ length: 14 }, (_, i) =>
+    i < 13
+      ? {
+          day: i + 1,
+          kind: "practice",
+          tempo: i < 5 ? "slow" : i < 9 ? "medium" : "game",
+          minutes: 10,
+          drills: [
+            { drillId: "reach-back-line-check", ruleId: "short-reach-back", tempo: i < 5 ? "slow" : i < 9 ? "medium" : "game", reps: 8, minutes: 5 },
+            { drillId: "spring-back-rhythm", ruleId: "short-reach-back", tempo: i < 5 ? "slow" : i < 9 ? "medium" : "game", reps: 8, minutes: 5 },
+          ],
+          completedAt: null,
+        }
+      : { day: 14, kind: "retest", tempo: null, minutes: 10, drills: [], completedAt: null },
+  );
+  return {
+    id: `plan-${planCounter}`,
+    createdAt: new Date(Date.UTC(2026, 10, planCounter, 10)).toISOString(),
+    sessionId: "guided-1",
+    style: "backhand",
+    fixes: [{ ruleId: "short-reach-back", title: "Reach-back looked short" }],
+    startScore: 58,
+    days,
+    retest: null,
+    endedAt: null,
+    ...overrides,
+  };
+}
+
 export async function resetDb(): Promise<void> {
   await db.liveSessions.clear();
   await db.guidedSessions.clear();
   await db.throws.clear();
+  await db.plans.clear();
   await db.analyses.clear();
   await db.settings.clear();
   await db.trainingItems.clear();

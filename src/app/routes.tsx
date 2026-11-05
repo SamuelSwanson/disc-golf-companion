@@ -25,6 +25,8 @@ export const router = createBrowserRouter([
       { path: "live/:id", lazy: async () => ({ Component: (await import("../features/live-coach/LiveSessionPage")).default }) },
       { path: "throws", lazy: async () => ({ Component: (await import("../features/throws/ThrowsPage")).default }) },
       { path: "resources", lazy: async () => ({ Component: (await import("../features/resources/ResourcesPage")).default }) },
+      { path: "progress", lazy: async () => ({ Component: (await import("../features/progress/ProgressPage")).default }) },
+      { path: "me", lazy: async () => ({ Component: (await import("../features/me/MePage")).default }) },
       { path: "settings", lazy: async () => ({ Component: (await import("../features/settings/SettingsPage")).default }) },
       { path: "*", lazy: async () => ({ Component: (await import("./NotFound")).default }) },
     ],

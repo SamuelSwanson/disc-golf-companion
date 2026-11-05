@@ -13,9 +13,10 @@
  *   "liveSessions": [ LiveSessionRecord, ... ]   // since schemaVersion 4; optional
  *   "guidedSessions": [ GuidedSessionRecord, ... ]   // since schemaVersion 5; optional
  *   "throws": [ ThrowRecord, ... ]   // since schemaVersion 6; optional
+ *   "plans": [ PlanRecord, ... ]   // since schemaVersion 7; optional
  * }
  *
- * Compatibility: `liveSessions`, `guidedSessions` and `throws` were added without changing the envelope
+ * Compatibility: `liveSessions`, `guidedSessions`, `throws` and `plans` were added without changing the envelope
  * (formatVersion stays 1). Older backups simply have none; older app versions ignore the extra keys.
  *
  * Design notes:
@@ -30,7 +31,7 @@ import { KEY_LABEL_EVENTS, THROW_EVENT_TYPES } from "../../core/events/types";
 import type { MeasurementUnit } from "../../core/measurements/types";
 import type { PoseFrame } from "../../core/pose/types";
 import { LIVE_VIEWS, TEMPOS } from "../../core/live/types";
-import type { GuidedSessionRecord, LiveSessionRecord, SettingsRecord, ThrowRecord, VideoAnalysisRecord } from "../types";
+import type { GuidedSessionRecord, LiveSessionRecord, PlanRecord, SettingsRecord, ThrowRecord, VideoAnalysisRecord } from "../types";
 
 export const BACKUP_APP_ID = "disc-golf-companion";
 export const BACKUP_FORMAT_VERSION = 1;
@@ -265,6 +266,31 @@ export const throwRecordSchema = z.looseObject({
     .nullable(),
 });
 
+// ---------- 2-week plans ----------
+
+const tempo = z.enum(TEMPOS);
+
+export const planRecordSchema = z.looseObject({
+  id: z.string().min(1).max(200),
+  createdAt: isoDate,
+  sessionId: z.string().max(200).nullable(),
+  style: z.enum(["backhand", "forehand"]),
+  fixes: z.array(z.looseObject({ ruleId: z.string(), title: z.string() })),
+  startScore: score100.nullable(),
+  days: z.array(
+    z.looseObject({
+      day: z.number().int().min(1).max(60),
+      kind: z.enum(["practice", "retest"]),
+      tempo: tempo.nullable(),
+      minutes: finite,
+      drills: z.array(z.looseObject({ drillId: z.string().min(1), ruleId: z.string().nullable(), tempo, reps: count, minutes: finite })),
+      completedAt: isoDate.nullable(),
+    }),
+  ),
+  retest: z.looseObject({ sessionId: z.string().max(200).nullable(), score: score100.nullable() }).nullable(),
+  endedAt: isoDate.nullable(),
+});
+
 // ---------- Envelope ----------
 
 /** First pass: checks the outer shape only. Records are validated one by one afterwards so
@@ -282,6 +308,8 @@ export const envelopeSchema = z.object({
   guidedSessions: z.array(z.unknown()).optional(),
   /** Added with database schema 6. Absent in older backups. */
   throws: z.array(z.unknown()).optional(),
+  /** Added with database schema 7. Absent in older backups. */
+  plans: z.array(z.unknown()).optional(),
 });
 
 export interface Backup {
@@ -297,6 +325,8 @@ export interface Backup {
   guidedSessions: GuidedSessionRecord[];
   /** Saved throws, e.g. from a TechDisc CSV (empty for backups made before schema 6). */
   throws: ThrowRecord[];
+  /** 2-week plans with their ticked-off days (empty for backups made before schema 7). */
+  plans: PlanRecord[];
 }
 
 // Compile-time check that the schema output still fits the stored record types.
@@ -312,3 +342,5 @@ const _guidedFits: SchemaFits<z.infer<typeof guidedSessionRecordSchema>, GuidedS
 void _guidedFits;
 const _throwFits: SchemaFits<z.infer<typeof throwRecordSchema>, ThrowRecord> = true;
 void _throwFits;
+const _planFits: SchemaFits<z.infer<typeof planRecordSchema>, PlanRecord> = true;
+void _planFits;
