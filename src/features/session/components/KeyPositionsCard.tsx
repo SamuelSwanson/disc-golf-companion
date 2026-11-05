@@ -73,7 +73,7 @@ export function KeyPositionsCard({ throws, aspect, drillIds = [] }: { throws: re
       </div>
       <Position p={shown} throws={throws} />
       <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
-        Flat (2D) estimates from one camera, the middle value of your test throws. The aims are early, hand-picked ranges.
+        The middle of your test throws, measured from one camera, so treat the numbers as rough. The aims are still being tuned.
       </p>
     </Card>
   );
