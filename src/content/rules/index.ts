@@ -14,6 +14,9 @@
  * (power pocket, hips fire) or that needs release have a `windowVariant` reading a multi-frame
  * window instead; the engine prefers it when the single-frame event is weak (see ruleTypes.ts).
  *
+ * DRILLS: `drillIds` best first. The easy no-equipment drills added for issue #60
+ * (src/content/drills/easy-fixes.ts, awaiting the owner's review) go after the existing ones.
+ *
  * Template placeholders: {value} = formatted value of the first trigger, {abs} = the same but
  * without a minus sign, {value2} = the second trigger's value, {label} = the measurement label.
  */
@@ -266,7 +269,7 @@ export const COACHING_RULES: CoachingRule[] = [
       insufficient: "The time from plant to brace looked long, but the timing is too imprecise at this frame rate or event quality to interpret.",
     },
     caveat: DISTANCE_CAVEAT,
-    drillIds: ["one-step-brace", "plant-and-freeze"],
+    drillIds: ["one-step-brace", "plant-and-freeze", "front-leg-block-steps", "forehand-step-and-stick"],
     why: "Short-approach throws let you practise firming up the plant leg quickly.",
     followUpCheck: "Film 5 throws in slow motion (120 fps or more); mark plant and brace and compare the interval.",
   },
@@ -287,7 +290,7 @@ export const COACHING_RULES: CoachingRule[] = [
       insufficient: "Your reach-back may have been short, but the wrist tracking is too uncertain to say.",
     },
     caveat: "Many players throw well with a shorter reach; " + DISTANCE_CAVEAT.toLowerCase(),
-    drillIds: ["reach-back-line-check"],
+    drillIds: ["reach-back-line-check", "shoulder-turn-reaches", "long-arm-reach-swings"],
     why: "This drill practises a straight, full reach along the target line at slow speed.",
     followUpCheck: "Film 5 throws from the side; compare reach-back distance with this clip.",
   },
@@ -312,7 +315,7 @@ export const COACHING_RULES: CoachingRule[] = [
         "Your arm may have stayed near full reach-back for a while, but at this frame rate or tracking quality the timing is too uncertain to say.",
     },
     caveat: DISTANCE_CAVEAT,
-    drillIds: ["spring-back-rhythm"],
+    drillIds: ["spring-back-rhythm", "bounce-back-swings", "step-reach-go"],
     why: "A spoken 'plant – reach – GO' count trains the arm to turn around at the back straight away.",
     followUpCheck: "Film 5 throws from the side at 120 fps or more; compare the reach-back hold time with this clip.",
   },
@@ -456,7 +459,7 @@ export const COACHING_RULES: CoachingRule[] = [
     },
     caveat: "2D angles depend on camera angle. " + DISTANCE_CAVEAT,
     viewCaveats: { side: ARM_ANGLE_SIDE_CAVEAT },
-    drillIds: ["elbow-up-band-pulls", "pocket-pause-throws"],
+    drillIds: ["elbow-up-band-pulls", "pocket-pause-throws", "pocket-box-holds", "box-shape-pulls"],
     why: "Slow band pulls let you rehearse the elbow staying up and away from your side through the pocket.",
     followUpCheck: "Film 5 throws from behind; compare the upper arm vs torso angle in the power pocket with this clip.",
     windowVariant: {
@@ -549,7 +552,7 @@ export const COACHING_RULES: CoachingRule[] = [
       insufficient: "The marked rotation order suggests the shoulders led, but the timing is too imprecise to interpret.",
     },
     caveat: DISTANCE_CAVEAT,
-    drillIds: ["hips-lead-rotations"],
+    drillIds: ["hips-lead-rotations", "folded-arm-hip-turns", "hip-lead-step-turns", "forehand-hips-first-shadows"],
     why: "Slow rotations help you feel the hips start the turn before the shoulders.",
     followUpCheck: "Film 5 throws from behind at 120 fps or more; mark pelvis and torso rotation starts and compare the order.",
     // Both rotation-start events are only ever estimates unless marked, so the whole-turn delay
@@ -584,7 +587,7 @@ export const COACHING_RULES: CoachingRule[] = [
       insufficient: "The marked events suggest the arm moved first, but the timing is too imprecise to interpret.",
     },
     caveat: DISTANCE_CAVEAT,
-    drillIds: ["hips-lead-rotations", "pocket-pause-throws"],
+    drillIds: ["hips-lead-rotations", "pocket-pause-throws", "half-turn-pause-swings", "chest-hug-turns"],
     why: "Practising the hips → shoulders → arm order at slow speed makes the sequence easier to feel.",
     followUpCheck: "Film 5 throws from behind in slow motion; mark torso and arm events and compare the order.",
   },
@@ -608,7 +611,7 @@ export const COACHING_RULES: CoachingRule[] = [
     },
     caveat:
       "Elbow care: forehand throwers report more elbow problems than backhand throwers, and an arm-led forehand asks the elbow to do the work. Ease off and rest if the inner elbow aches. " + DISTANCE_CAVEAT,
-    drillIds: ["forehand-rocker-throws", "hips-lead-rotations"],
+    drillIds: ["forehand-rocker-throws", "hips-lead-rotations", "chest-hug-turns", "forehand-disc-waits"],
     why: "Rocking the weight back and onto the front leg before the arm moves makes the body-first order easy to feel.",
     followUpCheck: "Film 5 forehands from behind in slow motion; mark torso and arm events and compare the order.",
   },
@@ -633,7 +636,7 @@ export const COACHING_RULES: CoachingRule[] = [
         "Your hips may have started turning before the plant, but the timing isn't precise enough in this clip to say (filming in slow motion, 120 fps or more, helps).",
     },
     caveat: DISTANCE_CAVEAT,
-    drillIds: ["plant-and-freeze", "hips-lead-rotations"],
+    drillIds: ["plant-and-freeze", "hips-lead-rotations", "land-then-turn", "hip-lead-step-turns", "forehand-stride-turn"],
     why: "Planting first and only then letting the hips go teaches the plant to start the throw.",
     followUpCheck: "Film 5 throws in slow motion (120 fps or more); mark plant and hips fire and compare the timing.",
   },
@@ -663,7 +666,7 @@ export const COACHING_RULES: CoachingRule[] = [
         "Your hips may have fired late compared with your reach-back or power pocket, but the timing isn't precise enough in this clip to say (filming in slow motion, 120 fps or more, helps).",
     },
     caveat: DISTANCE_CAVEAT,
-    drillIds: ["hips-lead-rotations", "pocket-pause-throws"],
+    drillIds: ["hips-lead-rotations", "pocket-pause-throws", "reach-and-hips-together", "step-reach-turn", "forehand-disc-waits", "forehand-stride-turn"],
     why: "Slow rotations help you feel the hips starting the turn before the arm pulls through.",
     followUpCheck: "Film 5 throws in slow motion (120 fps or more); mark full reach-back, hips fire and the power pocket and compare the timing.",
   },
@@ -684,7 +687,7 @@ export const COACHING_RULES: CoachingRule[] = [
       insufficient: "Your final stride may have been short, but the foot tracking is too uncertain to say.",
     },
     caveat: "Standstill throws naturally have a short stride. " + DISTANCE_CAVEAT,
-    drillIds: ["x-step-rhythm-walkthrough", "approach-speed-ramp"],
+    drillIds: ["x-step-rhythm-walkthrough", "approach-speed-ramp", "long-step-freeze", "cross-step-plant-walks"],
     why: "Walking through the X-step builds a repeatable final stride.",
     followUpCheck: "Film 5 approach throws from the side; compare stride length and how consistent it is.",
   },

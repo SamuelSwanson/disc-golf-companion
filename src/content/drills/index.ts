@@ -8,6 +8,7 @@ import { BACKHAND_TENNIS_DRILLS, FOREHAND_PITCHING_DRILLS, WORKOUT_DRILLS } from
 import { LIVE_SCRIPTS_FOOTWORK } from "./live-scripts-footwork";
 import { LIVE_SCRIPTS_ARM } from "./live-scripts-arm";
 import { LIVE_SCRIPTS_FOREHAND } from "./live-scripts-forehand";
+import { EASY_FIX_DRILLS } from "./easy-fixes";
 
 export interface DrillSummary {
   id: string;
@@ -28,6 +29,7 @@ export const ALL_DRILLS: Drill[] = [
   ...FOREHAND_PITCHING_DRILLS,
   ...BACKHAND_TENNIS_DRILLS,
   ...WORKOUT_DRILLS,
+  ...EASY_FIX_DRILLS,
 ].map((d) =>
   !d.live && LIVE_SCRIPTS[d.id] ? { ...d, live: LIVE_SCRIPTS[d.id] } : d,
 );

@@ -157,7 +157,7 @@ describe("full reach-back card: hold time span", () => {
     expect(card.flag).toBe("worth-a-look");
     expect(card.observationIds).toContain("reach-back-drag");
     expect(card.details).toContain("Full reach-back held for about 180 ms — held too long (frames 40–61). App target 80 ms or less — outside the app's watch range.");
-    expect(card.drillIds).toEqual(["spring-back-rhythm"]);
+    expect(card.drillIds).toEqual(["spring-back-rhythm", "bounce-back-swings"]);
     expect(card.annotations.some((a) => a.kind === "marker" && a.text === "Held back")).toBe(true);
   });
 

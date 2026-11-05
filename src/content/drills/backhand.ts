@@ -407,15 +407,20 @@ export const BACKHAND_DRILLS: Drill[] = [
     objective: "Feel the elbow lead the pull and stay ahead of the chest line, instead of falling back behind it as the body turns.",
     skillLevel: "intermediate",
     stage: "no-throw",
-    equipment: ["No disc for the first reps", "A pool noodle or other soft foam tube", "A partner, or a chair to rest the foam on", "Phone behind you (optional)"],
+    equipment: [
+      "No disc for the first reps",
+      "Optional marker: a towel, a pool noodle, or nothing",
+      "A chair or a partner to hold the marker, only if you use one",
+      "Phone on a stand (optional)",
+    ],
     setup:
-      "Take your plant position with no approach. Rest the soft foam (or have a partner hold it at arm's length) just behind the path your throwing elbow takes through the pocket — where the elbow would end up if it fell back behind the line through both shoulders.",
+      "Take your plant position with no approach. If you like a marker, drape a towel over a chair back, or rest a pool noodle on it, just behind the path your throwing elbow takes through the pocket: where the elbow would end up if it fell back behind the line through both shoulders. With no marker, just watch the elbow.",
     steps: [
-      "Reach back slowly, then pull through at about a quarter of your normal speed.",
-      "Lead with the elbow: as your hips and chest turn, keep the elbow on or ahead of your chest line, so the upper arm stays roughly square to it (about 90° or more).",
-      "If the elbow brushes the foam, it has drifted back behind the chest line — reset and go slower.",
-      "Stop in the power pocket for a second and check where the elbow is, then finish the motion slowly.",
-      "After 5 clean reps in a row, remove the foam and make 5 easy throws into a net with the same feeling.",
+      "Reach back slowly. Then pull through at about a quarter of your normal speed.",
+      "Lead with the elbow. As your hips and chest turn, keep the elbow on or ahead of your chest line, so the upper arm stays roughly square to it (about 90° or more).",
+      "With a marker: if the elbow brushes it, it has drifted back behind the chest line. Reset and go slower. With no marker, the coach's elbow cue tells you the same.",
+      "Stop in the power pocket for a second and check where the elbow is. Then finish the motion slowly.",
+      "After 5 clean reps in a row, put the marker away. If you have a net or an open field, make 5 easy throws with the same feeling.",
     ],
     commonMistakes: [
       "Turning the chest so fast that the arm is left behind.",
@@ -425,8 +430,8 @@ export const BACKHAND_DRILLS: Drill[] = [
     safety: [
       WARM_UP,
       STOP_WITH_PAIN,
-      "Use only soft foam as the marker — nothing hard or sharp.",
-      "Make only slow, dry reps while a partner is close; they move well away before any real throw.",
+      "If you use a marker, use only something soft (a towel or a pool noodle), nothing hard or sharp.",
+      "If a partner holds the marker, make only slow, dry reps while they are close; they move well away before any real throw.",
       NET_OK,
     ],
     dosage: { reps: "2 sets of 6 slow reps, then 5 easy throws", duration: "10 minutes", frequency: "2 sessions a week" },

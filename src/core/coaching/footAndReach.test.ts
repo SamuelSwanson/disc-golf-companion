@@ -84,7 +84,7 @@ describe("reach-back-drag", () => {
     expect(o.explanation).toContain("Your arm stayed near full reach-back for about 180 ms.");
     expect(o.explanation).toContain("reaching back for only a split second and letting it spring forward");
     expect(o.explanation).not.toMatch(VERDICT);
-    expect(r.recommendations.map((x) => x.drillId)).toEqual(["spring-back-rhythm"]);
+    expect(r.recommendations.map((x) => x.drillId)).toEqual(["spring-back-rhythm", "bounce-back-swings"]);
     expect(getDrill("spring-back-rhythm")!.relatedMeasurementIds).toContain("reach-back-hold-time");
   });
 
