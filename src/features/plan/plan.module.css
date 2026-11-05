@@ -58,6 +58,21 @@
 .beforeAfter small { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); margin-bottom: var(--space-1); }
 .arrow { font-size: 2rem; color: var(--text-muted); }
 
+/* ---------- A plan day running hands-free (/day): read from a few metres away ---------- */
+.run { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); max-width: 640px; width: 100%; margin-inline: auto; text-align: center; }
+.run > .title { align-self: stretch; }
+.runHeader { display: flex; flex-direction: column; gap: var(--space-1); width: 100%; }
+.runTitle { margin: 0; font-size: clamp(1.5rem, 1.2rem + 1.6vw, 2.1rem); font-weight: 850; letter-spacing: -0.03em; line-height: 1.1; }
+.runMeta { margin: 0; color: var(--text-muted); font-weight: 650; font-variant-numeric: tabular-nums; }
+.repCount { margin: 0; font-size: clamp(2.6rem, 2rem + 4vw, 4rem); font-weight: 850; line-height: 1; letter-spacing: -0.04em; color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.repCount small { font-size: 0.4em; font-weight: 650; letter-spacing: 0; color: var(--text-muted); }
+.cue { margin: 0; min-height: 1.3em; font-size: clamp(1.3rem, 1rem + 2vw, 2rem); font-weight: 750; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
+.dayBar { width: 100%; height: 10px; border-radius: var(--radius-pill); background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
+.dayBar > div { height: 100%; background: var(--brand-gradient); border-radius: inherit; transition: width 0.3s ease; }
+.start:disabled { opacity: 0.6; cursor: default; filter: none; }
+button.start { border: 0; cursor: pointer; font: inherit; font-size: 1.1rem; font-weight: 700; }
+.quiet:disabled { opacity: 0.5; cursor: default; }
+
 @media (max-width: 420px) {
   .strip { gap: 3px; }
   .cell { min-height: 28px; font-size: 0.64rem; border-radius: 6px; }

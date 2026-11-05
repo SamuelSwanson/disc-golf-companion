@@ -1,6 +1,6 @@
 # Guided Session
 
-Status: built in the web app (issues #47–#51, quiet coach #53), **not yet tried on a real camera or phone**. Last updated 2026-11-04.
+Status: built in the web app (issues #47–#51, quiet coach #53, plan days #57), **not yet tried on a real camera or phone**. Last updated 2026-11-05.
 
 ## Why
 Testers said filming and uploading is a chore, and most people have no tripod. The Guided Session is the main flow now: a hands-free, audio-led session of about 10 minutes. You only look at the screen at the end. It's built in the web app first so it can be tried on a computer and shared with testers easily; mobile comes later.
@@ -8,11 +8,12 @@ Testers said filming and uploading is a chore, and most people have no tripod. T
 ## The quiet coach (#53)
 A chatty voice gets annoying, so every spoken line follows these rules:
 - A line is a few words (5 or fewer where possible, never more than 8). No greetings, recaps or chains of praise.
-- The voice only speaks when you have to act: move, turn, throw, start, stop. It never explains why.
+- The voice only speaks when you have to act: move, turn, throw, start, stop. It never explains why. The one exception is a drill's how-to (below).
 - Scores, reasons, numbers and detail go on the screen (the caption under the camera, the drill card, the results), not into the voice.
 - Drills: at most one cue per rep, only when something is off. A good rep gets silence, or short praise now and then (the first clean rep, then every third). The same fault on two reps in a row is said once, then the coach stays quiet for a rep (`src/core/live/engine.ts`). Every drill cue is at most 6 words (checked by the content schema).
+- **Drill instructions are read out** (owner decision, 2026-11-05, reversing that part of #53): the person stands metres from the phone with the camera on them and can't read the screen. Every time a drill starts, the coach reads its how-to (the Live Coach script view's `instructions`) in full, then the drill's safety line (once per drill), then the short start line ("Slow. Go."). No filler: no "That's set up", no intro, no "We'll start slow". Raising a hand or saying "next" during this skips the rest and starts the reps, so people who know the drill aren't stuck listening. This is the only long speech; the same applies on the Live Coach page (its "Start now" button skips the brief there).
 
-In code, a line is `{ say, show }` (`Spoken` in `plan.ts`): `say` is what the voice says, `show` the full text on screen (an empty `say` is only shown). The session report logs only what was said.
+In code, a line is `{ say, show }` (`Spoken` in `plan.ts`): `say` is what the voice says, `show` the full text on screen (an empty `say` is only shown). A drill's how-to lines are marked `long`; the session report logs them as `brief` and everything else said as `say`, and the tests check every `say` line's length.
 
 | When | Said | Shown |
 |---|---|---|
@@ -26,7 +27,7 @@ In code, a line is `{ say, show }` (`Spoken` in `plan.ts`): `say` is what the vo
 | After 3 throws | "Turn your back to me." | "That's the side view done. Now 3 from behind." |
 | Never turned | "Skipping the back view." | Why |
 | Plan | "Test done." (+ "Drill one or two?" with spoken commands) | Score, main thing to work on, the drills, how to move on |
-| Drill | "Drill one: Pocket-Pause Throws." (+ the turn), then "Slow. Go." | Intro, safety line, instructions (they stay on the drill card) |
+| Drill | "Drill one: Pocket-Pause Throws." (+ the turn), then **the drill's instructions and safety line, read out in full**, then "Slow. Go." | The same instructions and safety line (they stay on the drill card) |
 | Tempo ladder | "Faster now." / "Game speed now." | The tempo on the drill card |
 | Drill done | "Drill done." | "Say one more to go again." |
 | Retest | "Retest. Back to your spot." (+ the turn) | |
@@ -41,7 +42,7 @@ In code, a line is `{ say, show }` (`Spoken` in `plan.ts`): `say` is what the vo
 
    Nobody has to pick anything: hand, style and camera angle start on "worked out automatically". The intro's "Set them myself" opens the old pickers ("Start the test throws" side-on or back to the phone); picking one there makes it your choice (and stops the coach changing it), and "Work them all out for me again" hands them back.
 3. **Plan.** The voice says "Test done."; the screen shows your score ("62 out of 100: 58 from the side, 66 from behind"), the main thing to work on (from both views), and two drills.
-4. **Drills.** Each runs in a view that needs no turn when it can (you're still in the second test view); otherwise the voice says how to turn ("Turn your back to me."). If you still clearly stand the old way a few seconds after that, it says the turn once more and waits up to 8 s (the retest does the same). The voice says the drill's name, then "Slow. Go." (or "Go."); the drill's instructions stay on the drill card. Coached-sequence drills go slow → medium → game speed ("Faster now.", "Game speed now.").
+4. **Drills.** Each runs in a view that needs no turn when it can (you're still in the second test view); otherwise the voice says how to turn ("Turn your back to me."). If you still clearly stand the old way a few seconds after that, it says the turn once more and waits up to 8 s (the retest does the same). The voice says the drill's name, then reads the drill's instructions and safety line, then "Slow. Go." (or "Go."); raising a hand or "next" skips the reading. The instructions also stay on the drill card. Coached-sequence drills go slow → medium → game speed ("Faster now.", "Game speed now.").
 5. **Retest: the same views again** (3 + 3, starting with the view you're in after the drills; only the views the test throws scored), then **before/after** (said: "Up 9. Check your phone." for a clear change, else "Done. Check your phone."; shown: the combined score, whether the change is bigger than your throw-to-throw wobble, a Side / Back breakdown, and what changed per target range). The summary is saved to the history (no video, no pose frames), with each view's own scores.
 
 **Your angles** (on the summary, under the score): the test throws at five key positions: reach-back, plant, power pocket, release, finish. Chips across the top (a dot for the worst status there), one stick figure of your pose at that moment (from the view that sees it best, the throw with the middle value) with angle arcs, and up to three rows: Leg (front-knee bend at plant), Hips (upper-body lean over the hips at plant and release) and Arm (upper arm vs torso in the power pocket, arm straight through at release). Each row is the middle value of that view's throws, judged against the ideal range (On target / Close / Fix); Close and Fix link to a drill from the coaching rule on that range. Reach-back and finish have no angle ranges yet, so they show only the figure. Nothing extra is saved to the history.
@@ -66,14 +67,23 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 | History table | `guidedSessions` (database version 5), included in backups. Per-view scores (`views`, `viewChanges`) are optional fields, so older one-view sessions still load |
 | 2-week plan generator, plan progress | `src/core/plan/` (issue #55) |
 | Today screen, "Make my 2-week plan" | `src/features/plan/` (issue #56); home (`/`) shows Today while a plan runs |
-| Plans table | `plans` (database version 7: plan + each day's `completedAt`), included in backups |
+| Plans table | `plans` (database version 7: plan + each day's `completedAt`, and a hands-free day's `summary`), included in backups |
+| A plan day run hands-free | `/day`: `src/features/plan/DayPage.tsx` (issue #57), the controller's plan-day mode (`setPlanDay`, `beginDay`, `finishDay`), `finishPlanDay` in `src/data/repositories/plans.ts` |
 
 ## The 2-week plan
 After the throw test, "Make my 2-week plan" writes 13 practice days and a day-14 retest for the top 1–2 fixes, saves it and goes to Today.
 - Every practice day: about 10 minutes, 2–3 drills, easy and **no equipment** (only drills whose `drillGear()` is `["none"]`, with a Live Coach script, not "advanced", not a workout). No rest or light days.
 - Tempo: slow (days 1–5) → medium (6–9) → game speed (10–13). Reps per drill are capped (slow 8, medium and game 10) and sized so the day fits about 10 minutes.
 - Drills per fix: the rule's own drills, then drills on the same measurements, topped up with drills on the same topics to at least 4. The first fix's drills rotate two a day (each drill on two days running), the second fix adds one, avoiding yesterday's. Two fixes with fewer than 6 drills between them share one rotation, two a day.
-- A day is ticked off by hand ("Mark today done") for now; issue #57 runs a whole day hands-free and ticks it off. Day 14's Start opens `/session`; a throw test saved after day 13 finishes the plan with a before → after, and its summary offers the next plan.
+- Today's Start runs the day hands-free (below) and ticks it off at the end. "Mark today done" is still there as a quiet fallback (no camera, say). Day 14's Start opens `/session`; a throw test saved after day 13 finishes the plan with a before → after, and its summary offers the next plan.
+
+### A plan day, hands-free (`/day`, issue #57)
+Start on Today opens `/day` and starts straight away (the tap also primes the voice; opened directly, `/day` shows the day and one Start). It's the Guided Session controller in a "plan day" mode (`setPlanDay`): no test throws, no plan screen, no retest, and only the live pose model is loaded.
+1. **Setup + drill 1.** "Phone up. Step back." then "First: Hip-Hinge Posture Holds." and how to stand for that drill's view ("Turn side-on to me."; the phone never moves). The usual setup corrections ("Step back.", "Come closer.") follow until you're in frame. The first drill runs in its first (most useful) view; each later drill in the view you're already in when it can, otherwise the turn line.
+2. **Each drill.** The how-to and safety line are read out in full, then "Slow. Go." (coached-sequence drills: the day's tempo, kept for the whole drill, no slow → game ladder) or "Go." (holds and other drills). The plan's rep count is the target. Live cues as in any drill (at most one per rep). Two reps from the end, "Last two." when that rep got no cue of its own. When the reps are done it moves on by itself: "Next: Reach-Back Line Check." (+ the turn if needed), and so on. Raise a hand / "next" / Skip: during the how-to, skips it; during setup or reps, ends that drill.
+3. **End.** "Day four done." The day is ticked off (`completedAt`) with a small summary on the day (`summary`: start and end time, reps / target / done or skipped per drill; no video, no pose frames), and the Day-done screen shows (the strip, minutes practised, "Start day 5 now"). Ending with no reps at all says "Done." and doesn't tick the day off. Pause → "End the day here" ends early (ticked off if any reps were made).
+
+Said lines on a plan day are 5 words or fewer (the how-to aside); drill names are said short (at most three words, no "(Live)" or "(Tennis Style)"). The screen while it runs: the drill name, "Drill 1 of 3 · slow", "3 of 8" reps, the last cue big, a bar for the day's reps, Pause (and a quiet Skip).
 
 ## Placeholder numbers to tune with real throws
 - Throw trigger: peak wrist speed ≥ 3 body-heights/s. It then waits for the follow-through to finish (both wrists below 1 body-height/s for 0.4 s, or 1.5 s after the peak at most) and traces the arm motion back to where it started (the reach-back; short pauses under 0.25 s, like turning at full reach-back, don’t end it; at most 2.5 s back). Cooldown 1.5 s after that. **If it misses throws**, the "score the last 3 seconds" button (or saying "you missed it") is the fallback.

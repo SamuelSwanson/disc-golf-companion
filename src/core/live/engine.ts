@@ -97,6 +97,8 @@ export interface EngineOptions {
   freeReps?: boolean;
   /** Measured speech start delay (ms). */
   speechLatencyMs?: number;
+  /** Reps to do, in place of the view's own repTarget (a 2-week plan day sets its own). */
+  repTarget?: number;
 }
 
 export const ENGINE_PARAMS = {
@@ -140,6 +142,8 @@ export class LiveViewEngine {
   private repLiveFault: string | null = null;
   private prevRepLiveFault: string | null = null;
   private latencyMs: number;
+  /** Reps that complete the view. */
+  readonly target: number;
   readonly reps: RepResult[] = [];
 
   constructor(
@@ -155,6 +159,7 @@ export class LiveViewEngine {
     this.checks = script.checks.filter((c) => c.views.includes(v.view)).map((c) => resolveLiveCheck(c, ctx.style, v.view));
     this.throttler = throttler ?? new CueThrottler();
     this.latencyMs = opts.speechLatencyMs ?? 250;
+    this.target = opts.repTarget ?? v.repTarget;
     if (script.repType === "sequence") {
       if (!script.sequence) throw new Error("A sequence drill needs `sequence`");
       // Per-view step detectors and ready position (detectByView / readyByView).
@@ -321,14 +326,14 @@ export class LiveViewEngine {
     return {
       phase,
       count: this.count,
-      target: this.view.repTarget,
+      target: this.target,
       signal,
       personVisible,
       checks: states,
       focus,
       rep,
       cue,
-      viewComplete: this.count >= this.view.repTarget,
+      viewComplete: this.count >= this.target,
       sequence: seqStatus,
     };
   }

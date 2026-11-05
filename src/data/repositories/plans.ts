@@ -4,7 +4,7 @@
  */
 import { completeNextDay } from "../../core/plan/progress";
 import { db } from "../db";
-import type { PlanRecord } from "../types";
+import type { PlanDaySummary, PlanRecord } from "../types";
 
 /** Saves a new plan and ends any plan still running (in one transaction). */
 export async function startPlan(plan: PlanRecord): Promise<void> {
@@ -27,6 +27,24 @@ export async function latestPlan(): Promise<PlanRecord | null> {
 export async function currentPlan(): Promise<PlanRecord | null> {
   const p = await latestPlan();
   return p && p.endedAt === null ? p : null;
+}
+
+export async function getPlan(id: string): Promise<PlanRecord | null> {
+  return (await db.plans.get(id)) ?? null;
+}
+
+/**
+ * A practice day run hands-free (issue #57) is over: ticks it off (keeping an earlier tick) and
+ * keeps its summary. Returns the updated plan (null if there is no such plan or day).
+ */
+export async function finishPlanDay(id: string, day: number, summary: PlanDaySummary, at: Date = new Date()): Promise<PlanRecord | null> {
+  return db.transaction("rw", db.plans, async () => {
+    const plan = await db.plans.get(id);
+    if (!plan?.days.some((d) => d.day === day)) return null;
+    const next: PlanRecord = { ...plan, days: plan.days.map((d) => (d.day === day ? { ...d, completedAt: d.completedAt ?? at.toISOString(), summary } : d)) };
+    await db.plans.put(next);
+    return next;
+  });
 }
 
 /** Newest first. */

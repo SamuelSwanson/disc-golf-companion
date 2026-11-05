@@ -6,11 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getDrill } from "../../../content/drills";
 import { makeSyntheticThrow } from "../../../core/events/testing/syntheticThrow";
-import { makePose } from "../../../core/live/testing/synthetic";
+import { makePose, transformPose } from "../../../core/live/testing/synthetic";
 import { makeStance } from "../../../core/session/testing/syntheticStance";
-import type { Landmark } from "../../../core/pose/types";
+import type { LiveViewEngine } from "../../../core/live";
+import { LM, type Landmark } from "../../../core/pose/types";
 import { db } from "../../../data/db";
-import { resetDb } from "../../../data/testing/fixtures";
+import { makePlan, resetDb } from "../../../data/testing/fixtures";
 import { GuidedSessionController, TEST_THROWS, TEST_VIEWS, type SessionSnapshot } from "./controller";
 
 const synthetic = makeSyntheticThrow({ fps: 60, style: "backhand", handedness: "right", targetDirection: "image-right" });
@@ -26,7 +27,9 @@ vi.mock("./analyseThrow", async (importOriginal) => {
 interface Internals {
   analyser: unknown;
   ring: unknown;
+  engine: LiveViewEngine | null;
   beginThrowSetup(): void;
+  beginDay(): void;
   onPose(l: Landmark[] | null, t: number): void;
   onHeard(text: string): void;
 }
@@ -128,6 +131,11 @@ describe("GuidedSessionController", () => {
         // Set up, briefed, and coaching reps.
         await stand(c, x, (s) => s.stage === "drill" && s.drillHud !== null, 60000);
         expect(c.getSnapshot().drillHud).toMatchObject({ count: 0, target: planned.drills[0]!.repTarget });
+        // The how-to was read out in full (the person can't read the screen), then the short start line.
+        const script = getDrill(planned.drills[0]!.id)!.live!;
+        const log = c.report().log;
+        expect(log.filter((e) => e.kind === "brief").map((e) => e.detail)).toEqual([script.views[planned.drills[0]!.viewIndex]!.instructions, script.safety]);
+        expect(log.filter((e) => e.kind === "say").at(-1)?.detail).toMatch(/^(Slow\. )?Go\.$/);
         for (let ms = 0; ms < 1500 && c.getSnapshot().plan!.drills[0]!.status === "now"; ms += FRAME) {
           x.onPose(makePose({ rightWrist: { x: 0.45, y: 0.05 } }), (clock += FRAME));
           await vi.advanceTimersByTimeAsync(FRAME);
@@ -536,4 +544,129 @@ describe("GuidedSessionController", () => {
     expect(JSON.stringify(r)).not.toMatch(/ImageBitmap|data:image/);
     c.dispose();
   }, 30000);
+});
+
+describe("a plan day (issue #57)", () => {
+  /** Side-on to the phone, upright. */
+  const sideOn = () => makeStance({ bodyDeg: 0, headDeg: 90 });
+  /** Side-on, the trunk leaning `deg` forward from the hips (the hip-hinge hold). */
+  const leaning = (deg: number) => () => {
+    const l = sideOn();
+    const mid = (a: number, b: number) => ({ x: (l[a]!.x + l[b]!.x) / 2, y: (l[a]!.y + l[b]!.y) / 2 });
+    const sh = mid(LM.leftShoulder, LM.rightShoulder), hp = mid(LM.leftHip, LM.rightHip);
+    const dx = ((hp.y - sh.y) * Math.tan((deg * Math.PI) / 180)) / (16 / 9);
+    // Everything above the hips (face, shoulders, arms) moves forward.
+    return l.map((p, i) => (i < LM.leftHip ? { ...p, x: p.x + dx } : p));
+  };
+  /** Side-on and closer: head to hips fill the picture (upper-body drills). */
+  const upperBody = () => {
+    const l = transformPose(sideOn(), 2);
+    return transformPose(l, 1, 0, 0.78 - (l[LM.leftHip]!.y + l[LM.rightHip]!.y) / 2);
+  };
+  const said = (c: GuidedSessionController) => c.report().log.filter((e) => e.kind === "say").map((e) => e.detail);
+  const HINGE = "hip-hinge-posture-holds", REACH = "reach-back-line-check";
+
+  async function startDay(drills: { drillId: string; reps: number }[], day = 4) {
+    const plan = makePlan();
+    await db.plans.put(plan);
+    const { c, x } = setupController();
+    c.setPlanDay({ planId: plan.id, day, tempo: "slow", drills });
+    x.beginDay();
+    return { c, x, plan };
+  }
+
+  it("runs the day's drills hands-free (no test throws), at the day's tempo and reps, then ticks the day off", async () => {
+    const { c, x, plan } = await startDay([
+      { drillId: HINGE, reps: 3 },
+      { drillId: REACH, reps: 4 },
+    ]);
+    let s = c.getSnapshot();
+    expect(s.stage).toBe("setup");
+    expect(s.plan!.drills.map((d) => [d.id, d.repTarget, d.view, d.status])).toEqual([
+      [HINGE, 3, "side", "now"],
+      [REACH, 4, "side", "todo"],
+    ]);
+
+    // Drill one: set up, the how-to read out in full, then the reps (a hold: no tempo).
+    await stand(c, x, (st) => st.stage === "drill" && st.drillHud !== null, 60000, sideOn);
+    expect(c.getSnapshot().drillHud).toMatchObject({ count: 0, target: 3, tempo: null });
+    const hinge = getDrill(HINGE)!.live!;
+    expect(c.report().log.filter((e) => e.kind === "brief").map((e) => e.detail)).toEqual([hinge.views[0]!.instructions, hinge.safety]);
+    expect(said(c)).toEqual(["Phone up. Step back.", "First: Hip-Hinge Posture Holds.", "Turn side-on to me.", "Go."]);
+
+    // Three holds: stand tall, hinge and hold for five seconds, stand tall again. The coach moves
+    // on by itself once the plan's reps are done.
+    for (let r = 0; r < 3; r++) {
+      await stand(c, x, (st) => st.stage !== "drill", 1500, sideOn);
+      await stand(c, x, (st) => st.stage !== "drill" || st.drillHud!.count > r, 8000, leaning(20));
+    }
+    await stand(c, x, (st) => st.drillIndex === 1, 10000, sideOn);
+    s = c.getSnapshot();
+    expect(s.plan!.drills[0]).toMatchObject({ status: "done", reps: 3 });
+
+    // Drill two: same view, so no turn; "next" during its how-to skips the rest of it and starts the reps.
+    await stand(c, x, (st) => st.stage === "talking" && c.report().log.at(-1)?.kind === "brief", 60000, upperBody);
+    c.command({ kind: "next" });
+    expect(c.getSnapshot().stage).toBe("drill");
+    await stand(c, x, (st) => st.drillHud !== null, 2000, upperBody);
+    // The day's tempo, not a slow → game ladder, and the plan's reps.
+    expect(c.getSnapshot().drillHud).toMatchObject({ target: 4, tempo: "slow" });
+    expect(said(c)).toContain("Next: Reach-Back Line Check.");
+    expect(said(c).filter((l) => l === "Turn side-on to me.")).toHaveLength(1);
+
+    // "Next" during the reps ends the drill; it was the last one, so the day is over.
+    c.command({ kind: "next" });
+    s = c.getSnapshot();
+    expect(s.stage).toBe("results");
+    expect(s.plan!.drills[1]).toMatchObject({ status: "skipped", reps: 0 });
+    expect(s.caption).toBe("Day 4 done: 3 reps.");
+    const spoken = said(c);
+    expect(spoken.at(-1)).toBe("Day four done.");
+    // The quiet coach: every line said (the how-to aside) is a few words; never a test throw.
+    for (const l of spoken) expect(l.split(/\s+/).length, l).toBeLessThanOrEqual(5);
+    expect(spoken.filter((l) => /^Throw /.test(l))).toEqual([]);
+    expect(c.report().log.filter((e) => e.kind === "stage").map((e) => e.detail)).not.toContain("throwing");
+    expect(s.before).toEqual([]);
+
+    // Ticked off, with a small summary (no video, no pose frames).
+    vi.useRealTimers();
+    await vi.waitFor(() => expect(c.getSnapshot().saved).toBe("saved"));
+    const day = (await db.plans.get(plan.id))!.days[3]!;
+    expect(day.completedAt).not.toBeNull();
+    expect(day.summary!.drills).toEqual([
+      { drillId: HINGE, reps: 3, target: 3, status: "done" },
+      { drillId: REACH, reps: 0, target: 4, status: "skipped" },
+    ]);
+    expect(await db.guidedSessions.count()).toBe(0);
+    c.dispose();
+  }, 120000);
+
+  it("says 'Last two.' when the rep two from the end got no cue of its own", async () => {
+    const { c, x } = await startDay([{ drillId: REACH, reps: 4 }]);
+    await stand(c, x, (st) => st.stage === "talking" && c.report().log.at(-1)?.kind === "brief", 60000, upperBody);
+    c.command({ kind: "next" });
+    const e = x.engine!;
+    const step = e.step.bind(e);
+    // A clean second rep (no cue), as the engine would report it.
+    let fake = true;
+    e.step = (l, t) => {
+      const out = step(l, t);
+      if (!fake) return out;
+      fake = false;
+      return { ...out, count: 2, rep: { view: "side", index: 2, startMs: t - 2000, endMs: t, checks: [] }, cue: null };
+    };
+    await stand(c, x, () => said(c).includes("Last two."), 3000, upperBody);
+    expect(said(c).at(-1)).toBe("Last two.");
+    c.dispose();
+  }, 60000);
+
+  it("finishing with no reps doesn't tick the day off", async () => {
+    const { c, x, plan } = await startDay([{ drillId: REACH, reps: 4 }]);
+    await stand(c, x, (st) => st.stage === "talking", 30000, sideOn);
+    c.finishNow();
+    expect(c.getSnapshot()).toMatchObject({ stage: "results", saved: "empty" });
+    expect(said(c).at(-1)).toBe("Done.");
+    expect((await db.plans.get(plan.id))!.days[3]!.completedAt).toBeNull();
+    c.dispose();
+  }, 60000);
 });

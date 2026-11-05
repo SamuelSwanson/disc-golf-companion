@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { getDrill } from "../../content/drills";
 import { PLAN_DAYS, planProgress } from "../../core/plan";
 import { completeDay } from "../../data/repositories/plans";
 import type { PlanRecord } from "../../data/types";
+import { primeSpeech } from "../live-coach/lib/voice";
 import { TEMPO_LABEL } from "../live-coach/lib/wording";
 import { DayStrip } from "./DayStrip";
 import { MakePlanButton } from "./MakePlanButton";
@@ -17,8 +18,10 @@ import s from "./plan.module.css";
 export function Today({ home, onPlan, onReload }: { home: PlanHome; onPlan: (p: PlanRecord) => void; onReload: () => void }) {
   const { plan } = home;
   const [now] = useState(() => new Date());
-  // "Start day 5 now" on the Day-done screen: show the next day without waiting for tomorrow.
-  const [aheadOk, setAheadOk] = useState(false);
+  // "Start day 5 now" on the Day-done screen (here, or at the end of a day's session): show the
+  // next day without waiting for tomorrow.
+  const location = useLocation();
+  const [aheadOk, setAheadOk] = useState(() => (location.state as { ahead?: boolean } | null)?.ahead === true);
   const progress = planProgress(plan.days, now);
 
   if (progress.state === "finished") return <PlanDone home={home} onReload={onReload} />;
@@ -67,9 +70,17 @@ export function Today({ home, onPlan, onReload }: { home: PlanHome; onPlan: (p: 
       )}
 
       <div className={s.actions}>
-        <Link to={day.kind === "retest" || !day.drills[0] ? "/session" : `/live/${day.drills[0].drillId}`} className={s.start}>
-          Start
-        </Link>
+        {/* A practice day runs hands-free at /day and starts straight away (the tap primes the voice);
+            day 14 is the throw test. */}
+        {day.kind === "retest" || !day.drills[0] ? (
+          <Link to="/session" className={s.start}>
+            Start
+          </Link>
+        ) : (
+          <Link to="/day" state={{ autostart: true }} className={s.start} onClick={primeSpeech}>
+            Start
+          </Link>
+        )}
         {day.kind === "practice" && (
           <button type="button" className={s.quiet} onClick={() => void markDone()}>
             Mark today done
@@ -89,7 +100,8 @@ function minutesDone(plan: PlanRecord): number {
   return plan.days.filter((d) => d.kind === "practice" && d.completedAt).reduce((n, d) => n + d.minutes, 0);
 }
 
-function DayDone({ plan, day, onAhead }: { plan: PlanRecord; day: number; onAhead: () => void }) {
+/** "Day 4 done": the strip, minutes practised, and what's next (also the end of a day's session). */
+export function DayDone({ plan, day, onAhead }: { plan: PlanRecord; day: number; onAhead: () => void }) {
   const next = day + 1;
   return (
     <section className={`${s.today} ${s.center}`} aria-labelledby="today-title">

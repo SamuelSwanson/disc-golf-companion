@@ -12,7 +12,8 @@ import type { PoseFrame } from "../../../core/pose/types";
 import { GESTURE_PARAMS, GUESS_PARAMS, SCORE_PARAMS, THROW_CLIP_PARAMS, THROW_TRIGGER_PARAMS, VIEW_GUESS_PARAMS } from "../../../core/session";
 import type { SessionSnapshot, TestThrow } from "./controller";
 
-export type SessionLogKind = "stage" | "say" | "heard" | "command" | "trigger" | "setup" | "gesture" | "warn";
+/** "brief": a drill's how-to, read out in full (the only long speech); "say": everything else said. */
+export type SessionLogKind = "stage" | "say" | "brief" | "heard" | "command" | "trigger" | "setup" | "gesture" | "warn";
 
 export interface SessionLogEntry {
   /** Milliseconds since the session started. */

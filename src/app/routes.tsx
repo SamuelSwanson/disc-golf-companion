@@ -21,6 +21,7 @@ export const router = createBrowserRouter([
       { path: "drills", lazy: async () => ({ Component: (await import("../features/drills/DrillsPage")).default }) },
       { path: "drills/:id", lazy: async () => ({ Component: (await import("../features/drills/DrillDetailPage")).default }) },
       { path: "session", lazy: async () => ({ Component: (await import("../features/session/SessionPage")).default }) },
+      { path: "day", lazy: async () => ({ Component: (await import("../features/plan/DayPage")).default }) },
       { path: "live", lazy: async () => ({ Component: (await import("../features/live-coach/LiveCoachPage")).default }) },
       { path: "live/:id", lazy: async () => ({ Component: (await import("../features/live-coach/LiveSessionPage")).default }) },
       { path: "throws", lazy: async () => ({ Component: (await import("../features/throws/ThrowsPage")).default }) },

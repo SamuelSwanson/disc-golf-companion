@@ -3,11 +3,12 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 import { getDrill } from "../../content/drills";
 import { db } from "../../data/db";
-import { currentPlan } from "../../data/repositories/plans";
+import { currentPlan, finishPlanDay } from "../../data/repositories/plans";
 import { makeGuidedSession, makePlan, resetDb } from "../../data/testing/fixtures";
 import type { PlanRecord } from "../../data/types";
 import DashboardPage from "../dashboard/DashboardPage";
 import { planRecord, startPlanFrom } from "./lib/planRecord";
+import DayPage from "./DayPage";
 import { MakePlanButton } from "./MakePlanButton";
 
 beforeEach(resetDb);
@@ -45,7 +46,8 @@ describe("Today screen", () => {
     expect(screen.getByText(/Today · 10 min · Slow/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: getDrill("reach-back-line-check")!.name })).toBeInTheDocument();
     expect(screen.getAllByText("5 min · 8 reps")).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "Start" })).toHaveAttribute("href", "/live/reach-back-line-check");
+    // Start runs the whole day hands-free (issue #57).
+    expect(screen.getByRole("link", { name: "Start" })).toHaveAttribute("href", "/day");
 
     fireEvent.click(screen.getByRole("button", { name: "Mark today done" }));
     expect(await screen.findByRole("heading", { name: "Day 4 done" })).toBeInTheDocument();
@@ -77,6 +79,65 @@ describe("Today screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Make my next plan" }));
     expect(await screen.findByRole("heading", { name: "Day 1 of 14" })).toBeInTheDocument();
     expect((await currentPlan())?.sessionId).toBe(retest.id);
+  });
+});
+
+describe("Running a plan day (issue #57)", () => {
+  function renderApp(initial: string, state?: unknown) {
+    const router = createMemoryRouter(
+      [
+        { path: "/", element: <DashboardPage /> },
+        { path: "/day", element: <DayPage /> },
+      ],
+      { initialEntries: [state ? { pathname: initial, state } : initial] },
+    );
+    return render(<RouterProvider router={router} />);
+  }
+
+  it("Today's Start opens the day and starts it straight away (no camera here, so it says so)", async () => {
+    await db.plans.put(planDoneThrough(3));
+    renderApp("/");
+    fireEvent.click(await screen.findByRole("link", { name: "Start" }));
+    // No test throws: the camera starts for the day's drills (jsdom has none).
+    expect(await screen.findByRole("alert")).toHaveTextContent("The camera didn't start");
+    expect(screen.queryByText(/test throws/i)).toBeNull();
+  });
+
+  it("opened directly, it shows the day and one Start", async () => {
+    await db.plans.put(planDoneThrough(3));
+    renderApp("/day");
+    expect(await screen.findByRole("heading", { name: "Day 4 of 14" })).toBeInTheDocument();
+    expect(screen.getByText(/2 drills · Slow · about 10 min/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument();
+  });
+
+  it("with no practice day to run (no plan, or the throw test is next), it points back to Today", async () => {
+    await db.plans.put(planDoneThrough(13));
+    renderApp("/day");
+    expect(await screen.findByRole("heading", { name: "No practice day to run" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Today" })).toHaveAttribute("href", "/");
+  });
+
+  it("a day run hands-free is ticked off with its summary; Today then shows the Day-done screen", async () => {
+    const p = planDoneThrough(3);
+    await db.plans.put(p);
+    const summary = { startedAt: new Date().toISOString(), endedAt: new Date().toISOString(), drills: [{ drillId: "reach-back-line-check", reps: 8, target: 8, status: "done" as const }] };
+    const next = await finishPlanDay(p.id, 4, summary);
+    expect(next?.days[3]).toMatchObject({ summary });
+    expect(next?.days[3]?.completedAt).not.toBeNull();
+    // Finishing again keeps the first tick.
+    const again = await finishPlanDay(p.id, 4, summary, new Date(Date.now() + 60_000));
+    expect(again?.days[3]?.completedAt).toBe(next?.days[3]?.completedAt);
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Day 4 done" })).toBeInTheDocument();
+  });
+
+  it("'Start day 5 now' at the end of a day's session shows day 5 on Today", async () => {
+    const p = planDoneThrough(3);
+    await db.plans.put({ ...p, days: p.days.map((d) => (d.day === 4 ? { ...d, completedAt: new Date().toISOString() } : d)) });
+    renderApp("/", { ahead: true });
+    expect(await screen.findByRole("heading", { name: "Day 5 of 14" })).toBeInTheDocument();
   });
 });
 
