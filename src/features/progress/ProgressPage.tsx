@@ -56,10 +56,12 @@ export default function ProgressPage() {
     <div className={s.page}>
       <h1>Progress</h1>
       {plans && plans.length === 0 && (
-        <Card>
-          <p style={{ margin: 0 }}>
-            No 2-week plan yet. Do the throw test in a <Link to="/session">Guided Session</Link> and press “Make my 2-week plan” at the end.
-          </p>
+        <Card className={s.empty}>
+          <h2>Nothing here yet</h2>
+          <p className="muted">Your plans and scores show here after your first throw test.</p>
+          <Link to="/session" className={s.cta}>
+            Start the throw test
+          </Link>
         </Card>
       )}
       {plans && plans.length > 0 && (

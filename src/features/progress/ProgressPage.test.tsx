@@ -14,8 +14,8 @@ const renderAt = (path: string, element: React.ReactNode) =>
 describe("Progress", () => {
   it("without a plan, points to the throw test", async () => {
     renderAt("/progress", <ProgressPage />);
-    expect(await screen.findByText(/No 2-week plan yet/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Guided Session" })).toHaveAttribute("href", "/session");
+    expect(await screen.findByRole("heading", { name: "Nothing here yet" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start the throw test" })).toHaveAttribute("href", "/session");
   });
 
   it("lists plans with days done and before → after, then the session history", async () => {
