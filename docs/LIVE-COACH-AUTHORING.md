@@ -317,3 +317,44 @@ The Guided Session runs every sequence drill slow → medium → game speed, so 
 - [ ] Checks that match an IDEAL_RANGES entry use `idealRangeId` (section 5a), unless the view is `rough` for it and you need fault cues.
 - [ ] Sequence: pass-through positions (full reach-back) have `passThrough: true`; the steps still work as silent detectors (free reps).
 - [ ] `npm test` passes (schema + `validateLiveScript`).
+
+## 9. New drills awaiting owner review
+
+Issue #60: the 2-week plan only uses easy drills that need nothing but a disc and the phone and
+have a Live Coach script (`planEligible`, `src/core/plan/generate.ts`). Several fixes had only 0–1
+such drills of their own, so plans borrowed related ones. These drills fill those gaps. They live in
+`src/content/drills/easy-fixes.ts`, are all `beginner`, dry (hold on to the disc), slow and a few
+minutes long, and are linked from the coaching rules **after** the existing drills. Each one's
+`evidenceNote` says "awaiting the owner's review" and cites the finding of
+`docs/RESEARCH-THROWING-BIOMECHANICS.md` it applies. Every threshold not taken from `IDEAL_RANGES` is
+a placeholder.
+
+| Drill id | Fix(es) | Styles | Research basis |
+|---|---|---|---|
+| `folded-arm-hip-turns` | torso-before-pelvis | BH, FH | pelvis before trunk [B1, B3, C1] |
+| `hip-lead-step-turns` | torso-before-pelvis, hips-fire-early | BH | §8 idea 3; [B1, B3], hips closed until the plant [E2] |
+| `half-turn-pause-swings` | arm-before-torso | BH | trunk → elbow → hand [B1, C1]; early trunk, higher arm loads [B12] |
+| `chest-hug-turns` | arm-before-torso, arm-before-torso-forehand | BH, FH | body-first order [B1, C1]; forehand elbow injuries [A5] |
+| `reach-and-hips-together` | hips-fire-late | BH | arm cocked as the pelvis turns at foot contact [B4, B10]; reach-back peak at the plant [E1] |
+| `step-reach-turn` | hips-fire-late | BH | pelvis turning at foot contact [B10, B2], arm cocked [B4]; [E1] |
+| `land-then-turn` | hips-fire-early | BH, FH | hips closed until the lead foot plants [E2]; pelvis peaks just after contact [B2, B10] |
+| `shoulder-turn-reaches` | short-reach-back | BH | shoulders turned back in the 1BH [C1]; no study of reach depth (§4) |
+| `long-arm-reach-swings` | short-reach-back | BH | long-arm, shoulders-back 1BH position [C1]; no study of reach depth (§4) |
+| `bounce-back-swings` | reach-back-drag | BH | short gaps between phases [B3], arm cocked then straight on [B4] |
+| `step-reach-go` | reach-back-drag | BH | reach-back peak at the plant [E1], arm cocked at contact [B4], short gaps [B3] |
+| `pocket-box-holds` | elbow-hugging | BH | §8 idea 4; upper arm ~90° from the trunk, elbow ~90° [B4, B8, E1] |
+| `box-shape-pulls` | elbow-hugging | BH | ~90° held from contact to release [B4, B8]; elbow away from the chest [E2] |
+| `long-step-freeze` | short-final-stride | BH | §8 idea 1; pitching stride 0.5–0.75 bh [B8, B11] (weak transfer) |
+| `cross-step-plant-walks` | short-final-stride | BH | pitching stride [B8, B11] (weak); stagger the feet [E1] |
+| `front-leg-block-steps` | slow-brace | BH, FH | §8 idea 2; front knee straightens in fast pitchers [B5, B6]; front-leg brake and disc speed [A1] |
+| `forehand-step-and-stick` | slow-brace | FH | pelvis peaks ~12% after contact [B2]; front-leg brake [A1] |
+| `forehand-hips-first-shadows` | torso-before-pelvis | FH | pelvis → trunk → arm in pitching [B1, B2] |
+| `forehand-disc-waits` | arm-before-torso-forehand, hips-fire-late | FH | pitching order [B1], pelvis turning at contact [B10]; [A5] |
+| `forehand-stride-turn` | hips-fire-early, hips-fire-late | FH | pelvis turning at contact [B10, B2], arm cocked [B4]; [E2] |
+
+Also changed: **Elbow-Ahead Pull-Throughs** no longer needs a pool noodle. The marker behind the
+elbow path is optional ("a towel, a pool noodle, or nothing"); the coach's elbow cue does the same
+job without one.
+
+When a drill is approved, move its row out of this table (and drop "awaiting the owner's review"
+from its `evidenceNote`; `easy-fixes.test.ts` checks for that phrase, so update the test too).
