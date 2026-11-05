@@ -26,9 +26,9 @@ function planDoneThrough(n: number, overrides: Partial<PlanRecord> = {}): PlanRe
 }
 
 describe("Today screen", () => {
-  it("without a plan, home leads with the Guided Session", async () => {
+  it("without a plan, home leads with the throw test", async () => {
     renderHome();
-    expect(await screen.findByRole("link", { name: "Start a Guided Session" })).toHaveAttribute("href", "/session");
+    expect(await screen.findByRole("link", { name: "Start the throw test" })).toHaveAttribute("href", "/session");
   });
 
   it("shows the day, the 14-day strip, today's drills and one Start; Mark today done ticks it off", async () => {
@@ -99,7 +99,10 @@ describe("Running a plan day (issue #57)", () => {
     renderApp("/");
     fireEvent.click(await screen.findByRole("link", { name: "Start" }));
     // No test throws: the camera starts for the day's drills (jsdom has none).
-    expect(await screen.findByRole("alert")).toHaveTextContent("The camera didn't start");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This browser can't use the camera");
+    expect(within(alert).getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to Today" })).toHaveAttribute("href", "/");
     expect(screen.queryByText(/test throws/i)).toBeNull();
   });
 
@@ -110,13 +113,21 @@ describe("Running a plan day (issue #57)", () => {
     expect(screen.getByText(/2 drills · Slow · about 10 min/)).toBeInTheDocument();
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Start" })).toBeInTheDocument();
+    expect(screen.getByText(/Your browser will ask for the camera/)).toBeInTheDocument();
   });
 
-  it("with no practice day to run (no plan, or the throw test is next), it points back to Today", async () => {
+  it("with the throw test next, it says so and leads to the test", async () => {
     await db.plans.put(planDoneThrough(13));
     renderApp("/day");
-    expect(await screen.findByRole("heading", { name: "No practice day to run" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "The throw test is next" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start the throw test" })).toHaveAttribute("href", "/session");
     expect(screen.getByRole("link", { name: "Back to Today" })).toHaveAttribute("href", "/");
+  });
+
+  it("with no plan, it leads to the throw test", async () => {
+    renderApp("/day");
+    expect(await screen.findByRole("heading", { name: "No plan yet" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start the throw test" })).toHaveAttribute("href", "/session");
   });
 
   it("a day run hands-free is ticked off with its summary; Today then shows the Day-done screen", async () => {

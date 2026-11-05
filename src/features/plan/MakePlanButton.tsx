@@ -11,9 +11,11 @@ export function MakePlanButton({
   getSession,
   label = "Make my 2-week plan",
   onMade,
+  className,
 }: {
   getSession: () => PlanSource | null;
   label?: string;
+  className?: string;
   /** Instead of going to Today (for a button that is already on Today). */
   onMade?: () => void;
 }) {
@@ -34,12 +36,12 @@ export function MakePlanButton({
   };
   return (
     <>
-      <Button variant="primary" onClick={() => void make()} disabled={state === "busy"}>
-        {label}
+      <Button variant="primary" className={className} onClick={() => void make()} disabled={state === "busy"}>
+        {state === "busy" ? "Making your plan…" : label}
       </Button>
       {state === "failed" && (
         <span role="alert" className="muted">
-          Couldn’t save the plan on this device.
+          Couldn’t save the plan on this device. Try again; if it keeps failing, the browser may be blocking storage (a private window does).
         </span>
       )}
     </>

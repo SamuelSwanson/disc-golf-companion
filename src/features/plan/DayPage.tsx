@@ -7,6 +7,7 @@ import type { PlanDayRecord, PlanRecord } from "../../data/types";
 import live from "../live-coach/live.module.css";
 import { TEMPO_LABEL } from "../live-coach/lib/wording";
 import { GuidedSessionController, type SessionSnapshot } from "../session/lib/controller";
+import { CameraLost, PermissionNote, StartProblem, Starting } from "../session/components/StartStatus";
 import { DayDone } from "./Today";
 import s from "./plan.module.css";
 
@@ -16,15 +17,23 @@ interface DayToRun {
   handedness: "right" | "left";
 }
 
-/** The running plan's next practice day, or null (no plan, or the throw test is next). */
-async function loadDay(): Promise<DayToRun | null> {
+/** Why there's no practice day to run. */
+type NoDay = "no-plan" | "test-next";
+
+/** The running plan's next practice day, or why there is none (no plan, or the throw test is next). */
+async function loadDay(): Promise<DayToRun | NoDay> {
   const [plan, settings] = await Promise.all([currentPlan(), getSettings()]);
-  if (!plan) return null;
+  if (!plan) return "no-plan";
   const next = planProgress(plan.days, new Date()).next;
   const day = plan.days.find((d) => d.day === next);
-  if (!day || day.kind !== "practice" || !day.tempo || day.drills.length === 0) return null;
+  if (!day || day.kind !== "practice" || !day.tempo || day.drills.length === 0) return "test-next";
   return { plan, day: { ...day, tempo: day.tempo }, handedness: settings.defaultHandedness };
 }
+
+const NO_DAY: Record<NoDay, { title: string; text: string; to: string; action: string }> = {
+  "no-plan": { title: "No plan yet", text: "Do the throw test first: your 2-week plan is made from it.", to: "/session", action: "Start the throw test" },
+  "test-next": { title: "The throw test is next", text: "All the practice days are done. Do the throw test to see what changed.", to: "/session", action: "Start the throw test" },
+};
 
 /**
  * Route: /day — today's plan day, hands-free (issue #57): no test throws, the day's drills in
@@ -32,22 +41,27 @@ async function loadDay(): Promise<DayToRun | null> {
  * From Today's Start it begins straight away; opened directly, it waits for a tap on Start.
  */
 export default function DayPage() {
-  const [found, setFound] = useState<DayToRun | null | undefined>(undefined);
+  const [found, setFound] = useState<DayToRun | NoDay | "failed" | undefined>(undefined);
   useEffect(() => {
     let alive = true;
     loadDay()
       .then((d) => alive && setFound(d))
-      .catch(() => alive && setFound(null));
+      .catch(() => alive && setFound("failed"));
     return () => {
       alive = false;
     };
   }, []);
-  if (found === undefined) return <p className={s.cardText}>Loading today's drills…</p>;
-  if (found === null)
+  if (found === undefined)
+    return (
+      <p className={`${s.cardText} ${s.loading}`} role="status">
+        Loading today&apos;s drills…
+      </p>
+    );
+  if (found === "failed")
     return (
       <section className={`${s.today} ${s.center}`}>
-        <h1 className={s.title}>No practice day to run</h1>
-        <p className={s.cardText}>There's no plan running, or the throw test is next.</p>
+        <h1 className={s.title}>Today&apos;s drills didn&apos;t load</h1>
+        <p className={s.cardText}>The browser may be blocking storage for this site (a private window does). Go back and try again.</p>
         <div className={s.actions}>
           <Link to="/" className={s.start}>
             Back to Today
@@ -55,6 +69,23 @@ export default function DayPage() {
         </div>
       </section>
     );
+  if (typeof found === "string") {
+    const none = NO_DAY[found];
+    return (
+      <section className={`${s.today} ${s.center}`}>
+        <h1 className={s.title}>{none.title}</h1>
+        <p className={s.cardText}>{none.text}</p>
+        <div className={s.actions}>
+          <Link to={none.to} className={s.start}>
+            {none.action}
+          </Link>
+          <Link to="/" className={s.quiet}>
+            Back to Today
+          </Link>
+        </div>
+      </section>
+    );
+  }
   return <DayRun found={found} />;
 }
 
@@ -120,18 +151,21 @@ function DayRun({ found }: { found: DayToRun }) {
     <section className={s.run} aria-labelledby="day-title">
       {snap.stage === "intro" && <Ready found={found} onStart={() => void controller.start()} />}
       {snap.stage === "error" && snap.error && (
-        <div className={s.card} role="alert">
-          <h2 className={s.cardTitle}>{snap.error.code === "model" ? "The pose model didn't load" : "The camera didn't start"}</h2>
-          <p className={s.cardText}>{snap.error.message}</p>
-          <div className={s.actions}>
-            <button type="button" className={s.start} onClick={() => void controller.start()}>
-              Try again
-            </button>
-          </div>
-        </div>
+        <>
+          <h1 id="day-title" className={s.runTitle}>
+            Day {day.day} of {PLAN_DAYS}
+          </h1>
+          <StartProblem error={snap.error} onRetry={() => void controller.start()} />
+          <Link to="/" className={s.quiet}>
+            Back to Today
+          </Link>
+        </>
       )}
       {cameraOn && <RunHeader snap={snap} found={found} />}
-      <div className={cameraOn ? live.stageWrap : live.hidden}>
+      {snap.stage === "starting" && <Starting step={snap.startStep} />}
+      {snap.cameraLost && <CameraLost onRestart={() => void controller.restartCamera()} />}
+      {/* Stretched: in this centred column a shrink-to-fit wrapper would leave the picture 0 px wide. */}
+      <div className={cameraOn ? `${live.stageWrap} ${s.stretch}` : live.hidden}>
         <div className={live.stage} style={{ aspectRatio: `${snap.videoAspect}`, width: `min(100%, calc(42vh * ${snap.videoAspect}))` }}>
           <video ref={videoRef} className={`${live.video} ${snap.mirrored ? live.mirror : ""}`} muted playsInline autoPlay aria-label="Live camera preview" />
           <canvas ref={canvasRef} className={live.canvas} aria-hidden />
@@ -157,6 +191,7 @@ function Ready({ found, onStart }: { found: DayToRun; onStart: () => void }) {
         {day.drills.length} drills · {TEMPO_LABEL[day.tempo]} · about {day.minutes} min. Prop the phone up, step back and listen: the phone stays put,
         you turn.
       </p>
+      <PermissionNote />
       <div className={s.actions}>
         <button type="button" className={s.start} onClick={onStart}>
           Start
@@ -176,7 +211,7 @@ function RunHeader({ snap, found }: { snap: SessionSnapshot; found: DayToRun }) 
         {drill?.name ?? `Day ${found.day.day}`}
       </h1>
       <p className={s.runMeta}>
-        {drill ? `Drill ${snap.drillIndex + 1} of ${drills.length}` : "Starting the camera…"} · {TEMPO_LABEL[found.day.tempo].toLowerCase()}
+        {drill ? `Drill ${snap.drillIndex + 1} of ${drills.length}` : `Day ${found.day.day} of ${PLAN_DAYS}`} · {TEMPO_LABEL[found.day.tempo].toLowerCase()}
       </p>
     </header>
   );
@@ -199,7 +234,7 @@ function RunBody({ snap, controller }: { snap: SessionSnapshot; controller: Guid
           {hud ? hud.count : 0} <small>of {hud?.target ?? drill.repTarget}</small>
         </p>
       )}
-      <p className={s.cue} aria-live="polite">
+      <p className={cue.length > 60 ? `${s.cue} ${s.cueLong}` : s.cue} aria-live="polite">
         {cue}
       </p>
       {snap.stage === "setup" && snap.setup && snap.caption && <p className={s.cardText}>{snap.setup.text}</p>}
@@ -209,7 +244,7 @@ function RunBody({ snap, controller }: { snap: SessionSnapshot; controller: Guid
       <div className={s.actions}>
         {snap.paused === "user" ? (
           <>
-            <button type="button" className={s.start} onClick={() => controller.resume()}>
+            <button type="button" className={s.start} onClick={() => controller.resume()} disabled={snap.cameraLost}>
               Resume
             </button>
             <button type="button" className={s.quiet} onClick={() => controller.finishNow()}>
