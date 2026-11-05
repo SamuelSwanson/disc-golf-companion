@@ -28,9 +28,10 @@
 .cardTitle { margin: 0 0 var(--space-2); font-size: 1rem; }
 .cardText { margin: 0; color: var(--text-muted); }
 .drills { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.drills li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-1) var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+.drills li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0 var(--space-3); padding: 2px 0; border-top: 1px solid var(--border); }
 .drills li:first-child { border-top: 0; }
-.drillName { font-weight: 650; color: var(--text); text-decoration: none; }
+/* The drill name opens its how-to: a full-height (44 px) tap target. */
+.drillName { display: inline-flex; align-items: center; min-height: 44px; font-weight: 650; color: var(--text); text-decoration: none; }
 .drillName:hover { text-decoration: underline; }
 .drillMeta { color: var(--text-muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -43,9 +44,11 @@
 }
 .start:hover { filter: brightness(1.08) saturate(1.05); text-decoration: none; }
 .actions > button { width: 100%; min-height: 56px; font-size: 1.1rem; }
-.actions > .quiet { width: auto; min-height: 0; font-size: 0.92rem; }
+.actions > .quiet { width: auto; min-height: 44px; font-size: 0.92rem; }
+/* The quiet second choice: text, but still a 44 px tap target. */
 .quiet {
-  padding: var(--space-1) var(--space-2); border: 0; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; min-height: 44px;
+  padding: 0 var(--space-3); border: 0; background: none; cursor: pointer;
   color: var(--accent-strong); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
 }
 
@@ -67,11 +70,15 @@
 .repCount { margin: 0; font-size: clamp(2.6rem, 2rem + 4vw, 4rem); font-weight: 850; line-height: 1; letter-spacing: -0.04em; color: var(--accent-strong); font-variant-numeric: tabular-nums; }
 .repCount small { font-size: 0.4em; font-weight: 650; letter-spacing: 0; color: var(--text-muted); }
 .cue { margin: 0; min-height: 1.3em; font-size: clamp(1.3rem, 1rem + 2vw, 2rem); font-weight: 750; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
+/* A long line (setup, a drill's how-to) stays readable without pushing Pause off the screen. */
+.cueLong { font-size: clamp(1.05rem, 0.95rem + 1vw, 1.4rem); font-weight: 650; line-height: 1.35; }
+.stretch { align-self: stretch; }
 .dayBar { width: 100%; height: 10px; border-radius: var(--radius-pill); background: var(--surface-2); border: 1px solid var(--border); overflow: hidden; }
 .dayBar > div { height: 100%; background: var(--brand-gradient); border-radius: inherit; transition: width 0.3s ease; }
 .start:disabled { opacity: 0.6; cursor: default; filter: none; }
 button.start { border: 0; cursor: pointer; font: inherit; font-size: 1.1rem; font-weight: 700; }
 .quiet:disabled { opacity: 0.5; cursor: default; }
+.loading { text-align: center; padding-top: var(--space-6); }
 
 @media (max-width: 420px) {
   .strip { gap: 3px; }

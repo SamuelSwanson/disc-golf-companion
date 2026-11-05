@@ -1,4 +1,15 @@
 /* Guided Session — extras on top of the Live Coach styles (live.module.css). */
+.title { margin: 0; }
+.lead { margin: 0; color: var(--text-muted); font-size: 1.02rem; max-width: 60ch; }
+.fullWidth { width: 100%; }
+/* Settings and testing tools: one tap away, in one panel. */
+.more { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 0 var(--space-4); }
+.more > summary { font-weight: 650; color: var(--text-muted); }
+.more[open] > summary { color: var(--text); border-bottom: 1px solid var(--border); }
+.moreBody { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4) 0; }
+.moreBody h2 { font-size: 1.05rem; margin-bottom: var(--space-2); }
+.moreBody section > :last-child { margin-bottom: 0; }
+.resultActions { display: flex; flex-direction: column; gap: var(--space-2); max-width: 28rem; width: 100%; }
 .pickRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-2); }
 .pickRow > span { min-width: 8rem; font-weight: 600; }
 /* Phones: the label sits on its own line so the choices stay side by side. */

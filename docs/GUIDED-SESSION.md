@@ -47,6 +47,8 @@ In code, a line is `{ say, show }` (`Spoken` in `plan.ts`): `say` is what the vo
 
 **Your angles** (on the summary, under the score): the test throws at five key positions: reach-back, plant, power pocket, release, finish. Chips across the top (a dot for the worst status there), one stick figure of your pose at that moment (from the view that sees it best, the throw with the middle value) with angle arcs, and up to three rows: Leg (front-knee bend at plant), Hips (upper-body lean over the hips at plant and release) and Arm (upper arm vs torso in the power pocket, arm straight through at release). Each row is the middle value of that view's throws, judged against the ideal range (On target / Close / Fix); Close and Fix link to a drill from the coaching rule on that range. Reach-back and finish have no angle ranges yet, so they show only the figure. Nothing extra is saved to the history.
 
+Camera problems (issue #59): before Start, the screen says what the camera is for (nothing recorded or uploaded); while starting, it shows "Starting the camera…" then "Loading the coach…" with a moving bar; if the camera can't start, each reason (blocked, busy, none found, not https, the coach didn't load) says what to do, with one Try again (`src/features/session/components/StartStatus.tsx`). If the camera stops mid-session (on /session or /day), everything pauses without a word and the screen offers "Turn the camera back on" (`restartCamera()`), which carries on where it was.
+
 Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Spoken commands are an opt-in, because Chrome and Edge send speech-recognition audio to their makers.
 
 ## Where the code is

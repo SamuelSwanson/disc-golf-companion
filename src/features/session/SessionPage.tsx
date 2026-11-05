@@ -9,7 +9,7 @@ import { VoiceSettings } from "../live-coach/components/VoiceSettings";
 import live from "../live-coach/live.module.css";
 import { formatValue, REASON_TEXT, STATUS_WORD, TEMPO_LABEL, VIEW_LABEL } from "../live-coach/lib/wording";
 import { KeyPositionsCard } from "./components/KeyPositionsCard";
-import { SessionHistory } from "./components/SessionHistory";
+import { BusyBar, CameraLost, PermissionNote, StartProblem, Starting } from "./components/StartStatus";
 import { downloadReport } from "./lib/report";
 import { sessionRecord } from "./lib/persistence";
 import { MakePlanButton } from "../plan/MakePlanButton";
@@ -42,21 +42,16 @@ function Session({ onAgain }: { onAgain: () => void }) {
   });
 
   const cameraOn = ["starting", "setup", "throwing", "analysing", "talking", "drill"].includes(snap.stage);
+  const title = snap.stage !== "results" ? "Throw test" : snap.results?.after ? "Before and after" : "Your throw";
 
   return (
     <div className={`${live.page} ${live.session}`}>
-      <h1>Guided Session</h1>
+      <h1 className={s.title}>{title}</h1>
 
       {snap.stage === "intro" && <Intro snap={snap} controller={controller} />}
-      {snap.stage === "error" && snap.error && (
-        <Notice tone="error">
-          <strong>{snap.error.code === "model" ? "The pose model didn't load" : "The camera didn't start"}</strong>
-          <p>{snap.error.message}</p>
-          <Button variant="primary" onClick={() => void controller.start()}>
-            Try again
-          </Button>
-        </Notice>
-      )}
+      {snap.stage === "error" && snap.error && <StartProblem error={snap.error} onRetry={() => void controller.start()} />}
+      {snap.stage === "starting" && <Starting step={snap.startStep} />}
+      {snap.cameraLost && <CameraLost onRestart={() => void controller.restartCamera()} />}
 
       {cameraOn && snap.stage !== "starting" && <Steps snap={snap} />}
 
@@ -70,7 +65,7 @@ function Session({ onAgain }: { onAgain: () => void }) {
         </div>
       </div>
 
-      {cameraOn && <Running snap={snap} controller={controller} />}
+      {cameraOn && snap.stage !== "starting" && <Running snap={snap} controller={controller} />}
       {snap.stage === "results" && snap.results && <Results snap={snap} controller={controller} onAgain={onAgain} />}
     </div>
   );
@@ -108,74 +103,85 @@ function autoLine(snap: SessionSnapshot): string {
   return "Hand, style and camera angle are as you set them.";
 }
 
+/**
+ * Before the test: what happens in one line, how to set up, what the camera is for, and one Start.
+ * Everything else (hand / style / view, camera and voice, hands-free control, testing tools) is
+ * behind one tap.
+ */
 function Intro({ snap, controller }: { snap: SessionSnapshot; controller: GuidedSessionController }) {
   const allAuto = snap.playerSource === "auto" && snap.viewSource === "auto";
   return (
     <>
-      <p className={live.intro}>
-        About 10 minutes, hands-free. Prop your phone or laptop up, step back, and listen: the coach gets you into the picture, scores{" "}
-        {TEST_THROWS * TEST_VIEWS.length} test throws ({TEST_THROWS} from the side, {TEST_THROWS} from behind), takes you through two drills from slow to
-        game speed, then scores the same throws again so you can see what changed. The phone never moves: when the coach needs a different angle, you
-        turn.
+      <p className={s.lead}>
+        {TEST_THROWS * TEST_VIEWS.length} throws ({TEST_THROWS} from the side, {TEST_THROWS} from behind), then two drills and the same throws again.
+        About 10 minutes, hands-free: just listen.
       </p>
       <Card>
-        <h2>You</h2>
-        <p>{autoLine(snap)}</p>
-        <p className="muted">
+        <h2>Set up</h2>
+        <p style={{ marginBottom: 0 }}>
           {snap.viewSource === "auto" ? SESSION_PLACEMENT_AUTO : SESSION_PLACEMENT[snap.view]} Throw into a net or away from the phone.
         </p>
-        <details>
-          <summary>Set them myself</summary>
-          <p className="muted">
-            {allAuto ? "Pick any of these to set it yourself. Until then, the highlighted ones are only the coach's starting guess." : "The coach uses what you picked here."}
-          </p>
-          <PlayerPicker snap={snap} onPick={(st, h) => controller.setPlayer(st, h)} />
-          <div className={s.pickRow}>
-            <span>Start the test throws</span>
-            {(["side", "rear"] as const).map((v: SessionView) => (
-              <Button key={v} size="small" aria-pressed={snap.view === v} onClick={() => controller.setView(v)}>
-                {SESSION_VIEW_LABEL[v]}
+      </Card>
+      {snap.sourceName ? (
+        <p className="muted">Testing: the session will play “{snap.sourceName}” instead of using the camera.</p>
+      ) : (
+        <PermissionNote microphone={snap.control.voiceCommands} />
+      )}
+      {!snap.speechSupported && <Notice tone="warning">This browser can&apos;t speak, so you&apos;ll need to read the screen.</Notice>}
+      <Button variant="primary" className={`${live.bigButton} ${s.fullWidth}`} onClick={() => void controller.start()}>
+        Start
+      </Button>
+
+      <details className={s.more}>
+        <summary>Settings and testing tools</summary>
+        <div className={s.moreBody}>
+          <section>
+            <h2>You</h2>
+            <p>{autoLine(snap)}</p>
+            <p className="muted">
+              {allAuto ? "Pick any of these to set it yourself. Until then, the highlighted ones are only the coach's starting guess." : "The coach uses what you picked here."}
+            </p>
+            <PlayerPicker snap={snap} onPick={(st, h) => controller.setPlayer(st, h)} />
+            <div className={s.pickRow}>
+              <span>Start the test throws</span>
+              {(["side", "rear"] as const).map((v: SessionView) => (
+                <Button key={v} size="small" aria-pressed={snap.view === v} onClick={() => controller.setView(v)}>
+                  {SESSION_VIEW_LABEL[v]}
+                </Button>
+              ))}
+            </div>
+            {!allAuto && (
+              <Button
+                size="small"
+                onClick={() => {
+                  controller.setAutoPlayer(true);
+                  controller.setAutoView(true);
+                }}
+              >
+                Work them all out for me again
               </Button>
-            ))}
-          </div>
-          {!allAuto && (
-            <Button
-              size="small"
-              onClick={() => {
-                controller.setAutoPlayer(true);
-                controller.setAutoView(true);
-              }}
-            >
-              Work them all out for me again
-            </Button>
-          )}
-        </details>
-      </Card>
-      <Card>
-        <h2>Camera &amp; voice</h2>
-        <div className={live.actions} style={{ marginBottom: "var(--space-3)" }}>
-          <span>Camera: {snap.prefs.facing === "user" ? "front (selfie)" : "back"}</span>
-          <Button size="small" onClick={() => controller.setFacing(snap.prefs.facing === "user" ? "environment" : "user")}>
-            Use the {snap.prefs.facing === "user" ? "back" : "front"} camera
-          </Button>
+            )}
+          </section>
+          <section>
+            <h2>Camera &amp; voice</h2>
+            <div className={live.actions} style={{ marginBottom: "var(--space-3)" }}>
+              <span>Camera: {snap.prefs.facing === "user" ? "front (selfie)" : "back"}</span>
+              <Button size="small" onClick={() => controller.setFacing(snap.prefs.facing === "user" ? "environment" : "user")}>
+                Use the {snap.prefs.facing === "user" ? "back" : "front"} camera
+              </Button>
+            </div>
+            <VoiceSettings
+              voice={snap.prefs.voice}
+              model={snap.prefs.model}
+              speechSupported={snap.speechSupported}
+              onVoice={(p) => controller.setVoicePrefs(p)}
+              onModel={(m) => controller.setModelPref(m)}
+            />
+          </section>
+          <HandsFree snap={snap} controller={controller} />
+          <TestingTools snap={snap} controller={controller} />
         </div>
-        <VoiceSettings
-          voice={snap.prefs.voice}
-          model={snap.prefs.model}
-          speechSupported={snap.speechSupported}
-          onVoice={(p) => controller.setVoicePrefs(p)}
-          onModel={(m) => controller.setModelPref(m)}
-        />
-        {!snap.speechSupported && <Notice tone="warning">This browser can't speak, so you'll need to read the screen.</Notice>}
-      </Card>
-      <HandsFree snap={snap} controller={controller} />
-      <TestingTools snap={snap} controller={controller} />
-      <div>
-        <Button variant="primary" className={live.bigButton} onClick={() => void controller.start()}>
-          Start
-        </Button>
-      </div>
-      <SessionHistory />
+      </details>
     </>
   );
 }
@@ -184,7 +190,7 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
 function HandsFree({ snap, controller }: { snap: SessionSnapshot; controller: GuidedSessionController }) {
   const c = snap.control;
   return (
-    <Card>
+    <section>
       <h2>Hands-free control</h2>
       <label className={live.check}>
         <input type="checkbox" checked={c.gesture} onChange={(e) => controller.setControl({ gesture: e.target.checked })} />
@@ -206,7 +212,7 @@ function HandsFree({ snap, controller }: { snap: SessionSnapshot; controller: Gu
           This browser has no speech recognition, so spoken commands aren't available. The raise-hand signal works everywhere.
         </p>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -241,7 +247,6 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
   const hud = snap.drillHud;
   return (
     <>
-      {snap.stage === "starting" && <p className={live.setupIssue}>Starting the camera and loading the pose models…</p>}
       {snap.stage === "setup" && snap.setup && (
         <Card className={live.setupBox}>
           {inDrill && (
@@ -279,6 +284,7 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
               ? "Scoring that throw…"
               : `${snap.set === "after" ? "Retest" : "Test"} · ${SESSION_VIEW_NAME[snap.view]} view, throw ${scoredCount(set.filter((t) => t.view === snap.view)) + 1} of ${TEST_THROWS}: whenever you're ready`}
           </p>
+          {snap.stage === "analysing" && <BusyBar label="Scoring that throw" />}
           <ThrowChips throws={set} />
         </Card>
       )}
@@ -329,17 +335,20 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
       {snap.control.voiceCommands && (
         <p className="muted" aria-live="polite">
           {snap.control.micBlocked
-            ? "Spoken commands are off: the microphone is blocked for this site."
+            ? "Spoken commands are off: the microphone is blocked for this site. Allow it next to the web address, or raise a hand instead."
             : `Listening for commands${snap.control.heard ? ` · heard: “${snap.control.heard}”` : ""}`}
         </p>
       )}
+      {/* One main action (Pause / Resume); the rest are plain buttons. */}
       <div className={live.controls}>
         {snap.paused === "user" ? (
-          <Button variant="primary" onClick={() => controller.resume()}>
+          <Button variant="primary" onClick={() => controller.resume()} disabled={snap.cameraLost}>
             Resume
           </Button>
         ) : (
-          <Button onClick={() => controller.pause()}>Pause</Button>
+          <Button variant="primary" onClick={() => controller.pause()}>
+            Pause
+          </Button>
         )}
         {snap.stage === "throwing" && <Button onClick={() => controller.scoreLastSeconds()}>It missed my throw: score the last 3 seconds</Button>}
         {inDrill && (snap.stage === "drill" || snap.stage === "setup" || snap.stage === "talking") && <Button onClick={() => controller.nextDrill()}>Next drill</Button>}
@@ -359,13 +368,14 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
         )}
         {snap.guess && snap.guess.doubts.length > 0 && <p className="muted">{snap.guess.doubts.join(" ")}</p>}
       </details>
-      <p className={live.meta}>
-        {snap.cameraFps ? `Camera ${Math.round(snap.cameraFps)} fps` : ""}
-        {snap.liveFps !== null ? ` · live tracking ${Math.round(snap.liveFps)} poses/s` : ""}
-        {snap.sourceName ? ` · playing “${snap.sourceName}” instead of the camera` : ""} · Keep this tab in front; the coach pauses when you switch away.
-      </p>
+      <p className={live.meta}>Keep this screen in front: the coach pauses when you switch away.</p>
       <details onToggle={(e) => controller.setDiagnostics((e.currentTarget as HTMLDetailsElement).open)}>
         <summary>Testing tools</summary>
+        <p className={live.meta}>
+          {snap.cameraFps ? `Camera ${Math.round(snap.cameraFps)} fps` : "Camera –"}
+          {snap.liveFps !== null ? ` · live tracking ${Math.round(snap.liveFps)} poses/s` : ""}
+          {snap.sourceName ? ` · playing “${snap.sourceName}” instead of the camera` : ""}
+        </p>
         {snap.stage === "throwing" && snap.diag && <DiagStrip diag={snap.diag} />}
         <Button size="small" onClick={() => downloadReport(controller.report())}>
           Download session report
@@ -397,29 +407,25 @@ function DiagStrip({ diag }: { diag: NonNullable<SessionSnapshot["diag"]> }) {
 /** Testing aid: run the session on a recorded clip instead of the camera. */
 function TestingTools({ snap, controller }: { snap: SessionSnapshot; controller: GuidedSessionController }) {
   return (
-    <Card>
-      <details>
-        <summary>
-          <strong>Testing tools</strong>
-        </summary>
-        <p>
-          Use a recorded clip instead of the camera, to try the session or compare changes on the same throws. Use a normal-speed clip filmed like
-          the test throws (whole body, side-on or from behind). It loops, so one throw can be scored several times.
-        </p>
-        <div className={live.actions}>
-          <label className={live.field}>
-            Video file
-            <input type="file" accept="video/*" onChange={(e) => controller.setSourceFile(e.target.files?.[0] ?? null)} />
-          </label>
-          {snap.sourceName && (
-            <Button size="small" onClick={() => controller.setSourceFile(null)}>
-              Use the camera again
-            </Button>
-          )}
-        </div>
-        {snap.sourceName && <p className="muted">The session will play “{snap.sourceName}” instead of using the camera.</p>}
-      </details>
-    </Card>
+    <section>
+      <h2>Testing tools</h2>
+      <p>
+        Use a recorded clip instead of the camera, to try the session or compare changes on the same throws. Use a normal-speed clip filmed like the
+        test throws (whole body, side-on or from behind). It loops, so one throw can be scored several times.
+      </p>
+      <div className={live.actions}>
+        <label className={live.field}>
+          Video file
+          <input type="file" accept="video/*" onChange={(e) => controller.setSourceFile(e.target.files?.[0] ?? null)} />
+        </label>
+        {snap.sourceName && (
+          <Button size="small" onClick={() => controller.setSourceFile(null)}>
+            Use the camera again
+          </Button>
+        )}
+      </div>
+      {snap.sourceName && <p className="muted">The session will play “{snap.sourceName}” instead of using the camera.</p>}
+    </section>
   );
 }
 
@@ -430,9 +436,7 @@ function ThrowChips({ throws }: { throws: TestThrow[] }) {
       {throws.map((t) => (
         <li key={t.attempt} className={t.measured.score.score === null ? s.chipMissed : undefined}>
           {t.measured.score.score ?? "Not scored"}
-          <small>
-            {SESSION_VIEW_NAME[t.view]} · {Math.round(t.posed.fps)} fps
-          </small>
+          <small>{SESSION_VIEW_NAME[t.view]}</small>
         </li>
       ))}
     </ul>
@@ -519,13 +523,23 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
           </table>
         )}
         <p className="muted" style={{ marginBottom: 0 }}>
-          The big score counts each of the app&rsquo;s target ranges once, from the camera angle that sees it best, across all your throws. The Side
-          and Back scores are the middle score of the throws from that angle. The ranges are early, hand-picked placeholders, so use these to compare
-          your own throws, not against other players.
+          Out of 100, from all your throws. Side and Back are your middle throw from each side. The scoring is still being tuned, so compare it with
+          your own throws, not with other players.
         </p>
       </Card>
 
       <KeyPositionsCard throws={snap.before} aspect={snap.videoAspect} drillIds={snap.plan?.drills.map((d) => d.id)} />
+
+      {/* The one main action here; going again is the quiet alternative. */}
+      <div className={s.resultActions}>
+        <MakePlanButton getSession={() => sessionRecord(snap, new Date().toISOString(), controller.sessionId)} className={`${live.bigButton} ${s.fullWidth}`} />
+        <Button onClick={onAgain} className={s.fullWidth}>
+          Do the test again
+        </Button>
+        <p className="muted" style={{ margin: 0 }}>
+          {snap.saved === "saved" ? "Saved to Progress on this device." : snap.saved === "failed" ? "Couldn’t save this session on this device." : ""}
+        </p>
+      </div>
 
       {r.items.length > 0 && (
         <Card>
@@ -607,23 +621,21 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
           </summary>
           <PlayerPicker snap={snap} onPick={(st, h) => controller.setPlayer(st, h)} />
         </details>
-        <p className="muted" style={{ marginBottom: 0 }}>
-          {snap.saved === "saved" ? "Saved to your history on this device." : snap.saved === "failed" ? "Couldn’t save this session to your history." : ""}
-        </p>
       </Card>
 
       <ThrowTable title="Test throws, one by one" throws={snap.before} />
       {snap.after.length > 0 && <ThrowTable title="Retest throws, one by one" throws={snap.after} />}
 
-      <div className={live.actions}>
-        <MakePlanButton getSession={() => sessionRecord(snap, new Date().toISOString(), controller.sessionId)} />
-        <Button onClick={onAgain}>Go again</Button>
-        <Button onClick={() => downloadReport(controller.report())}>Download session report</Button>
-      </div>
-      <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
-        The report is a file for tuning the coach: what it heard and said, when it saw throws, and each throw's skeleton and score. No camera
-        pictures. Nothing is sent anywhere unless you send the file yourself.
-      </p>
+      <details className={s.more}>
+        <summary>Testing tools</summary>
+        <div className={s.moreBody}>
+          <p className="muted" style={{ margin: 0 }}>
+            The session report is a file for tuning the coach: what it heard and said, when it saw throws, and each throw&apos;s skeleton and score. No
+            camera pictures. Nothing is sent anywhere unless you send the file yourself.
+          </p>
+          <Button onClick={() => downloadReport(controller.report())}>Download session report</Button>
+        </div>
+      </details>
     </>
   );
 }

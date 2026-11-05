@@ -6,28 +6,28 @@ import { updateSettings } from "../../data/repositories/settings";
 import { makeAnalysis, makeLiveSession, resetDb } from "../../data/testing/fixtures";
 import { ALL_DRILLS } from "../../content/drills";
 import DrillDetailPage from "../drills/DrillDetailPage";
+import ProgressPage from "../progress/ProgressPage";
 import DashboardPage from "./DashboardPage";
 
-function renderDashboard() {
-  const router = createMemoryRouter([{ path: "/", element: <DashboardPage /> }], { initialEntries: ["/"] });
+function renderAt(path: string, element: React.ReactNode) {
+  const router = createMemoryRouter([{ path, element }], { initialEntries: [path] });
   return render(<RouterProvider router={router} />);
 }
+const renderDashboard = () => renderAt("/", <DashboardPage />);
 
 beforeEach(resetDb);
 
-describe("DashboardPage", () => {
-  it("first visit: explains the workflow and shows an empty state", async () => {
+describe("DashboardPage (no plan running)", () => {
+  it("first run: one line on what this is, then one main action, the throw test", async () => {
     renderDashboard();
-    expect(await screen.findByRole("link", { name: "Start a Guided Session" })).toHaveAttribute("href", "/session");
-    expect(screen.getByRole("link", { name: "Analyse a throw" })).toHaveAttribute("href", "/analyze");
-    expect(screen.getByRole("link", { name: "How to film your throw" })).toHaveAttribute("href", "#filming");
-    const steps = screen.getByRole("list", { name: "How it works" });
-    expect(steps.querySelectorAll("li")).toHaveLength(4);
-    expect(screen.getAllByText("Early version")).toHaveLength(4);
-    expect(await screen.findByText("No analyses yet")).toBeInTheDocument();
-    expect(screen.queryByText(/Back up your analyses/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Compare two throws" })).not.toBeInTheDocument();
-    expect(screen.getByText(/never uploaded/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "A better throw in 10 minutes a day" })).toBeInTheDocument();
+    expect(screen.getByText("Test your throw, get a 2-week plan, test again.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start the throw test" })).toHaveAttribute("href", "/session");
+    expect(screen.getByText(/Nothing is recorded or uploaded/)).toBeInTheDocument();
+    // Nothing else competes with it on a first run.
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.queryByText("Recent analyses")).toBeNull();
+    expect(screen.queryByText(/Back up your analyses/)).toBeNull();
   });
 
   it("lists recent analyses, offers compare, and reminds about backups", async () => {
@@ -43,6 +43,8 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("link", { name: "Compare two throws" })).toHaveAttribute("href", "/compare");
     expect(screen.getByText(/Back up your analyses/)).toBeInTheDocument();
     expect(screen.getByText(/haven't made a backup yet/)).toBeInTheDocument();
+    // The throw test is still the main action.
+    expect(screen.getByRole("link", { name: "Start the throw test" })).toBeInTheDocument();
   });
 
   it("hides the backup reminder after a recent backup", async () => {
@@ -56,14 +58,14 @@ describe("DashboardPage", () => {
 });
 
 describe("Live Coach history", () => {
-  it("the dashboard lists recent live sessions with pass rates; the drill page shows the trend", async () => {
+  it("Progress lists recent live sessions with pass rates; the drill page shows the trend", async () => {
     const drill = ALL_DRILLS.find((d) => d.live)!;
     const check = (rate: number) => [{ id: "c1", label: "Elbow ahead of chest line", judged: 10, passed: rate * 10, close: 0, failed: 10 - rate * 10, unknown: 0, passRate: rate }];
     await db.liveSessions.bulkPut([
       makeLiveSession({ drillId: drill.id, endedAt: "2026-10-01T10:00:00.000Z", checks: check(0.5) }),
       makeLiveSession({ drillId: drill.id, endedAt: "2026-10-03T10:00:00.000Z", checks: check(0.9), freeReps: true, tempo: null, mostCommonFault: null }),
     ]);
-    const { unmount } = renderDashboard();
+    const { unmount } = renderAt("/progress", <ProgressPage />);
     expect(await screen.findByRole("heading", { name: "Recent Live Coach sessions" })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: drill.name })[0]).toHaveAttribute("href", `/drills/${drill.id}#live-history`);
     expect(screen.getByText(/Elbow ahead of chest line: 90%/)).toBeInTheDocument();
@@ -78,9 +80,9 @@ describe("Live Coach history", () => {
     expect(row).toHaveTextContent("Improving");
   });
 
-  it("the dashboard shows no live section before any session is saved", async () => {
-    renderDashboard();
-    await screen.findByText("No analyses yet");
+  it("Progress shows no live section before any session is saved", async () => {
+    renderAt("/progress", <ProgressPage />);
+    await screen.findByRole("heading", { name: "Progress" });
     expect(screen.queryByText("Recent Live Coach sessions")).toBeNull();
   });
 });

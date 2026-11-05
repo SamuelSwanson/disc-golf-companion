@@ -230,6 +230,13 @@ export interface SessionSnapshot {
   /** Which throws the test-throw stages are collecting. */
   set: ThrowSet;
   error: { code: CameraErrorCode | "model"; message: string } | null;
+  /** While starting: opening the camera, then loading the pose models (shown as progress). */
+  startStep: "camera" | "models" | null;
+  /**
+   * The camera stopped mid-session (unplugged, taken by another app, turned off). Everything waits
+   * (paused) until `restartCamera()` opens it again.
+   */
+  cameraLost: boolean;
   /** hidden: the tab is in the background; user: "pause" was asked for. */
   paused: "hidden" | "user" | null;
   /** Hands-free control settings, and what the command listener last heard. */
@@ -389,6 +396,8 @@ export class GuidedSessionController {
       day: null,
       set: "before",
       error: null,
+      startStep: null,
+      cameraLost: false,
       paused: null,
       control: { ...loadSessionPrefs(), speechSupported: this.listener.supported, micBlocked: false, heard: null },
       view: "side",
@@ -621,6 +630,8 @@ export class GuidedSessionController {
     this.speedTrace = [];
     this.set({
       stage: "starting",
+      startStep: "camera",
+      cameraLost: false,
       error: null,
       before: [],
       after: [],
@@ -643,9 +654,10 @@ export class GuidedSessionController {
       else await this.openStream(this.snap.prefs.facing);
     } catch (e) {
       const err = cameraErrorFrom(e);
-      this.set({ stage: "error", error: { code: err.code, message: err.message } });
+      this.set({ stage: "error", startStep: null, error: { code: err.code, message: err.message } });
       return;
     }
+    this.set({ startStep: "models" });
     const pref = this.snap.prefs.model;
     const liveModel =
       pref !== "auto" ? pref : initialLiveModel({ mobile: isMobile(), hardwareConcurrency: navigator.hardwareConcurrency, deviceMemoryGb: (navigator as Navigator & { deviceMemory?: number }).deviceMemory });
@@ -665,10 +677,11 @@ export class GuidedSessionController {
       this.analyser = analyser?.detector ?? null;
     } catch (e) {
       this.releaseDevices();
-      this.set({ stage: "error", error: { code: "model", message: e instanceof Error ? e.message : String(e) } });
+      this.set({ stage: "error", startStep: null, error: { code: "model", message: e instanceof Error ? e.message : String(e) } });
       return;
     }
     if (this.disposed) return this.releaseDevices();
+    this.set({ startStep: null });
     void this.requestWakeLock();
     this.set({ cameraCount: await countCameras() });
     this.gesture.setAspect(this.snap.videoAspect);
@@ -681,6 +694,8 @@ export class GuidedSessionController {
   private async openStream(facing: CameraFacing): Promise<void> {
     stopStream(this.stream);
     this.stream = await openCamera(facing, { frameRate: 60 });
+    // Our own stop() doesn't fire "ended": this is the camera going away by itself.
+    this.stream.getVideoTracks()[0]?.addEventListener("ended", this.onCameraEnded, { once: true });
     const actual = streamFacing(this.stream, facing);
     const v = this.video;
     if (v) {
@@ -809,6 +824,27 @@ export class GuidedSessionController {
     if (this.snap.paused === "user") this.carryOn(BACK_TO_IT);
   }
 
+  /** The camera stopped by itself mid-session: everything waits, quietly, until it's back. */
+  private onCameraEnded = (): void => {
+    if (this.disposed || !this.isRunning()) return;
+    this.log("warn", "camera stopped");
+    if (!this.snap.paused) this.hold("user");
+    this.set({ cameraLost: true });
+  };
+
+  /** Must be called from a tap: opens the camera again after it stopped, and carries on where it was. */
+  async restartCamera(): Promise<void> {
+    if (!this.snap.cameraLost) return;
+    try {
+      await this.openStream(this.snap.prefs.facing);
+    } catch (e) {
+      this.log("warn", `camera didn't come back: ${cameraErrorFrom(e).message}`);
+      return;
+    }
+    this.set({ cameraLost: false });
+    if (this.snap.paused) this.carryOn(BACK_TO_IT);
+  }
+
   private isRunning(): boolean {
     return ["setup", "throwing", "analysing", "talking", "drill"].includes(this.snap.stage);
   }
@@ -828,6 +864,8 @@ export class GuidedSessionController {
 
   /** Leave a pause: restart the interrupted spoken step, or just say `back`. */
   private carryOn(back: string): void {
+    // No camera: stay paused until restartCamera() (a tap) brings it back.
+    if (this.snap.cameraLost) return;
     this.set({ paused: null });
     this.trigger?.reset();
     const c = this.chain;

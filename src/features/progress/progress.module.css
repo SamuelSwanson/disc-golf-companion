@@ -3,4 +3,12 @@
 .section { display: flex; flex-direction: column; gap: var(--space-3); }
 .section h2 { margin: 0; }
 .planTitle { margin: 0 0 var(--space-1); }
+.empty { display: flex; flex-direction: column; gap: var(--space-2); }
+.empty h2, .empty p { margin: 0; }
+.cta {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 52px; margin-top: var(--space-2); padding: 0 var(--space-5);
+  border-radius: var(--radius-sm); background: var(--brand-gradient); color: var(--accent-contrast); box-shadow: var(--shadow-brand);
+  font-weight: 700; text-decoration: none;
+}
+.cta:hover { filter: brightness(1.08) saturate(1.05); text-decoration: none; }
 .scores { margin: var(--space-3) 0 0; font-weight: 650; font-variant-numeric: tabular-nums; }

@@ -306,6 +306,29 @@ describe("GuidedSessionController", () => {
     c.dispose();
   }, 30000);
 
+  it("waits quietly when the camera stops mid-session, and carries on once it's back", async () => {
+    const { c, x } = setupController();
+    const cam = x as unknown as { onCameraEnded(): void; openStream(): Promise<void> };
+    x.beginThrowSetup();
+    await stand(c, x, (s) => s.stage === "throwing");
+    const said = c.report().log.filter((e) => e.kind === "say").length;
+    cam.onCameraEnded();
+    expect(c.getSnapshot()).toMatchObject({ cameraLost: true, paused: "user", stage: "throwing" });
+    // Nothing new is said, and "carry on" can't resume without a camera.
+    expect(c.report().log.filter((e) => e.kind === "say")).toHaveLength(said);
+    x.onHeard("carry on");
+    expect(c.getSnapshot().paused).toBe("user");
+
+    // jsdom has no camera: the first try fails and it keeps waiting.
+    await c.restartCamera();
+    expect(c.getSnapshot()).toMatchObject({ cameraLost: true, paused: "user" });
+
+    cam.openStream = async () => undefined;
+    await c.restartCamera();
+    expect(c.getSnapshot()).toMatchObject({ cameraLost: false, paused: null, stage: "throwing" });
+    c.dispose();
+  }, 30000);
+
   it("Finish while paused still ends the session and speaks the results", async () => {
     const { c, x } = setupController();
     x.beginThrowSetup();
