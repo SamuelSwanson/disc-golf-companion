@@ -539,15 +539,15 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
     repType: "sequence",
     intro:
       "Elbow-ahead pull-throughs. Quarter speed. I'll call each step: reach back, pull with the elbow leading, stop in the pocket, then finish slowly.",
-    safety: "Soft foam only. Slow dry reps while a partner is close. Keep the phone out of the disc's line.",
+    safety: "Slow dry reps. A marker is optional: a towel or a pool noodle, nothing hard. Keep the phone out of the disc's line.",
     limits:
       ARM_ANGLES_LIMITS +
-      " The foam or partner must not block the phone's view of your arm. The coach can't feel the foam touch; it judges the angles. " +
+      " A marker (towel or pool noodle) is optional; if you use one, it must not block the phone's view of your arm. The coach can't feel a marker touch; it judges the angles. " +
       UPPER_BODY_NOTE,
     views: [
       sideUpperView(
         8,
-        "Plant position, chest to the phone, foam just behind your elbow path and out of the phone's view. Follow my calls at quarter speed. Stop in the pocket until I say finish.",
+        "Plant position, chest to the phone. A towel or pool noodle just behind your elbow path is optional. Follow my calls at quarter speed. Stop in the pocket until I say finish.",
       ),
     ],
     checks: [elbowAheadCheck(), elbowStaysAheadCheck(), elbowUpCheck("elbow-up-band-pulls")],
