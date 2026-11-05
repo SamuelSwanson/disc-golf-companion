@@ -14,7 +14,14 @@ export const VIEW_PLACEMENT: Record<LiveView, string> = {
   front: "Phone in front of you and off to one side, out of the disc's path, 5–8 m away, about hip height.",
 };
 
-/** Spoken when it's time to move the phone to this view. */
+/** Said when it's time to move the phone to this view (MOVE_PHONE is shown). */
+export const MOVE_PHONE_SAY: Record<LiveView, string> = {
+  side: "Move the phone to your side.",
+  rear: "Move the phone behind you.",
+  front: "Move the phone in front.",
+};
+
+/** Shown when it's time to move the phone to this view. */
 export const MOVE_PHONE: Record<LiveView, string> = {
   side: "Now move the phone to your side, at right angles to your throwing line.",
   rear: "Now move the phone behind you, looking down your target line.",
@@ -32,42 +39,40 @@ export type Facing = "toward" | "away" | "unclear";
  * image's right on their LEFT). When that's unclear we point at the arrow on screen instead.
  */
 export function setupText(issue: SetupIssue, facing: Facing, framing: Framing = "full-body", hiddenRole: JointRole | null = null): { say: string; show: string } {
-  const span = framing === "upper-body" ? "your head and hips" : framing === "lower-body" ? "your hips and feet" : "your whole body";
+  // The voice says what to do in a few words; the reason is on the screen (issue #53).
+  const span = framing === "upper-body" ? "head and hips" : framing === "lower-body" ? "hips and feet" : "whole body";
   switch (issue) {
     case "no-person":
-      return { say: "I can't see you yet. Stand where you'll do the drill.", show: "Step into the picture" };
+      return { say: "Step into the picture.", show: "Step into the picture" };
     case "too-close":
-      return { say: `You're too close. Move the phone back until ${span} fit.`, show: "Too close: move back" };
+      return { say: "Move the phone back.", show: `Too close: move the phone back until your ${span} fit` };
     case "too-far":
-      return { say: `You look small. Move the phone a little closer, keeping ${span} in the picture.`, show: "Too far: come closer" };
+      return { say: "Move the phone closer.", show: `Too far: move the phone closer, keeping your ${span} in the picture` };
     case "head-cut":
-      return { say: "I can't see your head. Tilt the phone up, or move it back.", show: "Head cut off: tilt up" };
+      return { say: "Tilt the phone up.", show: "Head cut off: tilt the phone up, or move it back" };
     case "hips-cut":
       return framing === "lower-body"
-        ? { say: "I can't see your hips. Tilt the phone up a little, or move it back.", show: "Hips cut off: tilt up" }
-        : { say: "I can't see your hips. Tilt the phone down a little, or move it back.", show: "Hips cut off: tilt down" };
+        ? { say: "Tilt the phone up.", show: "Hips cut off: tilt the phone up, or move it back" }
+        : { say: "Tilt the phone down.", show: "Hips cut off: tilt the phone down, or move it back" };
     case "part-hidden": {
       const part = hiddenRole ? roleName(hiddenRole) : "arm";
-      return { say: `I can't see your ${part}. Turn a little toward the phone.`, show: `Can't see your ${part}` };
+      return { say: "Turn a little toward me.", show: `Can't see your ${part}: turn a little toward the phone` };
     }
     case "feet-cut":
-      return { say: "I can't see your feet. Tilt the phone down, or move it back.", show: "Feet cut off: tilt down" };
+      return { say: "Tilt the phone down.", show: "Feet cut off: tilt the phone down, or move it back" };
     case "shift-image-left":
     case "shift-image-right": {
       const toImageRight = issue === "shift-image-right";
-      if (facing === "unclear") return { say: "Move toward the middle of the picture. Follow the arrow.", show: "Move to the middle" };
+      if (facing === "unclear") return { say: "Follow the arrow.", show: "Move to the middle: follow the arrow" };
       // Facing the camera: image-right is the person's left. Back to the camera: image-right is their right.
       const theirLeft = facing === "toward" ? toImageRight : !toImageRight;
       const side = theirLeft ? "left" : "right";
-      return { say: `Take a step to your ${side}.`, show: `Step to your ${side}` };
+      return { say: `Step to your ${side}.`, show: `Step to your ${side}` };
     }
     case "low-visibility":
-      return { say: "I can't see you clearly. More light, or a plainer background, helps.", show: "Hard to see you: more light?" };
+      return { say: "Find more light.", show: "Hard to see you: more light, or a plainer background, helps" };
     case "target-mismatch":
-      return {
-        say: "Your stance looks like the target is on your other side. If so, change the target setting.",
-        show: "Target side looks swapped — check the setting",
-      };
+      return { say: "Check the target side.", show: "Target side looks swapped — check the setting" };
   }
 }
 

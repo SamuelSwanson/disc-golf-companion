@@ -22,8 +22,16 @@ import { validateLiveScript } from "../core/live/validate";
 
 const id = z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Ids are lowercase-kebab-case");
 
-/** Spoken cues must be short: they are heard from 5–8 m away, often mid-movement. */
-const cueText = z.string().min(2).max(90);
+/**
+ * Spoken cues must be short: they are heard from 5–8 m away, often mid-movement. A few words that
+ * say what to do, never why (the quiet coach, issue #53): "Elbow out.", not "The elbow folded. …".
+ */
+export const MAX_CUE_WORDS = 6;
+const cueText = z
+  .string()
+  .min(2)
+  .max(48)
+  .refine((s) => s.trim().split(/\s+/).length <= MAX_CUE_WORDS, { message: `A spoken cue should be at most ${MAX_CUE_WORDS} words` });
 /** Sequence calls must be even shorter: speech has latency and the body is moving. */
 const callText = z
   .string()

@@ -313,7 +313,7 @@ export class SequenceRunner {
           const r = this.results[k]!;
           if (r.reCues >= SEQUENCE_PARAMS.maxReCues) {
             const rep = this.end(t, false);
-            return this.out({ key: `seq:reset:${++this.seq}`, text: "Let's reset and go again.", kind: "reset", stepIndex: k }, rep);
+            return this.out({ key: `seq:reset:${++this.seq}`, text: "Reset. Go again.", kind: "reset", stepIndex: k }, rep);
           }
           r.reCues++;
           cue = this.call(k, t, "re-cue", step.reCue ?? step.cue);

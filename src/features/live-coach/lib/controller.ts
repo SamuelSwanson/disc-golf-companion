@@ -50,7 +50,7 @@ import { saveLiveSessionSummary, type SaveState } from "./persistence";
 import { loadPrefs, savePrefs, type LivePrefs, type ModelPref, type OverlayPref } from "./prefs";
 import { Voice, type VoicePrefs } from "./voice";
 import { keepScreenOn } from "../../../platform/native";
-import { formatValue, MOVE_PHONE, setupText, VIEW_LABEL } from "./wording";
+import { formatValue, FREE_REPS_TEXT, MOVE_PHONE, MOVE_PHONE_SAY, setupText, VIEW_LABEL } from "./wording";
 
 export type Stage = "intro" | "starting" | "setup" | "brief" | "reps" | "moving" | "summary" | "error";
 export type TargetSide = "left" | "right";
@@ -241,7 +241,7 @@ export class LiveSessionController {
       this.engine.setFreeReps(on);
       if (this.snap.stage === "reps" && !this.snap.paused) {
         this.voice.cancel();
-        this.say(on ? "Free reps. I won't call the steps. One tip after each rep." : "Okay, I'll call the steps again.");
+        this.say(on ? "Free reps." : "Calling the steps.", undefined, on ? FREE_REPS_TEXT.on : FREE_REPS_TEXT.off);
       }
     }
   }
@@ -360,7 +360,7 @@ export class LiveSessionController {
 
   resume(): void {
     this.set({ paused: null });
-    if (!this.continueSpokenStep()) this.say("Okay, carry on.");
+    if (!this.continueSpokenStep()) this.say("Back to it.");
   }
 
   /**
@@ -415,7 +415,7 @@ export class LiveSessionController {
     } else if (this.snap.paused === "hidden") {
       this.set({ paused: null });
       void this.requestWakeLock();
-      if (!this.continueSpokenStep() && (this.snap.stage === "setup" || this.snap.stage === "reps")) this.say("Welcome back.");
+      if (!this.continueSpokenStep() && (this.snap.stage === "setup" || this.snap.stage === "reps")) this.say("Back to it.");
     }
   };
 
@@ -431,8 +431,9 @@ export class LiveSessionController {
   }
 
   // ---------- speech ----------
-  private say(text: string, then?: () => void): void {
-    this.set({ caption: text });
+  /** Says `text` (a few words) and shows `show` (the detail, when there is more). */
+  private say(text: string, then?: () => void, show = text): void {
+    this.set({ caption: show });
     this.voice.speak(text, this.snap.prefs.voice, then);
   }
 
@@ -441,7 +442,7 @@ export class LiveSessionController {
     const kind = cue.kind === "fault" ? "fix" : cue.kind === "fixed" || cue.kind === "praise" ? "good" : null;
     const v = this.snap.prefs.voice;
     if (kind && v.beep) this.voice.beep(kind, v);
-    this.set({ caption: cue.text, ...(kind && v.flash ? { flashAt: Date.now(), flashKind: kind } : {}) });
+    this.set({ caption: cue.show ?? cue.text, ...(kind && v.flash ? { flashAt: Date.now(), flashKind: kind } : {}) });
     if (kind && v.flash) setTimeout(() => this.set({ flashKind: null }), 400);
     this.voice.speak(cue.text, v, () => throttler.done(performance.now()));
   }
@@ -476,10 +477,12 @@ export class LiveSessionController {
     this.setupTracker = this.makeSetupTracker();
     const v = this.script.views[viewIndex]!;
     const intro = first ? `${this.drill.name.replace(/\s*\(Live\)$/, "")}. ` : "";
-    const text = `${intro}${VIEW_LABEL[v.view]}. ${FRAMING_TEXT[viewFraming(v)].say} ${v.placement}`;
-    this.set({ caption: text });
+    // Said: the drill and the view. The framing and placement are on the setup card.
+    const text = `${intro}${VIEW_LABEL[v.view]}.`;
+    const show = `${text} ${FRAMING_TEXT[viewFraming(v)].say} ${v.placement}`;
+    this.set({ caption: show });
     // Through the setup throttler, so setup corrections wait until this has been said.
-    this.setupThrottler.offer({ key: `placement-${viewIndex}-${Date.now()}`, text, kind: "info", priority: 90, maxDelayMs: 10000 }, performance.now());
+    this.setupThrottler.offer({ key: `placement-${viewIndex}-${Date.now()}`, text, show, kind: "info", priority: 90, maxDelayMs: 10000 }, performance.now());
   }
 
   private beginBrief(calib: SetupState): void {
@@ -487,24 +490,25 @@ export class LiveSessionController {
     const i = this.snap.viewIndex;
     const v = this.script.views[i]!;
     this.set({ stage: "brief", setup: null });
+    // Said: "Go." (or "Free reps. Go."). The intro, safety line and instructions are shown.
     const lines: string[] = ["That's set up."];
     if (this.engines.length === 0) lines.push(this.script.intro, this.script.safety);
     lines.push(v.instructions);
-    if (this.script.sequence && this.snap.freeReps) lines.push("Free reps: I won't call the steps. Do whole reps at your own pace, and I'll give you one tip after each.");
+    const free = !!this.script.sequence && this.snap.freeReps;
+    if (free) lines.push("Free reps: I won't call the steps. Do whole reps at your own pace, and I'll give you one tip after each.");
     lines.push("Go when you're ready.");
     const ctx = this.context(i, calib);
-    const next = (k: number) => {
-      if (token !== this.briefToken || this.disposed) return;
-      if (k >= lines.length) {
+    this.say(
+      free ? "Free reps. Go." : "Go.",
+      () => {
+        if (token !== this.briefToken || this.disposed) return;
         const th = new CueThrottler();
         th.rate = this.snap.prefs.voice.rate;
         this.engine = new LiveViewEngine(this.script, i, ctx, th, { tempo: this.snap.tempo, freeReps: this.snap.freeReps, speechLatencyMs: this.voice.latency.latencyMs });
         this.set({ stage: "reps" });
-        return;
-      }
-      this.say(lines[k]!, () => next(k + 1));
-    };
-    next(0);
+      },
+      lines.join(" "),
+    );
   }
 
   private advance(): void {
@@ -515,9 +519,13 @@ export class LiveSessionController {
     const token = ++this.briefToken;
     const nv = this.script.views[next]!;
     this.set({ stage: "moving", viewIndex: next, hud: null });
-    this.say(`Nice work. ${MOVE_PHONE[nv.view]} Keep it out of the disc's line.`, () => {
-      if (token === this.briefToken) this.beginSetup(next, false);
-    });
+    this.say(
+      MOVE_PHONE_SAY[nv.view],
+      () => {
+        if (token === this.briefToken) this.beginSetup(next, false);
+      },
+      `Nice work. ${MOVE_PHONE[nv.view]} Keep it out of the disc's line.`,
+    );
   }
 
   private finish(): void {
@@ -527,7 +535,7 @@ export class LiveSessionController {
     const summary = buildSummary(this.drill.id, this.script, reps, { startedAt: this.startedAt || new Date().toISOString(), endedAt: new Date().toISOString() });
     this.set({ stage: "summary", summary, hud: null, setup: null });
     const fault = summary.mostCommonFault ? ` The one to work on: ${summary.mostCommonFault.label}.` : "";
-    this.say(`Done. ${summary.totalReps} reps.${fault}`);
+    this.say("Done. Check your phone.", undefined, `Done. ${summary.totalReps} reps.${fault}`);
     stopStream(this.stream);
     this.stream = null;
     this.detector?.close();
@@ -571,7 +579,7 @@ export class LiveSessionController {
     if (stage === "setup" && this.setupTracker) {
       const st = this.setupTracker.step(l, t);
       this.lastSetup = st;
-      this.maybeAdoptTarget(st, t);
+      this.maybeAdoptTarget(st);
       const f = facingOf(l, this.snap.videoAspect);
       const primary = st.primary;
       const framing = viewFraming(this.script.views[this.snap.viewIndex]!);
@@ -630,15 +638,14 @@ export class LiveSessionController {
     }
   }
 
-  /** Side view, target side not chosen by hand: follow the stance once it is consistent. */
-  private maybeAdoptTarget(st: SetupState, t: number): void {
+  /** Side view, target side not chosen by hand: follow the stance once it is consistent (shown as "detected", not said). */
+  private maybeAdoptTarget(st: SetupState): void {
     const v = this.script.views[this.snap.viewIndex]!;
     if (!v.needsTarget || this.snap.targetSideSource === "user" || st.detectedTargetDir === null) return;
     const side = sideFromDir(st.detectedTargetDir);
     if (side === this.snap.targetSide && this.snap.targetSideSource === "auto") return;
     this.set({ targetSide: side, targetSideSource: "auto" });
     this.setupTracker?.setContext(this.context(this.snap.viewIndex));
-    this.setupThrottler.offer({ key: "target-auto", text: `Got it. The target is on your ${side}.`, kind: "info", priority: 40, maxDelayMs: 4000, cooldownMs: 20000 }, t);
   }
 
   private checkSpeed(t: number): void {

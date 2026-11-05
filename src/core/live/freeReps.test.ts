@@ -60,29 +60,25 @@ function run(opts: { ms: number; person: (t: number) => number; elbow?: (t: numb
 }
 
 describe("free reps (coached-sequence drills)", () => {
-  it("calls no steps, counts full-speed reps and gives one cue after each", () => {
+  it("calls no steps, counts full-speed reps, and clean reps are mostly quiet", () => {
     const { e, said, lastStatus } = run({ ms: 9900, person: fullSpeed });
     expect(said.filter((s) => s.kind === "step")).toHaveLength(0);
     expect(said.map((s) => s.text)).not.toContain("Reach back");
     expect(e.reps).toHaveLength(3);
-    // One cue per rep, and a clean rep always gets praise.
-    expect(said.map((s) => s.text)).toEqual(["Good pocket.", "Good pocket.", "Good pocket."]);
+    // Praise for the first clean rep only; the next two get silence.
+    expect(said.map((s) => s.text)).toEqual(["Good pocket."]);
     expect(e.reps.every((r) => r.checks[0]!.status === "pass")).toBe(true);
     expect(lastStatus?.freeReps).toBe(true);
     expect(lastStatus?.cue).toBeNull();
   });
 
-  it("the cue after a rep is the most important fault, not repeated more than twice in a row", () => {
+  it("the cue after a rep is the most important fault: said once, then a quiet rep", () => {
     const { e, said } = run({ ms: 12900, person: fullSpeed, elbow: () => "behind" });
     expect(e.reps).toHaveLength(4);
     expect(e.reps.every((r) => r.checks[0]!.status === "fail")).toBe(true);
-    const texts = said.map((s) => s.text);
-    expect(texts.slice(0, 2)).toEqual(["Elbow ahead of your chest", "Elbow ahead of your chest"]);
-    // The third rep in a row with the same fault isn't cued again (and isn't praised either).
-    expect(texts.filter((x) => x === "Elbow ahead of your chest")).toHaveLength(3);
-    expect(texts).toHaveLength(3);
-    expect(texts).not.toContain("Good.");
-    expect(texts).not.toContain("Good pocket.");
+    // Reps 1 and 3 get the cue; reps 2 and 4 (the same fault again) get silence, not praise.
+    expect(said.map((s) => s.text)).toEqual(["Elbow ahead of your chest", "Elbow ahead of your chest"]);
+    expect(said[1]!.t).toBeGreaterThan(6000);
   });
 
   it("a slow rep counts when the pocket has been held", () => {

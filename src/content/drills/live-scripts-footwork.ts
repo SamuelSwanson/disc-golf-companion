@@ -54,7 +54,7 @@ const REAR_RUNUP_PLACEMENT =
 const REAR_SIDE_ON_REP = { signal: "shoulder-width", armAbove: 0.17, activeMax: 0.12, exitMargin: 0.03, minActiveMs: 700 } as const;
 
 // Sequence steps shared by several drills.
-const FIRE_HIPS_STEP: SequenceStep = { id: "hips", cue: "Fire the hips", reCue: "Turn the hips toward the target.", detect: HIPS_OPEN_SIDE, timeoutMs: 4000 };
+const FIRE_HIPS_STEP: SequenceStep = { id: "hips", cue: "Fire the hips", reCue: "Hips to the target.", detect: HIPS_OPEN_SIDE, timeoutMs: 4000 };
 function holdFinishStep(timeoutMs: number): SequenceStep {
   return { id: "finish", cue: "Hold your finish", reCue: "Hold still in your finish.", detect: HOLD_STILL, timeoutMs };
 }
@@ -80,10 +80,10 @@ function frontLegHoldsCheck(from: EventRef): LiveCheck {
     warnMargin: 10,
     views: ["side"],
     cues: {
-      belowMin: ["The knee kept folding. Firm up the front leg.", "Brace. Stop the knee sinking.", "Land, then push back into the ground."],
+      belowMin: ["Firm up the front leg.", "Brace. Stop the knee sinking.", "Land, then push back."],
       pass: ["Front leg held. Good brace.", "Solid brace."],
       fixed: "Better, the front leg held.",
-      cantSee: "I can't see your plant leg clearly.",
+      cantSee: "Can't see your plant leg.",
     },
     tryDrillId: "plant-and-freeze",
   };
@@ -102,10 +102,10 @@ function kneeOverFootCheck(from: EventRef, tryDrillId?: string): LiveCheck {
     warnMargin: 0.03,
     views: ["side"],
     cues: {
-      aboveMax: ["Keep the knee over the foot.", "Brace. Don't let the knee drift forward."],
+      aboveMax: ["Knee over the foot.", "Brace. Knee over foot."],
       pass: ["Knee over the foot, good."],
-      fixed: "Better, the knee stayed over the foot.",
-      cantSee: "I can't see your plant knee clearly.",
+      fixed: "Better, knee over foot.",
+      cantSee: "Can't see your plant knee.",
     },
     ...(tryDrillId ? { tryDrillId } : {}),
   };
@@ -124,10 +124,10 @@ const HEAD_STEADY_CHECK: LiveCheck = {
   warnMargin: 0.05,
   views: ["side"],
   cues: {
-    aboveMax: ["Turn, don't lunge. Keep the head back.", "Your weight swayed forward. Rotate instead.", "Head stays over the plant. Turn through."],
-    pass: ["Nice, a turn not a sway.", "Head stayed steady."],
-    fixed: "Better, you turned instead of swaying.",
-    cantSee: "I couldn't see your head clearly.",
+    aboveMax: ["Turn, don't lunge.", "Rotate, don't sway.", "Head over the plant."],
+    pass: ["Nice, a turn.", "Head stayed steady."],
+    fixed: "Better, that's a turn.",
+    cantSee: "Can't see your head.",
   },
   tryDrillId: "plant-and-freeze",
 };
@@ -145,10 +145,10 @@ const ARM_WAITS_FOR_HIPS_CHECK: LiveCheck = {
   warnMargin: 0.05,
   views: ["side"],
   cues: {
-    aboveMax: ["The arm went first. Hips, then the arm.", "Fire the hips, let them pull the arm.", "Keep the disc back until the hips go."],
+    aboveMax: ["Hips, then the arm.", "Fire the hips first.", "Disc back until the hips go."],
     pass: ["Hips led the arm. Nice.", "Good, hips first."],
     fixed: "Better, the hips led.",
-    cantSee: "I couldn't see your hips start that time.",
+    cantSee: "Couldn't see your hips.",
   },
   tryDrillId: "hips-lead-rotations",
 };
@@ -188,10 +188,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         warnMargin: 0.03,
         views: ["side"],
         cues: {
-          aboveMax: ["Your feet moved. Nail the plant foot down.", "Land first, then keep the foot still.", "Go slower so the plant foot can stay put."],
+          aboveMax: ["Nail the plant foot down.", "Land, then foot still.", "Slower. Keep the foot planted."],
           pass: ["Feet stayed put. Nice.", "Solid plant."],
           fixed: "Better, the foot stayed put.",
-          cantSee: "I couldn't see your feet land clearly.",
+          cantSee: "Couldn't see your feet.",
         },
         tryDrillId: "one-step-brace",
       },
@@ -205,10 +205,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         ...ideal("follow-through-sway"),
         views: ["side"],
         cues: {
-          aboveMax: ["Hold the finish still for two seconds.", "Settle into the finish. Head quiet."],
+          aboveMax: ["Hold the finish two seconds.", "Settle. Head quiet."],
           pass: ["Balanced finish.", "Nice, steady finish."],
           fixed: "Better, a steady finish.",
-          cantSee: "I couldn't see your head clearly in the finish.",
+          cantSee: "Can't see your head.",
         },
         tryDrillId: "finish-and-hold",
       },
@@ -248,18 +248,18 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         ...ideal("plant-knee-at-plant"),
         views: ["side"],
         cues: {
-          belowMin: ["You landed deep. A smaller bend is enough.", "Land a little taller on the front leg."],
-          aboveMax: ["Don't lock the knee. Land with a small bend.", "Keep a little bend as you land."],
+          belowMin: ["Smaller bend.", "Land taller on the front leg."],
+          aboveMax: ["Land with a soft knee.", "Soft knee on landing."],
           pass: ["Good landing knee."],
-          fixed: "Better, a soft knee on landing.",
-          cantSee: "I can't see your plant knee clearly.",
+          fixed: "Better, softer landing.",
+          cantSee: "Can't see your plant knee.",
         },
       },
       kneeOverFootCheck("plant"),
     ],
     sequence: {
       ready: FEET_TOGETHER,
-      readyCue: "Feet together, one step behind your plant spot.",
+      readyCue: "Feet together, one step back.",
       restMs: 2000,
       defaultTempo: "medium",
       steps: [
@@ -273,7 +273,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         {
           id: "hips",
           cue: "Plant, then fire the hips",
-          reCue: "Turn the hips toward the target.",
+          reCue: "Hips to the target.",
           detect: HIPS_OPEN_SIDE,
           timeoutMs: 4000,
         },
@@ -317,10 +317,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         warnMargin: 0.03,
         views: ["side"],
         cues: {
-          belowMin: ["Stay side-on through the cross step.", "Keep your chest to the phone until the plant.", "Don't open up early. Stay sideways."],
+          belowMin: ["Side-on through the cross step.", "Chest to me until the plant.", "Stay sideways longer."],
           pass: ["Nice and side-on.", "Good, you stayed sideways."],
           fixed: "Better, you stayed side-on.",
-          cantSee: "I lost your shoulders in the run-up.",
+          cantSee: "Lost your shoulders.",
         },
       },
       {
@@ -333,10 +333,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         ...ideal("stride-length"),
         views: ["side"],
         cues: {
-          belowMin: ["Make the last step a bit longer.", "Reach a little further with the plant step."],
+          belowMin: ["Longer last step.", "Longer plant step."],
           pass: ["Good final stride.", "Nice long plant step."],
           fixed: "Better, a fuller last stride.",
-          cantSee: "I couldn't see both feet at the plant.",
+          cantSee: "Couldn't see both feet.",
         },
       },
       {
@@ -350,11 +350,11 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         warnMargin: 1,
         views: ["side"],
         cues: {
-          belowMin: ["I only counted a couple of steps. Walk the full approach."],
-          aboveMax: ["That was a lot of steps. Keep it to four or five."],
+          belowMin: ["Walk the full approach."],
+          aboveMax: ["Four or five steps."],
           pass: ["Smooth rhythm.", "Nice, same as last time."],
           fixed: "Better, a full approach.",
-          cantSee: "I couldn't count your steps that time.",
+          cantSee: "Couldn't count the steps.",
         },
       },
     ],
@@ -405,11 +405,11 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         ...ideal("plant-knee-at-plant"),
         views: ["side"],
         cues: {
-          belowMin: ["You landed deep. Firm up the front leg.", "Land a little taller on the plant leg."],
-          aboveMax: ["Don't lock the knee as you land.", "Keep a small bend in the plant knee."],
+          belowMin: ["Firm up the front leg.", "Land taller on the plant leg."],
+          aboveMax: ["Don't lock the knee.", "Soft plant knee."],
           pass: ["Good landing knee.", "Solid plant leg."],
-          fixed: "Better, a soft knee on landing.",
-          cantSee: "I can't see your plant knee clearly.",
+          fixed: "Better, softer landing.",
+          cantSee: "Can't see your plant knee.",
         },
         tryDrillId: "one-step-brace",
       },
@@ -425,10 +425,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         warnMargin: 0.03,
         views: ["side"],
         cues: {
-          aboveMax: ["Brace. Keep the knee over the foot.", "The knee drifted forward. Firm up the front leg."],
+          aboveMax: ["Brace. Knee over foot.", "Firm up the front leg."],
           pass: ["Knee over the foot, good."],
-          fixed: "Better, the knee stayed over the foot.",
-          cantSee: "I can't see your plant knee clearly.",
+          fixed: "Better, knee over foot.",
+          cantSee: "Can't see your plant knee.",
         },
         tryDrillId: "one-step-brace",
       },
@@ -442,10 +442,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         ...ideal("stride-length"),
         views: ["side"],
         cues: {
-          belowMin: ["Make the last step a bit longer.", "Reach a little further with the plant step."],
+          belowMin: ["Longer last step.", "Longer plant step."],
           pass: ["Good final stride."],
           fixed: "Better, a fuller last stride.",
-          cantSee: "I couldn't see both feet at the plant.",
+          cantSee: "Couldn't see both feet.",
         },
         tryDrillId: "x-step-rhythm-walkthrough",
       },
@@ -484,11 +484,11 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         ...ideal("plant-foot-angle"),
         views: ["rear"],
         cues: {
-          belowMin: ["Turn the plant toe away from the target.", "Land with the toe across the line.", "The toe pointed at the target. Close it a little."],
-          aboveMax: ["Ease the toe back toward square.", "That's very closed. Square it up a little."],
+          belowMin: ["Toe away from the target.", "Toe across the line.", "Close the toe a little."],
+          aboveMax: ["Toe back toward square.", "Square it up a little."],
           pass: ["Good plant foot.", "Foot across the line, nice."],
-          fixed: "Better, the foot is across the line.",
-          cantSee: "I can't see your plant foot clearly from here.",
+          fixed: "Better, foot's across.",
+          cantSee: "Can't see your plant foot.",
         },
       },
       {
@@ -501,10 +501,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         ...idealAtGameSpeed("plant-to-hips-fire"),
         views: ["rear"],
         cues: {
-          belowMin: ["Hips opened before the plant. Land first.", "Land first, then fire the hips."],
+          belowMin: ["Land first.", "Land, then fire the hips."],
           pass: ["Good. Plant, then hips.", "Nice order."],
           fixed: "Better, plant first.",
-          cantSee: "I couldn't time the hips on that one.",
+          cantSee: "Couldn't time the hips.",
         },
         tryDrillId: "fire-hips-pull-through",
       },
@@ -520,10 +520,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         warnMargin: (IDEAL_RANGES["plant-foot-turn"].watch.max ?? 30) - (IDEAL_RANGES["plant-foot-turn"].target.max ?? 15),
         views: ["rear"],
         cues: {
-          aboveMax: ["The foot spun as you turned. Keep it planted.", "Let the hips turn, not the foot."],
+          aboveMax: ["Keep the foot planted.", "Turn the hips, not the foot."],
           pass: ["The foot stayed put.", "Solid plant foot."],
-          fixed: "Better, the foot held its line.",
-          cantSee: "I couldn't follow your plant foot after landing.",
+          fixed: "Better, foot held.",
+          cantSee: "Lost your plant foot.",
         },
         tryDrillId: "plant-and-freeze",
       },
@@ -536,12 +536,12 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         {
           id: "plant",
           cue: "Step in. Land first.",
-          reCue: "Plant the foot across the line.",
+          reCue: "Foot across the line.",
           // Wide on purpose: the check judges the angle; this only notices that the foot is down across the line.
           detect: PLANT_DOWN_REAR,
           timeoutMs: 5000,
         },
-        { id: "hips", cue: "Plant, then fire the hips", reCue: "Turn the hips to the target.", detect: HIPS_OPEN_REAR, timeoutMs: 4000 },
+        { id: "hips", cue: "Plant, then fire the hips", reCue: "Hips to the target.", detect: HIPS_OPEN_REAR, timeoutMs: 4000 },
         { id: "finish", cue: "Hold the finish", reCue: "Hold still in your finish.", detect: HOLD_STILL, timeoutMs: 4000 },
       ],
     },
@@ -579,16 +579,16 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         ...idealAtGameSpeed("hips-before-shoulders"),
         views: ["rear"],
         cues: {
-          belowMin: ["Hips and shoulders turned together. Hips first.", "Let the hips go first. Shoulders stay back a moment.", "The shoulders led. Start with the hips."],
+          belowMin: ["Hips first.", "Hips first. Shoulders wait.", "Start with the hips."],
           pass: ["Hips first. Nice.", "Good order: hips, then shoulders."],
           fixed: "Better, the hips led.",
-          cantSee: "I couldn't time your turn that time.",
+          cantSee: "Couldn't time the turn.",
         },
         tryDrillId: "fire-hips-pull-through",
       },
     ],
     sequence: {
-      readyCue: "Get into your reach-back and hold still.",
+      readyCue: "Reach back and hold.",
       restMs: 2000,
       defaultTempo: "slow",
       steps: [
@@ -638,10 +638,10 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         ...ideal("shoulder-arm-angle"),
         views: ["side"],
         cues: {
-          belowMin: ["Keep the elbow ahead.", "Elbow first. Lead with it.", "Keep the elbow in front of your chest line."],
+          belowMin: ["Keep the elbow ahead.", "Elbow first. Lead with it.", "Elbow in front of your chest."],
           pass: ["Elbow ahead. Nice."],
           fixed: "That's it, elbow ahead.",
-          cantSee: "Turn your chest toward the phone so I can see your arm.",
+          cantSee: "Turn your chest to me.",
         },
         tryDrillId: "elbow-ahead-pull-throughs",
       },
@@ -657,15 +657,15 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
         warnMargin: watchMargin("torso-lean-at-release"),
         views: ["side"],
         cues: {
-          aboveMax: ["Less lean. Stay tall through the pull.", "You tipped forward. Turn around a tall spine."],
+          aboveMax: ["Stay tall through the pull.", "Turn around a tall spine."],
           pass: ["Good posture through the throw."],
           fixed: "Better, a taller pull.",
-          cantSee: "I can't see your back clearly. Stay side-on to the phone.",
+          cantSee: "Stay side-on to me.",
         },
       },
     ],
     sequence: {
-      readyCue: "Stand in your plant, side-on, chest to the phone.",
+      readyCue: "Plant stance, side-on.",
       restMs: 2000,
       defaultTempo: "medium",
       steps: [
@@ -708,7 +708,7 @@ export const LIVE_SCRIPTS_FOOTWORK: Record<string, LiveScript> = {
     ],
     checks: [frontLegHoldsCheck("step:hips"), kneeOverFootCheck("step:hips", "one-step-brace"), HEAD_STEADY_CHECK],
     sequence: {
-      readyCue: "Stand in your stance, chest to the phone.",
+      readyCue: "Stance, chest to me.",
       restMs: 2000,
       defaultTempo: "slow",
       steps: [reachBackStep(), FIRE_HIPS_STEP, holdFinishStep(5000)],

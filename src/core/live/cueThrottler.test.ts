@@ -43,6 +43,15 @@ describe("CueThrottler", () => {
     expect(th.next(2000)).toBeNull();
   });
 
+  it("drop() forgets only the waiting cues that match", () => {
+    const th = new CueThrottler({ minGapMs: 0 });
+    th.offer(cue("knee:fault", 50), 0);
+    th.offer(cue("lost", 10, { kind: "lost" }), 0);
+    th.drop((q) => q.kind === "fault");
+    expect(th.next(0)?.key).toBe("lost");
+    expect(th.hasWaiting).toBe(false);
+  });
+
   it("done() frees it early when speech ends sooner than estimated", () => {
     const th = new CueThrottler({ minGapMs: 0 });
     th.offer(cue("a long sentence that takes a while"), 0);

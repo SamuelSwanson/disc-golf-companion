@@ -2,15 +2,16 @@
  * The live coach for ONE camera view of a drill: frames in → rep count, live check status,
  * per-rep results and (throttled) cues out. Pure TypeScript; time is passed in.
  *
- * Cue policy (see LiveScript.repType):
- * - hold / slow-rep: continuous cues during the rep for a live fault that lasts ~0.6 s, praise
- *   when a cued fault is fixed, and the rep number when a rep is done.
- * - full-speed-rep: nothing during the rep; ONE short cue right after it.
- * - workout-rep: the rep number, plus at most one short cue, right after each rep.
- * - sequence: the coach calls the steps (sequence.ts); one short feedback cue after the rep.
- *   With free reps on, nothing is called: the steps are tracked silently and the one cue after
- *   each rep is the most important fault, or praise.
- * - The same fault isn't cued on more than two reps in a row; it comes back after a break.
+ * Cue policy (see LiveScript.repType). The quiet coach (issue #53): at most one fault cue per rep,
+ * only when something is off; a good rep gets silence, or a short praise now and then.
+ * - hold / slow-rep: a cue during the rep for a live fault that lasts ~0.6 s (one per rep), and
+ *   a short "better" when a cued fault is fixed. A hold says the rep number when it counts (that's
+ *   the signal to let go).
+ * - full-speed-rep / workout-rep: nothing during the rep; at most one short cue right after it.
+ * - sequence: the coach calls the steps (sequence.ts); at most one short cue after the rep.
+ *   With free reps on, nothing is called: the steps are tracked silently.
+ * - The same fault on two reps in a row is said once, then the coach stays quiet for a rep.
+ * - A clean rep is praised every PRAISE_EVERY-th time; otherwise nothing is said.
  * - Window checks (held, steps, sway, gap, rate, or any check with a window) are judged and cued
  *   after the rep.
  */
@@ -108,7 +109,10 @@ export const ENGINE_PARAMS = {
   historyMs: 12000,
   /** Extra history before the rep start used to find events (e.g. the plant). */
   timingLeadMs: 900,
-  maxSameFaultReps: 2,
+  /** The same fault is cued on at most this many reps in a row, then skipped for a rep. */
+  maxSameFaultReps: 1,
+  /** Clean reps: praise the 1st, then every this-many-th (the others get silence). */
+  praiseEvery: 3,
 } as const;
 
 const PRIORITY = { lost: 100, fixed: 80, count: 70, fault: 50, praise: 30, cantSee: 10 } as const;
@@ -131,6 +135,10 @@ export class LiveViewEngine {
   private lastWindow = new Map<string, RepCheckResult>();
   private praiseCount = 0;
   private seqCount = 0;
+  /** Live (during-rep) fault cues: the check cued in this rep and in the one before (one per rep, not twice in a row). */
+  private inRepBefore = false;
+  private repLiveFault: string | null = null;
+  private prevRepLiveFault: string | null = null;
   private latencyMs: number;
   readonly reps: RepResult[] = [];
 
@@ -250,6 +258,11 @@ export class LiveViewEngine {
       const free = runner.freeReps;
       seqStatus = { phase: u.phase, stepIndex: u.stepIndex, total: steps.length, cue: !free && u.stepIndex >= 0 ? steps[u.stepIndex]!.cue : null, tempo: runner.tempo, freeReps: free };
     }
+    if (inRep && !this.inRepBefore) {
+      this.prevRepLiveFault = this.repLiveFault;
+      this.repLiveFault = null;
+    }
+    this.inRepBefore = inRep;
 
     // Live per-frame checks (value checks without a window); window checks show the last rep.
     const states: LiveCheckState[] = [];
@@ -272,7 +285,8 @@ export class LiveViewEngine {
       } else this.unknownSince.delete(c.id);
 
       if (!liveCues || !personVisible) continue;
-      if (inRep && s.status === "fail" && s.sinceMs >= P.faultAfterMs) {
+      // One live fault cue per rep, and not the same one as in the rep before.
+      if (inRep && s.status === "fail" && s.sinceMs >= P.faultAfterMs && this.repLiveFault === null && this.prevRepLiveFault !== c.id) {
         const text = this.faultText(c, s.direction);
         if (text && !this.throttler.coolingDown(`${c.id}:fault`, t)) {
           this.throttler.offer({ key: `${c.id}:fault`, text, kind: "fault", priority: PRIORITY.fault - this.checks.indexOf(c) }, t);
@@ -288,13 +302,18 @@ export class LiveViewEngine {
     }
 
     if (!personVisible) {
-      this.throttler.offer({ key: "lost", text: "I can't see you. Step back into the picture.", kind: "lost", priority: PRIORITY.lost, cooldownMs: 8000 }, t);
+      this.throttler.offer({ key: "lost", text: "Step back into the picture.", show: "I can't see you. Step back into the picture.", kind: "lost", priority: PRIORITY.lost, cooldownMs: 8000 }, t);
     }
 
     const cue = directCue ?? this.throttler.next(t);
     if (cue?.kind === "fault") {
-      // Only count a fault as "spoken" once it was actually said.
-      for (const c of this.checks) if (cue.key === `${c.id}:fault`) this.faultSpoken.add(c.id);
+      // Only count a fault as "spoken" once it was actually said; then no other live fault this rep.
+      for (const c of this.checks)
+        if (cue.key === `${c.id}:fault`) {
+          this.faultSpoken.add(c.id);
+          this.repLiveFault = c.id;
+          this.throttler.drop((q) => q.kind === "fault" && q.key.endsWith(":fault"));
+        }
     }
     const order: CheckStatus[] = ["fail", "warn", "pass", "unknown"];
     const liveStates = states.filter((s) => !s.afterRep);
@@ -379,14 +398,17 @@ export class LiveViewEngine {
     return rep;
   }
 
-  /** Builds the one cue said right after a rep. */
+  /** Builds the one cue said right after a rep (often none: a good rep mostly gets silence). */
   private repCues(rep: RepResult, t: number): void {
     const type = this.script.repType;
     const liveCues = type === "hold" || type === "slow-rep";
-    const numbered = type !== "full-speed-rep" && type !== "sequence";
-    // Faults to consider after the rep: all checks, except live ones that were already cued during the rep.
+    // A hold says its number when it counts: that's when to let go.
+    const numbered = type === "hold";
+    // Faults to consider after the rep: all checks, except live ones (cued during the rep). None
+    // when a live fault was already cued in this rep: one cue per rep.
     let fault: { c: LiveCheckSpec; dir: Direction } | null = null;
     for (const c of this.checks) {
+      if (this.repLiveFault !== null) break;
       if (liveCues && isLiveCheck(c)) continue;
       const r = rep.checks.find((x) => x.id === c.id)!;
       if (r.status === "fail") {
@@ -394,7 +416,7 @@ export class LiveViewEngine {
         break;
       }
     }
-    // Don't cue the same fault on more than N reps in a row.
+    // The same fault on consecutive reps: said once, then a quiet rep (maxSameFaultReps).
     if (fault) {
       const key = `${fault.c.id}:${fault.dir}`;
       const recent = this.repCueHistory.slice(-ENGINE_PARAMS.maxSameFaultReps);
@@ -412,16 +434,11 @@ export class LiveViewEngine {
     let text: string;
     if (faultText) text = withNumber(faultText);
     else if (fixedCheck) text = withNumber(fixedCheck.cues.fixed);
-    // Free reps: every rep gets its one cue, so a clean rep always gets praise.
-    else if (allPass && (this.freeReps || this.praiseCount++ % 2 === 0)) {
+    // A clean rep: praise now and then, otherwise silence.
+    else if (allPass && this.praiseCount++ % ENGINE_PARAMS.praiseEvery === 0) {
       const c = this.checks.find((x) => rep.checks.find((r) => r.id === x.id)?.status === "pass")!;
       text = withNumber(this.pick(`${c.id}:pass`, c.cues.pass));
-    } else {
-      // "Good." only when nothing failed (a fault held back by the repeat rule isn't praised).
-      const anyFail = rep.checks.some((r) => r.status === "fail");
-      text = numbered ? `${rep.index}` : type === "sequence" && !anyFail ? "Good." : "";
-    }
-    if (rep.index >= this.view.repTarget) text = text ? `${text}${/[.!?]$/.test(text) ? "" : "."} That's all ${rep.index}.` : `That's all ${rep.index}.`;
+    } else text = numbered ? `${rep.index}.` : "";
     if (!text) return;
     this.throttler.offer(
       {

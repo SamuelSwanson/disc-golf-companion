@@ -16,8 +16,8 @@ measured from that camera position, a missing target side, and unknown events, s
 ```ts
 live: {
   repType: "slow-rep",          // hold | slow-rep | full-speed-rep | workout-rep | sequence
-  intro: "…",                   // spoken once, short
-  safety: "…",                  // one spoken line
+  intro: "…",                   // shown before the reps (the coach only says "Go.")
+  safety: "…",                  // shown once, with the first drill
   limits: "…",                  // honest: what the camera can and can't judge here
   views: [ /* in the order to do them; the first is the most useful */ ],
   checks: [ /* in priority order: when several fail, the first one is cued */ ],
@@ -30,13 +30,18 @@ live: {
 
 | repType | Use for | Cues |
 |---|---|---|
-| `hold` | Positions and holds (plant-and-freeze, "hold your finish for 2 s") | Live while holding; rep counts when `rep.holdMs` is reached |
+| `hold` | Positions and holds (plant-and-freeze, "hold your finish for 2 s") | Live while holding; the rep number is said when `rep.holdMs` is reached (time to let go) |
 | `slow-rep` | Slow-motion technique reps | Live during the rep for live checks; after the rep for window checks |
 | `full-speed-rep` | Standstill throws, x-step / run-up at speed | One short cue after each rep, never mid-movement |
-| `workout-rep` | Band, strength, mobility sets | Rep number + at most one short cue after each rep |
+| `workout-rep` | Band, strength, mobility sets | At most one short cue after each rep (the count is on screen) |
 | `sequence` | The coach calls each step and waits for it (section 6) | Calls during the rep, one feedback cue after |
 
-The same fault is never cued on more than two reps in a row. Cues are at most 90 characters; say less.
+**The quiet coach** (issue #53): at most one fault cue per rep, only when something is off. A good
+rep gets silence, or a short praise now and then (the first clean rep, then every third). The same
+fault on two reps in a row is said once, then the coach stays quiet for a rep. Every spoken cue
+(faults, `pass`, `fixed`, `cantSee`, step calls, `reCue`, `readyCue`) is at most 6 words
+(`MAX_CUE_WORDS`, checked by the schema): say what to do, never why. "Firm up the front leg.", not
+"The knee kept folding. Firm up the front leg." Reasons and numbers belong on the screen.
 
 ## 2. Views and framing
 
@@ -46,8 +51,8 @@ The same fault is never cued on more than two reps in a row. Cues are at most 90
   framing: "upper-body",        // full-body (default) | upper-body | lower-body
   requiredLandmarks: ["throw-elbow"],  // optional: setup won't finish until these are clearly seen
   repTarget: 8,
-  placement: "Put the phone …", // shown and spoken; include distance and height
-  instructions: "…",            // spoken before the reps
+  placement: "Put the phone …", // shown; include distance and height
+  instructions: "…",            // shown before and during the reps (not spoken)
   rep: { … },                   // how a rep is detected (not for sequence drills)
   needsTarget: true,            // side view checks that need to know which way the target is
 }
@@ -255,7 +260,7 @@ so the slow tempo doesn't teach holding it. (Its `holdMs` still applies; keep it
 - **Detector** (`PoseCondition`): turns on inside [`min`, `max`], only turns off outside the range
   widened by `hysteresis`, and counts once it has been on for `holdMs`. Any source or transform.
 - **Timeout**: `timeoutMs` after the call has been heard, the coach gives `reCue` (twice at most),
-  then says "Let's reset and go again." and the rep isn't counted.
+  then says "Reset. Go again." and the rep isn't counted.
 - **Checks** listed on a step are judged over that step. Others are judged over the whole rep.
 - **Calls must be short** (≤ 5 words, ≤ 32 characters; schema-checked). Speech has a delay of
   roughly 50–700 ms depending on the device; the page measures it ("voice delay" under the video)
@@ -270,8 +275,8 @@ so the slow tempo doesn't teach holding it. (Its `holdMs` still applies; keep it
   is seen, each later step must follow within its `timeoutMs`, and the rep counts when the last step
   has been held (`holdMs`) **or** the body moves on out of it (a full-speed rep passes straight
   through). Other hold times are ignored. A stalled attempt is dropped silently. After each rep the
-  coach gives ONE cue: the most important fault (check priority order, never the same fault more
-  than twice in a row), or praise. Tempo is hidden. Nothing extra to write: every sequence script
+  coach gives at most ONE cue: the most important fault (check priority order; the same fault on
+  the next rep gets a quiet rep), or now and then praise. Tempo is hidden. Nothing extra to write: every sequence script
   supports it, so make sure the step detectors also make sense when the player isn't waiting for calls.
 
 Example for "fire the hips to pull through", full-body side view: Reach back

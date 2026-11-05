@@ -282,6 +282,7 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
       {snap.stage === "talking" && <p className={live.setupIssue}>{snap.caption}</p>}
       {snap.plan && snap.set === "before" && (snap.choosingDrill || snap.plan.drills.some((d) => d.status === "todo")) && (
         <Card>
+          {snap.plan.focus[0] && <p className="muted" style={{ marginTop: 0 }}>Working on: {snap.plan.focus[0].title}</p>}
           <p style={{ marginTop: 0 }}>{snap.choosingDrill ? "Which drill first? Say it, or tap one:" : "Drills"}</p>
           <div className={live.actions}>
             {snap.plan.drills.map((d, i) => (
@@ -315,9 +316,13 @@ function Running({ snap, controller }: { snap: SessionSnapshot; controller: Guid
               </li>
             ))}
           </ul>
+          {/* The coach only says "Go.": what to do stays on screen. */}
+          <p className="muted" style={{ marginBottom: 0 }}>
+            {getDrill(drill.id)?.live?.views[drill.viewIndex]?.instructions}
+          </p>
         </Card>
       )}
-      {snap.caption && snap.stage !== "talking" && <p className="muted">“{snap.caption}”</p>}
+      {snap.caption && snap.stage !== "talking" && <p className="muted">{snap.caption}</p>}
       {snap.control.voiceCommands && (
         <p className="muted" aria-live="polite">
           {snap.control.micBlocked

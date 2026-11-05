@@ -13,7 +13,10 @@ export type CueKind = "fault" | "fixed" | "praise" | "count" | "setup" | "info" 
 export interface CueRequest {
   /** Identifies the message for cooldowns, e.g. "elbow-up:below". */
   key: string;
+  /** What the voice says: a few words. */
   text: string;
+  /** Fuller text for the screen, when it differs from what's said. */
+  show?: string;
   kind: CueKind;
   /** Higher wins. */
   priority: number;
@@ -107,6 +110,11 @@ export class CueThrottler {
   done(now: number): void {
     this.busyUntil = now;
     this.lastEnd = now;
+  }
+
+  /** Forget the waiting cues that match (e.g. other faults once one was said this rep). */
+  drop(match: (req: CueRequest) => boolean): void {
+    for (const [k, { req }] of this.queue) if (match(req)) this.queue.delete(k);
   }
 
   /** Forget waiting cues (e.g. when pausing). Cooldown history is kept. */

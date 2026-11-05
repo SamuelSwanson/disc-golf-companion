@@ -71,10 +71,10 @@ function elbowAheadCheck(tryDrillId?: string): LiveCheck {
     warnMargin: ELBOW_AHEAD_WARN,
     views: ["side"],
     cues: {
-      belowMin: ["Elbow in front of your chest line", "Let the elbow lead", "Don't let the elbow fall back"],
+      belowMin: ["Elbow in front of your chest", "Let the elbow lead", "Keep the elbow forward"],
       pass: ["Elbow ahead. Good.", "Nice pocket."],
       fixed: "That's it, elbow in front.",
-      cantSee: "Turn your chest toward the phone so I can see the arm.",
+      cantSee: "Turn your chest to me.",
     },
     ...(tryDrillId ? { tryDrillId } : {}),
   };
@@ -92,11 +92,11 @@ function elbowUpCheck(tryDrillId?: string): LiveCheck {
     warnMargin: ELBOW_UP_WARN,
     views: ["side"],
     cues: {
-      belowMin: ["Elbow up, away from your ribs", "Make room under the elbow", "Don't pin the elbow to your side"],
-      aboveMax: ["Let the shoulder settle down", "Drop the shoulder away from your ear"],
+      belowMin: ["Elbow up, off your ribs", "Make room under the elbow", "Elbow off your side"],
+      aboveMax: ["Let the shoulder settle down", "Drop the shoulder down"],
       pass: ["Good space under the elbow.", "Elbow up. Nice."],
-      fixed: "Better, the elbow is off your side.",
-      cantSee: "I can't see your elbow well. Face the phone a bit more.",
+      fixed: "Better, elbow's off your side.",
+      cantSee: "Face me a bit more.",
     },
     ...(tryDrillId ? { tryDrillId } : {}),
   };
@@ -114,10 +114,10 @@ function elbowStaysAheadCheck(tryDrillId?: string): LiveCheck {
     warnMargin: 10,
     views: ["side"],
     cues: {
-      belowMin: ["Keep the elbow in front as you turn", "Arm stays ahead of the chest", "Turn slower, let the arm keep up"],
-      pass: ["Elbow stayed ahead.", "Good, arm kept up with the turn."],
+      belowMin: ["Elbow in front as you turn", "Arm ahead of the chest", "Turn slower"],
+      pass: ["Elbow stayed ahead.", "Good, arm kept up."],
       fixed: "Better, the elbow stayed ahead.",
-      cantSee: "I lost your arm there. Keep the chest toward the phone longer.",
+      cantSee: "Chest to me longer.",
     },
     ...(tryDrillId ? { tryDrillId } : {}),
   };
@@ -135,10 +135,10 @@ function armExtendsCheck(tryDrillId?: string): LiveCheck {
     warnMargin: edge(ELBOW_AT_RELEASE.target.min, "elbow-at-release target.min") - edge(ELBOW_AT_RELEASE.watch.min, "elbow-at-release watch.min"),
     views: ["side"],
     cues: {
-      belowMin: ["Let the arm go long toward the target", "Extend through, not just the wrist", "Reach out toward the target"],
+      belowMin: ["Arm long to the target", "Extend through, not wrist", "Reach out toward the target"],
       pass: ["Good extension.", "Arm went long. Nice."],
       fixed: "Better, the arm straightened out.",
-      cantSee: "I can't see your forearm clearly. Keep the hand in the picture.",
+      cantSee: "Keep your hand in view.",
     },
     ...(tryDrillId ? { tryDrillId } : {}),
   };
@@ -156,10 +156,10 @@ function briefReachCheck(): LiveCheck {
     warnMargin: 150,
     views: ["side"],
     cues: {
-      aboveMax: ["Don't wait at the back. Bounce off it.", "Reach and go, no pause", "Like a ball off a wall"],
+      aboveMax: ["Bounce off the back.", "Reach and go, no pause", "Like a ball off a wall"],
       pass: ["Springy. Good.", "Nice bounce off the back."],
-      fixed: "That's it, no wait at the back.",
-      cantSee: "I couldn't time your reach on that one.",
+      fixed: "That's it, no wait.",
+      cantSee: "Couldn't time the reach.",
     },
     tryDrillId: "towel-extension-snaps",
   };
@@ -177,10 +177,10 @@ function reachDepthCheck(tryDrillId = "reach-back-line-check"): LiveCheck {
     warnMargin: 0.07,
     views: ["side"],
     cues: {
-      aboveMax: ["Keep the reach full, just quick", "Full reach, then go", "Don't cut the reach short"],
+      aboveMax: ["Full reach, just quick", "Full reach, then go", "Don't cut the reach short"],
       pass: ["Full and quick. Nice."],
-      fixed: "Better, full reach and still quick.",
-      cantSee: "I can't see your hand at the back.",
+      fixed: "Better, full and quick.",
+      cantSee: "Can't see your hand.",
     },
     tryDrillId,
   };
@@ -199,10 +199,10 @@ function armLongCheck(window?: LiveCheck["window"]): LiveCheck {
     warnMargin: 10,
     views: ["side"],
     cues: {
-      belowMin: ["Straighten the arm at the back", "Long arm, don't bend the elbow", "Reach with a long arm"],
+      belowMin: ["Straight arm at the back", "Long arm, straight elbow", "Reach with a long arm"],
       pass: ["Long arm. Good."],
       fixed: "Better, the arm is long.",
-      cantSee: "I can't see your elbow at the back.",
+      cantSee: "Can't see your elbow.",
     },
   };
 }
@@ -266,10 +266,10 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: 0.07,
         views: ["side"],
         cues: {
-          aboveMax: ["Reach a little further back", "Let the arm go long behind you", "Full reach, then stop"],
+          aboveMax: ["Reach a little further back", "Arm long behind you", "Full reach, then stop"],
           pass: ["Full reach. Good.", "Nice long reach."],
           fixed: "Better, that's a full reach.",
-          cantSee: "I can't see your hand at the back. Stay in the picture.",
+          cantSee: "Keep your hand in view.",
         },
         tryDrillId: "spring-back-rhythm",
       },
@@ -284,16 +284,16 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: 0.03,
         views: ["side"],
         cues: {
-          aboveMax: ["Let the shoulders turn with the arm", "Turn your back a little toward the target", "Not just the arm, turn the shoulders"],
+          aboveMax: ["Shoulders turn with the arm", "Back a bit to the target", "Turn the shoulders too"],
           pass: ["Good shoulder turn."],
           fixed: "Better, the shoulders turned.",
-          cantSee: "I can't see both shoulders clearly.",
+          cantSee: "Can't see both shoulders.",
         },
         tryDrillId: "hips-lead-rotations",
       },
     ],
     sequence: {
-      readyCue: "Stand still, side-on, chest to the phone.",
+      readyCue: "Stand still, chest to me.",
       restMs: 1500,
       defaultTempo: "slow",
       steps: [
@@ -346,17 +346,17 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: Math.min(edge(REACH_TO_HIPS.target.min, "reach-back-to-hips-fire target.min") - edge(REACH_TO_HIPS.watch.min, "reach-back-to-hips-fire watch.min"), edge(REACH_TO_HIPS.watch.max, "reach-back-to-hips-fire watch.max") - edge(REACH_TO_HIPS.target.max, "reach-back-to-hips-fire target.max")),
         views: ["side"],
         cues: {
-          belowMin: ["Hips went early. Reach, then turn.", "Let the reach and hips go together"],
-          aboveMax: ["Fire the hips as the arm gets back", "Hips go with the reach, not after"],
+          belowMin: ["Reach, then turn.", "Reach and hips together"],
+          aboveMax: ["Fire the hips at the back", "Hips go with the reach"],
           pass: ["Hips and reach together. Good."],
           fixed: "Better timing with the hips.",
-          cantSee: "I couldn't time your hips on that one.",
+          cantSee: "Couldn't time the hips.",
         },
         tryDrillId: "hips-lead-rotations",
       },
     ],
     sequence: {
-      readyCue: "Stand one step back, chest to the phone.",
+      readyCue: "One step back, chest to me.",
       restMs: 1500,
       defaultTempo: "medium",
       steps: [
@@ -398,7 +398,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
       armExtendsCheck("towel-extension-snaps"),
     ],
     sequence: {
-      readyCue: "Stand still, side-on, chest to the phone.",
+      readyCue: "Stand still, chest to me.",
       restMs: 2500,
       defaultTempo: "slow",
       steps: [
@@ -406,7 +406,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         {
           id: "pocket",
           cue: "Pull to the pocket",
-          reCue: "Stop by your chest, elbow first",
+          reCue: "Stop by your chest",
           detect: { ...POCKET_BAND, holdMs: 700 },
           timeoutMs: 4000,
           checks: ["elbow-ahead", "elbow-up-away"],
@@ -445,7 +445,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
     ],
     checks: [elbowStaysAheadCheck("elbow-ahead-pull-throughs"), armExtendsCheck()],
     sequence: {
-      readyCue: "Stand still, side-on, chest to the phone.",
+      readyCue: "Stand still, chest to me.",
       restMs: 1500,
       defaultTempo: "medium",
       steps: [
@@ -507,10 +507,10 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: edge(ARM_TORSO_PULL_MIN.target.min, "arm-torso-pull-min target.min") - edge(ARM_TORSO_PULL_MIN.watch.min, "arm-torso-pull-min watch.min"),
         views: ["side"],
         cues: {
-          belowMin: ["Don't let the band pull the elbow down", "Elbow stays up as the band tightens", "Lighter band if the elbow sinks"],
-          pass: ["Elbow stayed up all the way."],
+          belowMin: ["Elbow up against the band", "Elbow up as it tightens", "Lighter band if it sinks"],
+          pass: ["Elbow stayed up."],
           fixed: "Better, the elbow stayed up.",
-          cantSee: "I lost your elbow. Face the phone a bit more.",
+          cantSee: "Face me a bit more.",
         },
       },
       { ...elbowAheadCheck(), measures: elbowAheadCheck().measures + " Judged over the time your hand is in the pocket zone." },
@@ -524,10 +524,10 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: 300,
         views: ["side"],
         cues: {
-          belowMin: ["Pause a full second in the pocket", "Slower. Hold the pocket a moment."],
+          belowMin: ["Pause a second in the pocket", "Slower. Hold the pocket."],
           pass: ["Good pause."],
           fixed: "Better, a proper pause.",
-          cantSee: "I couldn't time the pause on that one.",
+          cantSee: "Couldn't time the pause.",
         },
       },
     ],
@@ -552,7 +552,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
     ],
     checks: [elbowAheadCheck(), elbowStaysAheadCheck(), elbowUpCheck("elbow-up-band-pulls")],
     sequence: {
-      readyCue: "Stand still, side-on, chest to the phone.",
+      readyCue: "Stand still, chest to me.",
       restMs: 2000,
       defaultTempo: "slow",
       steps: [
@@ -629,10 +629,10 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: edge(FINISH_SWAY.watch.max, "follow-through-sway watch.max") - edge(FINISH_SWAY.target.max, "follow-through-sway target.max"),
         views: ["side"],
         cues: {
-          aboveMax: ["Ease off a little so you can hold it", "Don't tip toward the target", "Settle over the front leg"],
+          aboveMax: ["Ease off. Hold it.", "Don't tip toward the target", "Settle over the front leg"],
           pass: ["Solid finish.", "Balanced. Nice."],
-          fixed: "Better, that's a finish you can hold.",
-          cantSee: "I can't see your head clearly.",
+          fixed: "Better, solid finish.",
+          cantSee: "Can't see your head.",
         },
         tryDrillId: "hip-hinge-posture-holds",
       },
@@ -646,10 +646,10 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: 8,
         views: ["side"],
         cues: {
-          aboveMax: ["Chest up over the front leg", "Stand taller in the finish"],
+          aboveMax: ["Chest up over the leg", "Stand taller in the finish"],
           pass: ["Nice tall finish."],
-          fixed: "Better, chest over the front leg.",
-          cantSee: "I can't see your back clearly from here.",
+          fixed: "Better, chest stacked.",
+          cantSee: "Can't see your back.",
         },
       },
       {
@@ -662,10 +662,10 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: 0.05,
         views: ["rear"],
         cues: {
-          aboveMax: ["Don't spin off. Freeze.", "Lower the effort until you can hold it", "Stay stacked over the plant"],
+          aboveMax: ["Don't spin off. Freeze.", "Ease off. Hold it.", "Stay stacked over the plant"],
           pass: ["Steady finish.", "Good balance."],
           fixed: "Better, nice and steady.",
-          cantSee: "I can't see your shoulders clearly.",
+          cantSee: "Can't see your shoulders.",
         },
       },
     ],
@@ -705,11 +705,11 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: 5,
         views: ["side"],
         cues: {
-          belowMin: ["Hinge a little more from the hips", "Hips back, chest slightly forward"],
-          aboveMax: ["A bit less lean", "Too far over. Come up a little."],
+          belowMin: ["Hinge a little more", "Hips back, chest slightly forward"],
+          aboveMax: ["A bit less lean", "Come up a little."],
           pass: ["Good posture.", "Nice hinge."],
           fixed: "That's the posture.",
-          cantSee: "Turn side-on so I can see your back.",
+          cantSee: "Turn side-on to me.",
         },
       },
       {
@@ -723,10 +723,10 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: 4,
         views: ["side"],
         cues: {
-          aboveMax: ["Keep the same chest angle as the arm moves", "Don't pop up on the pull"],
+          aboveMax: ["Hold the chest angle", "Stay down on the pull"],
           pass: ["Steady posture."],
           fixed: "Better, the posture held.",
-          cantSee: "I couldn't follow your back on that one.",
+          cantSee: "Lost your back there.",
         },
       },
       {
@@ -738,11 +738,11 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: 6,
         views: ["side"],
         cues: {
-          belowMin: ["Not so deep. Just soft knees.", "Stand up a little"],
+          belowMin: ["Not so deep.", "Stand up a little"],
           aboveMax: ["Soften the knees a little", "Don't lock the knees"],
           pass: ["Good knees."],
           fixed: "Better, soft knees.",
-          cantSee: "I can't see your legs clearly. Keep your feet in the picture.",
+          cantSee: "Keep your feet in view.",
         },
       },
       {
@@ -755,10 +755,10 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
         warnMargin: 0.03,
         views: ["side"],
         cues: {
-          aboveMax: ["Keep your head at the same height", "Quiet head while the arm moves"],
+          aboveMax: ["Head at the same height", "Quiet head"],
           pass: ["Steady head."],
           fixed: "Better, quiet head.",
-          cantSee: "I can't see your head clearly.",
+          cantSee: "Can't see your head.",
         },
       },
     ],
@@ -781,7 +781,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
     ],
     checks: [briefReachCheck(), reachDepthCheck(), armLongCheck({ from: "step:reach-back", to: "step:go" })],
     sequence: {
-      readyCue: "Stand in your stance, chest to the phone.",
+      readyCue: "Stance, chest to me.",
       restMs: 1500,
       defaultTempo: "medium",
       steps: [reachBackStep(), GO_STEP],
@@ -811,7 +811,7 @@ export const LIVE_SCRIPTS_ARM: Record<string, LiveScript> = {
     ],
     checks: [elbowAheadCheck("pocket-elbow-up-reps"), elbowUpCheck("elbow-up-band-pulls"), reachDepthCheck("spring-back-rhythm")],
     sequence: {
-      readyCue: "Two steps behind your plant spot, chest to the phone.",
+      readyCue: "Two steps back, chest to me.",
       restMs: 2500,
       defaultTempo: "slow",
       steps: [

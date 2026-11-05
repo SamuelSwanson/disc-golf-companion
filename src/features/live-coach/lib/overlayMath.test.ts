@@ -42,16 +42,17 @@ describe("overlay maths", () => {
 describe("wording", () => {
   it("turns raw-image centring hints into the person's own left/right", () => {
     // Facing the camera, the raw image's right is the person's LEFT.
-    expect(setupText("shift-image-right", "toward").say).toMatch(/your left/);
-    expect(setupText("shift-image-right", "away").say).toMatch(/your right/);
+    expect(setupText("shift-image-right", "toward").say).toBe("Step to your left.");
+    expect(setupText("shift-image-right", "away").say).toBe("Step to your right.");
     expect(setupText("shift-image-left", "unclear").say).toMatch(/arrow/);
   });
 
   it("framing-aware setup wording: hips cut means tilt down for head-to-hips, up for hips-to-feet", () => {
     expect(setupText("hips-cut", "toward", "upper-body").say).toMatch(/down/);
     expect(setupText("hips-cut", "toward", "lower-body").say).toMatch(/up/);
-    expect(setupText("too-close", "toward", "upper-body").say).toMatch(/head and hips/);
-    expect(setupText("part-hidden", "toward", "upper-body", "throw-elbow").say).toMatch(/throwing elbow/);
+    // The detail is shown; the voice only says what to do.
+    expect(setupText("too-close", "toward", "upper-body")).toEqual({ say: "Move the phone back.", show: expect.stringMatching(/head and hips/) });
+    expect(setupText("part-hidden", "toward", "upper-body", "throw-elbow").show).toMatch(/throwing elbow/);
   });
 
   it("target side as you face the phone → raw image direction", () => {
