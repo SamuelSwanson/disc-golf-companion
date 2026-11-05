@@ -107,7 +107,7 @@ describe("coached sequence (synthetic landmarks)", () => {
     const texts = said.map((s) => s.text);
     expect(texts).not.toContain("Hold the pocket");
     expect(texts.filter((x) => x === "Elbow leads. Pull through.")).toHaveLength(2);
-    expect(texts).toContain("Let's reset and go again.");
+    expect(texts).toContain("Reset. Go again.");
     expect(e.reps).toHaveLength(0);
     // The first re-cue only after the call was heard plus the 4 s timeout.
     const first = said.find((s) => s.text.startsWith("Pull"))!.t;

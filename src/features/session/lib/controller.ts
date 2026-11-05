@@ -95,23 +95,29 @@ import { buildReport, type SessionLogEntry, type SessionLogKind, type SessionRep
 import type { SaveState } from "../../live-coach/lib/persistence";
 import { newId } from "../../../data/backup/backup";
 import {
+  drillChoiceLine,
   facingPhoneLine,
   legDoneLine,
   legsPlan,
+  line,
   otherView,
   playerWords,
   scoreWithViews,
+  shown,
   skipViewLine,
+  throwCall,
   throwPrompt,
   VIEW_FROM,
   SESSION_PLACEMENT,
   SESSION_PLACEMENT_AUTO,
+  SESSION_PLACEMENT_SAY,
   sessionSetupText,
   throwFeedback,
   throwWord,
   viewFromThrowsLine,
   viewSeenLine,
   type SessionView,
+  type Spoken,
 } from "./wording";
 
 /** Scored test throws per camera view: a test set is this many side-on, then as many from behind (or the other way round). */
@@ -132,6 +138,8 @@ export const TURN_WAIT_MS = 8000;
 export const TURN_GRACE_MS = 3000;
 /** Auto view: once setup is otherwise done, it waits this long for the stance to show the view (else the throws decide). */
 export const VIEW_SETTLE_MS = 4000;
+/** Said on resume when nothing was interrupted (not "carry on": that's a command). */
+const BACK_TO_IT = "Back to it.";
 
 export type SessionStage = "intro" | "starting" | "setup" | "throwing" | "analysing" | "talking" | "drill" | "results" | "error";
 export type ThrowSet = "before" | "after";
@@ -295,8 +303,10 @@ export class GuidedSessionController {
   private wakeLock: { release(): Promise<void> } | null = null;
   private disposed = false;
   private token = 0;
-  /** The spoken step in progress, restarted after a pause (cancelling speech drops its "done"). */
-  private chain: { lines: string[]; k: number; then?: () => void } | null = null;
+  /** The spoken step in progress, restarted after a pause (cancelling speech drops its "done"). `caption`: the whole step's on-screen text. */
+  private chain: { lines: Spoken[]; k: number; then?: () => void; caption: string } | null = null;
+  /** The last line the voice said (for "repeat"). */
+  private lastSaid = "";
   private listener = createCommandListener((text) => this.onHeard(text), isNativeApp());
   private gesture = new HandRaiseGesture(16 / 9);
   /** Where the gesture is listening; a raise must be held within one stage. */
@@ -317,8 +327,8 @@ export class GuidedSessionController {
   /** This setup (test throws, auto view): the stance showed the view; when setup was otherwise ready. */
   private viewSettled = false;
   private readyAt: number | null = null;
-  /** Said with "You're set" (the view, said once a session). */
-  private viewLine: string | null = null;
+  /** Said with the first throw ("Side on. Throw one."): the view, said once a session. */
+  private viewLine: Spoken | null = null;
   private viewAnnounced = false;
   /** The view came from a steady stance: the throws must then agree twice to change it. */
   private viewFromStance = false;
@@ -730,7 +740,7 @@ export class GuidedSessionController {
       this.syncListener();
     } else if (this.snap.paused === "hidden") {
       void this.requestWakeLock();
-      this.carryOn("Welcome back.");
+      this.carryOn(BACK_TO_IT);
       this.syncListener();
     }
   };
@@ -739,11 +749,11 @@ export class GuidedSessionController {
   pause(): void {
     if (this.snap.paused || !this.isRunning()) return;
     this.hold("user");
-    this.say("Paused. Say carry on, or tap Resume, when you're ready.");
+    this.say(line("Paused.", "Paused. Say carry on, or tap Resume, when you're ready."));
   }
 
   resume(): void {
-    if (this.snap.paused === "user") this.carryOn("Okay, carry on.");
+    if (this.snap.paused === "user") this.carryOn(BACK_TO_IT);
   }
 
   private isRunning(): boolean {
@@ -763,17 +773,16 @@ export class GuidedSessionController {
     this.trigger?.reset();
   }
 
-  /** Leave a pause: restart the interrupted spoken step, or just say `line`. */
-  private carryOn(line: string): void {
+  /** Leave a pause: restart the interrupted spoken step, or just say `back`. */
+  private carryOn(back: string): void {
     this.set({ paused: null });
     this.trigger?.reset();
     const c = this.chain;
-    if (c) this.sayAll(c.lines.slice(c.k), c.then);
+    if (c) this.sayAll(c.lines.slice(c.k), c.then, c.caption);
     else if (this.choiceOnResume) {
       this.choiceOnResume = false;
-      const n = this.snap.plan?.drills.length ?? 0;
-      this.sayAll([`${line} Say ${Array.from({ length: n }, (_, i) => `drill ${throwWord(i)}`).join(" or ")}, or I'll start with drill one.`], () => this.awaitDrillChoice());
-    } else this.say(line);
+      this.sayAll([drillChoiceLine(this.snap.plan?.drills.length ?? 0)], () => this.awaitDrillChoice());
+    } else this.say(back);
   }
 
   // ---------- hands-free commands ----------
@@ -820,8 +829,8 @@ export class GuidedSessionController {
       }
       case "repeat": {
         const c = this.chain;
-        if (c) return this.sayAll(c.lines.slice(c.k), c.then);
-        if (this.snap.caption) this.say(this.snap.caption);
+        if (c) return this.sayAll(c.lines.slice(c.k), c.then, c.caption);
+        if (this.lastSaid) this.speak(this.lastSaid);
         return;
       }
       case "pause":
@@ -839,7 +848,7 @@ export class GuidedSessionController {
       case "player": {
         const style = cmd.style ?? this.snap.style, hand = cmd.handedness ?? this.snap.handedness;
         this.setPlayer(style, hand);
-        if (this.isRunning() && this.snap.stage !== "analysing") this.say(`Got it: ${playerWords(style, hand)}.`);
+        if (this.isRunning() && this.snap.stage !== "analysing") this.say(line("Got it.", `Got it: ${playerWords(style, hand)}.`));
         return;
       }
     }
@@ -857,10 +866,19 @@ export class GuidedSessionController {
   }
 
   // ---------- speech ----------
-  private say(text: string, then?: () => void): void {
+  /** Shows a line (the full text) and says it (the short words). */
+  private say(l: string | Spoken, then?: () => void): void {
+    const { say, show } = typeof l === "string" ? line(l) : l;
+    this.set({ caption: show });
+    this.speak(say, then);
+  }
+
+  /** The voice only; nothing to say runs `then` straight away. */
+  private speak(text: string, then?: () => void): void {
+    if (!text) return then?.();
     this.log("say", text);
     this.remember(text);
-    this.set({ caption: text });
+    this.lastSaid = text;
     this.voice.speak(text, this.snap.prefs.voice, () => {
       this.speechEndsAt = performance.now();
       then?.();
@@ -874,18 +892,23 @@ export class GuidedSessionController {
     this.speechEndsAt = performance.now() + estimateSpeechMs(text, undefined, this.snap.prefs.voice.rate);
   }
 
-  /** Says lines in order, then runs `then`. A newer flow step (token) or a pause stops it; resume restarts it. */
-  private sayAll(lines: string[], then?: () => void): void {
+  /**
+   * Shows the step's lines together (`caption`, by default all their `show` text) and says their
+   * short words in order, then runs `then`. A newer flow step (token) or a pause stops it; resume
+   * restarts it.
+   */
+  private sayAll(lines: Spoken[], then?: () => void, caption = lines.map((l) => l.show).filter(Boolean).join(" ")): void {
     const token = this.token;
-    const chain = { lines, k: 0, then };
+    const chain = { lines, k: 0, then, caption };
     this.chain = chain;
+    this.set({ caption });
     const next = () => {
       if (token !== this.token || this.disposed || this.chain !== chain || this.snap.paused) return;
       if (chain.k >= lines.length) {
         this.chain = null;
         return then?.();
       }
-      this.say(lines[chain.k]!, () => {
+      this.speak(lines[chain.k]!.say, () => {
         chain.k++;
         next();
       });
@@ -896,7 +919,8 @@ export class GuidedSessionController {
   private sayCue(cue: CueRequest, throttler: CueThrottler): void {
     this.log("say", cue.text);
     this.remember(cue.text);
-    this.set({ caption: cue.text });
+    this.lastSaid = cue.text;
+    this.set({ caption: cue.show ?? cue.text });
     this.voice.speak(cue.text, this.snap.prefs.voice, () => {
       this.speechEndsAt = performance.now();
       throttler.done(performance.now());
@@ -927,7 +951,7 @@ export class GuidedSessionController {
   }
 
   // ---------- flow: test throws ----------
-  private beginSetup(setupFor: SetupFor, lines: string[]): void {
+  private beginSetup(setupFor: SetupFor, lines: Spoken[]): void {
     this.token++;
     this.setupFor = setupFor;
     this.engine = null;
@@ -950,8 +974,9 @@ export class GuidedSessionController {
   }
 
   private beginThrowSetup(): void {
-    const placement = this.snap.viewSource === "auto" ? SESSION_PLACEMENT_AUTO : SESSION_PLACEMENT[this.snap.view];
-    this.beginSetup({ kind: "throws" }, [`Let's see your throw. ${placement} I'll tell you when you're set.`]);
+    const auto = this.snap.viewSource === "auto";
+    const placement = auto ? SESSION_PLACEMENT_AUTO : SESSION_PLACEMENT[this.snap.view];
+    this.beginSetup({ kind: "throws" }, [line(SESSION_PLACEMENT_SAY[auto ? "auto" : this.snap.view], `Let's see your throw. ${placement} I'll tell you when you're set.`)]);
   }
 
   private beginThrows(st: SetupState): void {
@@ -978,7 +1003,8 @@ export class GuidedSessionController {
           : `Now ${plan}, just like the first ones. `;
     const seen = this.viewLine;
     this.viewLine = null;
-    this.sayAll(["You're set.", ...(seen ? [seen] : []), `${intro}${throwPrompt(this.snap.view, 0)}, whenever you're ready.`]);
+    // "Side on. Throw one." The set's plan is on the screen.
+    this.sayAll([shown("You're set."), ...(seen ? [seen] : []), line(throwCall(0), `${intro}${throwPrompt(this.snap.view, 0)}, whenever you're ready.`)]);
   }
 
   /** The next view's test throws: the person turns (the phone stays put), then setup checks the turn. */
@@ -988,7 +1014,8 @@ export class GuidedSessionController {
     const view = this.snap.legs[this.snap.set][i]!;
     const turn = turnLine(this.snap.orientation, view);
     this.set({ leg: i, view });
-    this.beginSetup({ kind: "throws" }, [lead, ...(turn ? [turn] : []), "I'll tell you when you're set."]);
+    // Only the turn is said: "Turn your back to me."
+    this.beginSetup({ kind: "throws" }, [shown(lead), ...(turn ? [turn] : []), shown("I'll tell you when you're set.")]);
   }
 
   /** This set's test throws are done: on to the plan, or the results after the retest. */
@@ -1034,7 +1061,7 @@ export class GuidedSessionController {
     this.set({ stage: "analysing" });
     this.voice.cancel();
     this.throttler.clearQueue();
-    this.say(manual ? "Scoring the last few seconds." : "Got it.");
+    this.say(line("Got it.", manual ? "Scoring the last few seconds." : "Got it."));
     // From before the reach-back to after the follow-through.
     const clip = clipWindow(det);
     await wait(Math.max(0, clip.to + 100 - performance.now()));
@@ -1064,15 +1091,16 @@ export class GuidedSessionController {
       for (const f of frames) f.bitmap.close();
     }
     if (token !== this.token || this.disposed) return;
-    const lines: string[] = [];
+    // The score, what the coach saw and what it worked out are shown; the voice only asks for the next throw.
+    const lines: Spoken[] = [];
     if (result) {
       this.set(set === "before" ? { before: [...this.snap.before, result] } : { after: [...this.snap.after, result] });
       const viewLine = set === "before" ? this.adoptViewFromThrows() : null;
       const announce = this.adoptGuess();
       // adoptGuess may have re-measured this throw: read its score back.
       result = this.throwsOf(set).at(-1)!;
-      if (viewLine) lines.push(viewLine);
-      if (announce) lines.push(announce);
+      if (viewLine) lines.push(shown(viewLine));
+      if (announce) lines.push(shown(announce));
     }
     // Counted per view: this leg's throws (they may just have been re-labelled with another view).
     const scoredThrows = this.legThrows().filter((t) => t.measured.score.score !== null);
@@ -1081,10 +1109,10 @@ export class GuidedSessionController {
       // Retest: compared with the first set's score from the same view.
       const before = set === "after" ? (this.part(this.snap.before).views[result.view]?.score ?? null) : null;
       lines.unshift(
-        throwFeedback({ index: scored - 1, score: result.measured.score.score, note: topNote(result), previousNote: scored >= 2 ? topNote(scoredThrows[scored - 2]!) : null, beforeScore: before }),
+        shown(throwFeedback({ index: scored - 1, score: result.measured.score.score, note: topNote(result), previousNote: scored >= 2 ? topNote(scoredThrows[scored - 2]!) : null, beforeScore: before })),
       );
     }
-    else lines.unshift("I couldn't see that throw well enough to score it. Keep your whole body in the picture, head to feet, right through the follow-through.");
+    else lines.unshift(line("Stay fully in the picture.", "I couldn't see that throw well enough to score it. Keep your whole body in the picture, head to feet, right through the follow-through."));
     if (scored >= TEST_THROWS || this.attempts >= MAX_ATTEMPTS) {
       this.set({ stage: "talking" });
       const legs = this.snap.legs[set], next = this.snap.leg + 1;
@@ -1092,7 +1120,7 @@ export class GuidedSessionController {
       const lead = legDoneLine(this.snap.view, legs[next]!, scored, TEST_THROWS);
       return this.sayAll(lines, () => this.beginLeg(next, lead));
     }
-    lines.push(`${throwPrompt(this.snap.view, scored)}, when you're ready.`);
+    lines.push(line(throwCall(scored), `${throwPrompt(this.snap.view, scored)}, when you're ready.`));
     this.trigger?.reset();
     this.set({ stage: "throwing" });
     this.sayAll(lines);
@@ -1101,7 +1129,7 @@ export class GuidedSessionController {
   /**
    * Auto mode: follow the combined guess from all test throws (both views; each was guessed from
    * its own view) when it's confident. Re-measures the throws when hand or style changed. Returns
-   * a line to say when the answer is new.
+   * a line to show when the answer is new.
    */
   private adoptGuess(): string | null {
     const guess = combineGuesses([...this.snap.before, ...this.snap.after].map((t) => t.guess));
@@ -1128,7 +1156,7 @@ export class GuidedSessionController {
   /**
    * Auto view, first leg of the test throws: follow them when they confidently show the other
    * test-throw view (side or rear); the other view then comes second. A view the stance showed in
-   * setup needs two throws to overturn it. Returns a line to say.
+   * setup needs two throws to overturn it. Returns a line to show.
    */
   private adoptViewFromThrows(): string | null {
     if (this.snap.viewSource !== "auto" || this.snap.leg !== 0) return null;
@@ -1194,15 +1222,16 @@ export class GuidedSessionController {
       return { id, name: d.name.replace(/\s*\(Live\)$/, ""), viewIndex, view: v.view, repTarget: v.repTarget, reps: 0, status: "todo" };
     });
     this.set({ stage: "talking", plan: { focus: before.focus, drills } });
-    const lines: string[] = [];
-    if (before.score.score === null) lines.push("I couldn't score those throws, so let's go straight to some drills.");
-    else lines.push(`Your score is ${scoreWithViews(before.score.score, before.views)}.`);
-    if (before.focus[0]) lines.push(`The main thing to work on: ${before.focus[0].title}.`);
-    lines.push(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS * this.retestLegs().length} more throws to see what changed.`);
+    // Said: "Test done." (and the drill pick). The score, the focus and the plan are on the screen.
+    const lines: Spoken[] = [];
+    if (before.score.score === null) lines.push(line("Test done.", "I couldn't score those throws, so let's go straight to some drills."));
+    else lines.push(line("Test done.", `Your score is ${scoreWithViews(before.score.score, before.views)}.`));
+    if (before.focus[0]) lines.push(shown(`The main thing to work on: ${before.focus[0].title}.`));
+    lines.push(shown(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS * this.retestLegs().length} more throws to see what changed.`));
     const ways = [this.snap.control.gesture && "raise a hand above your head and hold it", this.snap.control.voiceCommands && "say next"].filter(Boolean);
-    if (ways.length) lines.push(`To move on early, ${ways.join(", or ")}.`);
+    if (ways.length) lines.push(shown(`To move on early, ${ways.join(", or ")}.`));
     if (!this.snap.control.voiceCommands || drills.length < 2) return this.sayAll(lines, () => this.beginDrill(0));
-    lines.push(`Say ${drills.map((_, i) => `drill ${throwWord(i)}`).join(" or ")} to pick where to start, or I'll start with drill one.`);
+    lines.push(drillChoiceLine(drills.length));
     this.sayAll(lines, () => this.awaitDrillChoice());
   }
 
@@ -1228,7 +1257,10 @@ export class GuidedSessionController {
   goToDrill(i: number): void {
     const plan = this.snap.plan;
     if (!plan || this.snap.set === "after" || !this.isRunning() || this.snap.paused) return;
-    if (!plan.drills[i]) return this.say(`There ${plan.drills.length === 1 ? "is only one drill" : `are only ${plan.drills.length} drills`}.`);
+    if (!plan.drills[i]) {
+      const n = plan.drills.length;
+      return this.say(line(n === 1 ? "Only one drill." : `Only ${throwWord(n - 1)} drills.`, `There ${n === 1 ? "is only one drill" : `are only ${n} drills`}.`));
+    }
     this.cancelChoice();
     this.closeCurrentDrill();
     this.token++;
@@ -1246,7 +1278,8 @@ export class GuidedSessionController {
     this.token++;
     this.chain = null;
     this.voice.cancel();
-    this.beginDrill(i, "One more round.");
+    // Not "one more": that's the command itself, and the coach would hear its own voice.
+    this.beginDrill(i, line("Once more.", "One more round."));
   }
 
   /** Marks the drill in progress done (reps made) or skipped (none), adding its reps. */
@@ -1268,7 +1301,7 @@ export class GuidedSessionController {
   }
 
   /** `lead`: said first, as part of the same spoken step (so the setup lines don't cut it off). */
-  private beginDrill(i: number, lead?: string): void {
+  private beginDrill(i: number, lead?: Spoken): void {
     const p = this.snap.plan?.drills[i];
     if (!p) return this.beginRetest();
     this.cancelChoice();
@@ -1279,7 +1312,7 @@ export class GuidedSessionController {
     const v = d.drill.live!.views[d.planned.viewIndex]!;
     const turn = turnLine(this.snap.orientation, v.view);
     const framing = FRAMING_TEXT[viewFraming(v)].say;
-    this.beginSetup({ kind: "drill", index: i }, [...(lead ? [lead] : []), `Drill ${throwWord(i)}: ${d.planned.name}.`, ...(turn ? [turn] : []), framing]);
+    this.beginSetup({ kind: "drill", index: i }, [...(lead ? [lead] : []), line(`Drill ${throwWord(i)}: ${d.planned.name}.`), ...(turn ? [turn] : []), shown(framing)]);
   }
 
   private beginDrillReps(st: SetupState): void {
@@ -1292,11 +1325,13 @@ export class GuidedSessionController {
     const v = script.views[d.planned.viewIndex]!;
     this.ladder = tempoLadder(script.repType, v.repTarget);
     this.ladderIndex = 0;
-    const lines = ["That's set up.", script.intro];
-    if (this.drillsBriefed++ === 0) lines.push(script.safety);
-    lines.push(v.instructions);
-    if (this.ladder.length > 1) lines.push("We'll start slow, then speed up.");
-    lines.push("Go when you're ready.");
+    // Said: "Slow. Go." The drill's intro, safety line and instructions are on the screen.
+    const lines = [shown("That's set up."), shown(script.intro)];
+    if (this.drillsBriefed++ === 0) lines.push(shown(script.safety));
+    lines.push(shown(v.instructions));
+    const ladder = this.ladder.length > 1;
+    if (ladder) lines.push(shown("We'll start slow, then speed up."));
+    lines.push(line(ladder ? "Slow. Go." : "Go.", "Go when you're ready."));
     const ctx = this.setupContext(st);
     this.set({ stage: "talking", setup: null });
     this.sayAll(lines, () => {
@@ -1320,8 +1355,8 @@ export class GuidedSessionController {
     // Drills can be picked in any order: carry on with the first one not done yet.
     const next = this.snap.plan?.drills.findIndex((d) => d.status === "todo") ?? -1;
     this.set({ stage: "talking", drillHud: null });
-    const lines = [skipped && count === 0 ? "Okay, moving on." : "Nice work. That's the drill done."];
-    if (this.snap.control.voiceCommands) lines.push("Say one more to go again.");
+    const lines = [skipped && count === 0 ? shown("Okay, moving on.") : line("Drill done.", "Nice work. That's the drill done.")];
+    if (this.snap.control.voiceCommands) lines.push(shown("Say one more to go again."));
     this.sayAll(lines, () => (next >= 0 ? this.beginDrill(next) : this.beginRetest()));
   }
 
@@ -1332,7 +1367,7 @@ export class GuidedSessionController {
     this.legStart = 0;
     const turn = turnLine(this.snap.orientation, legs[0]!);
     this.set({ set: "after", legs: { ...this.snap.legs, after: legs }, leg: 0, view: legs[0]!, drillIndex: -1, drillHud: null });
-    this.beginSetup({ kind: "throws" }, ["Time for your retest.", ...(turn ? [turn] : []), "Stand where you threw from before."]);
+    this.beginSetup({ kind: "throws" }, [line("Retest. Back to your spot.", "Time for your retest. Stand where you threw from before."), ...(turn ? [turn] : [])]);
   }
 
   // ---------- flow: results ----------
@@ -1360,12 +1395,15 @@ export class GuidedSessionController {
     this.set({ stage: "results", results, setup: null, drillHud: null });
     this.releaseDevices();
     this.save();
+    // Said: "Up 9. Check your phone." (a clear change) or "Done. Check your phone."; the scores and
+    // the rest of this summary are shown.
     const lines: string[] = [];
     const after = results.after;
     const b = results.before.score.score, a = after?.score.score ?? null;
+    const c = after && a !== null && b !== null ? results.change : null;
+    const said = `${c?.clear ? `${c.delta > 0 ? "Up" : "Down"} ${Math.abs(c.delta)}.` : "Done."} Check your phone.`;
     if (after && a !== null && b !== null) {
       lines.push(`Complete. Before, ${b}. After, ${a}.`);
-      const c = results.change;
       if (!c) lines.push("Those were filmed from different sides, so I can't compare them.");
       else if (c.clear) lines.push(c.delta > 0 ? `That's up ${c.delta} points. Nice work.` : `That's down ${-c.delta} points. New movements often get worse before they get better.`);
       else lines.push("That's within the normal throw-to-throw wobble, so keep at it.");
@@ -1384,7 +1422,7 @@ export class GuidedSessionController {
       lines.push("I couldn't score any throws this time. Check the setup tips on the screen and try again.");
     }
     lines.push("The details are on the screen.");
-    this.sayAll(lines);
+    this.sayAll([line(said, lines.join(" "))]);
   }
 
   // ---------- frame loop ----------
@@ -1427,7 +1465,7 @@ export class GuidedSessionController {
 
     if ((stage === "setup" || stage === "throwing") && this.setupTracker) {
       const st = this.setupTracker.step(l, t);
-      if (stage === "setup") this.maybeAdoptTarget(st, t);
+      if (stage === "setup") this.maybeAdoptTarget(st);
       const primary = st.primary;
       if (primary !== this.lastPrimary) {
         this.lastPrimary = primary;
@@ -1526,7 +1564,7 @@ export class GuidedSessionController {
 
   /**
    * Setup: where is the phone, judged from how the person stands? Before the test throws (auto
-   * view) a side or rear stance becomes the view, said once with "You're set". Otherwise (drills,
+   * view) a side or rear stance becomes the view, said once with the first throw ("Side on."). Otherwise (drills,
    * the retest, a picked view, or facing the phone before the throws) a stance that clearly
    * doesn't match gets one turn line (after the setup's own instructions, which may already have
    * asked for the turn, and a moment to do it), and setup waits a little for the turn.
@@ -1540,7 +1578,7 @@ export class GuidedSessionController {
     if (!this.stanceMismatch()) {
       this.holdUntil = 0;
       if (!this.autoViewNow() || this.viewSettled) return;
-      // Auto view, test throws: the stance decides (said once, with "You're set").
+      // Auto view, test throws: the stance decides (said once, with the first throw).
       this.viewSettled = true;
       this.viewFromStance = true;
       const view = steady as SessionView;
@@ -1560,8 +1598,8 @@ export class GuidedSessionController {
     const want = this.setupContext().view;
     this.log("setup", `stance looks like the ${steady} view, ${want} wanted`);
     const turn = turnLine(steady, want)!;
-    const text = steady === "front" && this.setupFor.kind === "throws" ? facingPhoneLine(turn) : turn;
-    this.throttler.offer({ key: "view-turn", text, kind: "setup", priority: 60, maxDelayMs: 3000 }, t);
+    const words = steady === "front" && this.setupFor.kind === "throws" ? facingPhoneLine(turn) : turn;
+    this.throttler.offer({ key: "view-turn", text: words.say, show: words.show, kind: "setup", priority: 60, maxDelayMs: 3000 }, t);
   }
 
   /** The person clearly stands another way than this part needs (auto view: only facing the phone counts). */
@@ -1583,14 +1621,13 @@ export class GuidedSessionController {
     return !this.autoViewNow() || this.viewSettled || t - this.readyAt >= VIEW_SETTLE_MS;
   }
 
-  /** Side view, target side not chosen by hand: follow the stance once it is consistent. */
-  private maybeAdoptTarget(st: SetupState, t: number): void {
+  /** Side view, target side not chosen by hand: follow the stance once it is consistent (shown as "detected", not said). */
+  private maybeAdoptTarget(st: SetupState): void {
     const view = this.setupContext().view;
     if (view !== "side" || this.snap.targetSideSource === "user" || st.detectedTargetDir === null) return;
     const side = sideFromDir(st.detectedTargetDir);
     if (side === this.snap.targetSide && this.snap.targetSideSource === "auto") return;
     this.set({ targetSide: side, targetSideSource: "auto" });
     this.setupTracker?.setContext(this.setupContext());
-    this.throttler.offer({ key: "target-auto", text: `Got it. The target is on your ${side}.`, kind: "info", priority: 40, maxDelayMs: 4000, cooldownMs: 20000 }, t);
   }
 }

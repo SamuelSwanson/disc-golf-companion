@@ -67,29 +67,35 @@ function squatRep(bottom: number, lean = 10): Landmark[][] {
 }
 
 describe("LiveViewEngine — workout reps", () => {
-  it("counts reps and says the count, with praise when everything passes", () => {
+  it("counts reps on screen; good reps get silence, with praise now and then", () => {
     const e = new LiveViewEngine(script("workout-rep"), 0, ctx({ targetDir: null, bodyHeight: 0.68 }));
-    const { said, outs } = run(e, [...squatRep(90), ...squatRep(90), ...squatRep(90)]);
-    expect(outs.at(-1)!.count).toBe(3);
-    expect(e.reps).toHaveLength(3);
+    const { said, outs } = run(e, [...squatRep(90), ...squatRep(90), ...squatRep(90), ...squatRep(90)]);
+    expect(outs.at(-1)!.count).toBe(4);
+    expect(e.reps).toHaveLength(4);
     expect(e.reps.every((r) => r.checks.every((c) => c.status === "pass"))).toBe(true);
-    expect(said[0]).toMatch(/^1\. Good/);
-    expect(said.some((s) => s === "2")).toBe(true); // praise only every other rep
+    // Praise on the first clean rep and every third after it; no rep numbers, no "that's all".
+    expect(said).toEqual(["Good posture", "Good posture"]);
   });
 
-  it("cues the first failing check after the rep, but not on more than two reps in a row", () => {
+  it("says the same fault once, then stays quiet for a rep", () => {
     const e = new LiveViewEngine(script("workout-rep"), 0, ctx({ targetDir: null, bodyHeight: 0.68 }));
-    const { said } = run(e, [...squatRep(135), ...squatRep(135), ...squatRep(135), ...squatRep(135)]);
-    expect(said[0]).toBe("1. Go lower");
-    expect(said[1]).toBe("2. Go lower");
-    expect(said[2]).toBe("3");
-    expect(said[3]).toMatch(/^4\. Go lower\. That's all 4\.$/);
+    const { said, outs } = run(e, [...squatRep(135), ...squatRep(135), ...squatRep(135), ...squatRep(135)]);
+    const cueRep = outs.filter((o) => o.cue).map((o) => o.count);
+    expect(said).toEqual(["Go lower", "Go lower"]);
+    // Reps 1 and 3 are cued; reps 2 and 4 (the same fault again) are quiet.
+    expect(cueRep).toEqual([1, 3]);
+  });
+
+  it("a different fault on the next rep is still said", () => {
+    const e = new LiveViewEngine(script("workout-rep"), 0, ctx({ targetDir: null, bodyHeight: 0.68 }));
+    const { said } = run(e, [...squatRep(135), ...squatRep(90, 70)]);
+    expect(said).toEqual(["Go lower", "Chest up"]);
   });
 
   it("praises a fault that got fixed on the next rep", () => {
     const e = new LiveViewEngine(script("workout-rep"), 0, ctx({ targetDir: null, bodyHeight: 0.68 }));
     const { said } = run(e, [...squatRep(135), ...squatRep(90)]);
-    expect(said).toEqual(["1. Go lower", "2. Better depth"]);
+    expect(said).toEqual(["Go lower", "Better depth"]);
   });
 
   it("full-speed reps: only one short cue after the rep, no count", () => {
@@ -110,11 +116,40 @@ describe("LiveViewEngine — live cues (slow reps)", () => {
     expect(said).toEqual(["Chest up", "Chest is up now"]);
   });
 
+  /** A slow squat held at the bottom for `holdFrames`, leaning `lean` from the way down to the way up. */
+  function slowRep(bottom: number, lean: number, holdFrames = 180): Landmark[][] {
+    const f: Landmark[][] = [];
+    for (let i = 0; i < 30; i++) f.push(squat(175, 10));
+    for (let i = 0; i <= 30; i++) f.push(squat(175 - ((175 - bottom) * i) / 30, lean));
+    for (let i = 0; i < holdFrames; i++) f.push(squat(bottom, lean));
+    for (let i = 0; i <= 30; i++) f.push(squat(bottom + ((175 - bottom) * i) / 30, lean));
+    for (let i = 0; i < 30; i++) f.push(squat(175, 10));
+    return f;
+  }
+
+  it("at most one fault cue per rep, even when two checks fail", () => {
+    const e = new LiveViewEngine(script("slow-rep"), 0, ctx({ targetDir: null, bodyHeight: 0.68 }));
+    const { outs } = run(e, slowRep(130, 70)); // too shallow AND leaning far over
+    expect(e.reps).toHaveLength(1);
+    expect(outs.filter((o) => o.cue?.kind === "fault")).toHaveLength(1);
+  });
+
+  it("the same live fault on consecutive reps: said once, then a quiet rep", () => {
+    const e = new LiveViewEngine(script("slow-rep", [CHEST]), 0, ctx({ targetDir: null, bodyHeight: 0.68 }));
+    // Each rep is ≈ 10 s, longer than the per-cue cooldown, so only the repeat rule keeps rep 2 quiet.
+    const { outs } = run(e, [...slowRep(110, 70), ...slowRep(110, 70), ...slowRep(110, 70)]);
+    expect(e.reps).toHaveLength(3);
+    const faults = outs.map((o, i) => ({ o, i })).filter(({ o }) => o.cue?.kind === "fault");
+    expect(faults.map(({ o }) => o.cue!.text)).toEqual(["Chest up", "Chest up"]);
+    // Cued in reps 1 and 3 (the count is how many reps had finished when it was said).
+    expect(faults.map(({ o }) => o.count)).toEqual([0, 2]);
+  });
+
   it("says when the person leaves the picture", () => {
     const e = new LiveViewEngine(script("slow-rep", [CHEST]), 0, ctx({ targetDir: null, bodyHeight: 0.68 }));
     const { said, outs } = run(e, [...Array(10).fill(squat(175)), ...Array(70).fill(null)]);
     expect(outs.at(-1)!.personVisible).toBe(false);
-    expect(said).toContain("I can't see you. Step back into the picture.");
+    expect(said).toContain("Step back into the picture.");
   });
 
   it("reports the view complete at the rep target", () => {

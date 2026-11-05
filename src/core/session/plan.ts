@@ -36,16 +36,25 @@ export function pickDrillView(script: LiveScript, current: LiveView): number {
   return i >= 0 ? i : 0;
 }
 
-/** Spoken when the person has to turn for the next part. Null when no turn is needed. */
-export function turnLine(from: LiveView, to: LiveView): string | null {
+/**
+ * A line for the person: `say` is what the voice says (a few words, only what to do now), `show`
+ * the fuller text for the screen. An empty `say` is shown only.
+ */
+export interface Spoken {
+  say: string;
+  show: string;
+}
+
+/** When the person has to turn for the next part. Null when no turn is needed. */
+export function turnLine(from: LiveView, to: LiveView): Spoken | null {
   if (from === to) return null;
   switch (to) {
     case "side":
-      return "Turn side-on to the phone, with your target to one side, like for your test throws.";
+      return { say: "Turn side-on to me.", show: "Turn side-on to the phone, with your target to one side, like for your test throws." };
     case "rear":
-      return "Turn your back to the phone. Your target is now straight ahead of you, away from the phone.";
+      return { say: "Turn your back to me.", show: "Turn your back to the phone. Your target is now straight ahead of you, away from the phone." };
     case "front":
-      return "Turn to face the phone. Dry reps only from here: don't let go of the disc.";
+      return { say: "Face me. Dry reps only.", show: "Turn to face the phone. Dry reps only from here: don't let go of the disc." };
   }
 }
 
@@ -68,8 +77,8 @@ export function tempoLadder(repType: LiveScript["repType"], repTarget: number): 
   const medium = Math.ceil((repTarget - slow) / 2);
   return [
     { tempo: "slow", untilRep: slow, say: null },
-    { tempo: "medium", untilRep: slow + medium, say: "Good. Now a bit faster: I'll call the steps closer together." },
-    { tempo: "game", untilRep: repTarget, say: "Now at game speed. I'll call the start, you do the rest." },
+    { tempo: "medium", untilRep: slow + medium, say: "Faster now." },
+    { tempo: "game", untilRep: repTarget, say: "Game speed now." },
   ];
 }
 

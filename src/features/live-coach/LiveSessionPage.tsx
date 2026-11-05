@@ -162,6 +162,10 @@ function Session({ drill, onAgain }: { drill: Drill; onAgain: () => void }) {
                   </li>
                 ))}
               </ul>
+              {/* The coach only says "Go.": what to do stays on screen. */}
+              <p className="muted" style={{ marginBottom: 0 }}>
+                {view.instructions}
+              </p>
             </Card>
           )}
           <div className={s.controls}>

@@ -156,11 +156,16 @@ describe("GuidedSessionController", () => {
     expect(done.results!.items.length).toBeGreaterThan(0);
     // The retest started in the view the last drill left the person in.
     expect(done.after.map((t) => t.view)).toEqual(done.legs.after.flatMap((v) => Array(TEST_THROWS).fill(v)));
-    // The spoken summary: the combined scores, then each side.
+    // The summary is shown (the combined scores, then each side); the voice only says to look.
     await stand(c, x, (s) => /details are on the screen/.test(s.caption), 30000);
     const spoken = c.report().log.filter((e) => e.kind === "say").map((e) => e.detail);
-    expect(spoken).toContain(`Complete. Before, ${done.results!.before.score.score}. After, ${done.results!.after!.score.score}.`);
-    expect(spoken.some((l) => /^From the side, \d+ to \d+\. From behind, \d+ to \d+\.$/.test(l))).toBe(true);
+    expect(c.getSnapshot().caption).toContain(`Complete. Before, ${done.results!.before.score.score}. After, ${done.results!.after!.score.score}.`);
+    expect(c.getSnapshot().caption).toMatch(/From the side, \d+ to \d+\. From behind, \d+ to \d+\./);
+    expect(spoken.at(-1)).toBe("Done. Check your phone.");
+    // The quiet coach: every line said in the whole session is a few words, and no scores are read out.
+    expect(spoken.length).toBeGreaterThan(10);
+    for (const l of spoken) expect(l.split(/\s+/).length, l).toBeLessThanOrEqual(8);
+    expect(spoken.filter((l) => /out of 100|Before,|throw-to-throw/.test(l))).toEqual([]);
     // Saved to the history (summary only), with each view's own score.
     vi.useRealTimers();
     await vi.waitFor(() => expect(c.getSnapshot().saved).toBe("saved"));
@@ -184,8 +189,9 @@ describe("GuidedSessionController", () => {
     await stand(c, x, (s) => s.choosingDrill, 60000);
     const drills = c.getSnapshot().plan!.drills;
     expect(drills.length).toBeGreaterThanOrEqual(2);
-    // Heard straight after "…say drill one or drill two…": could be the coach's own voice, ignored.
-    x.onHeard("drill two");
+    // The coach asked "Drill one or two?" (the full offer is on screen); its own voice heard back is ignored.
+    expect(c.getSnapshot().caption).toMatch(/Say drill one or drill two/);
+    x.onHeard("drill one or two");
     expect(c.getSnapshot().choosingDrill).toBe(true);
     // A real answer arrives a couple of seconds later.
     await stand(c, x, () => false, 2000);
@@ -198,8 +204,9 @@ describe("GuidedSessionController", () => {
     x.onHeard("one more");
     expect(c.getSnapshot().drillIndex).toBe(1);
     expect(c.getSnapshot().plan!.drills[1]!.status).toBe("now");
-    // The confirmation is spoken first, not cut off by the setup lines.
-    expect(c.getSnapshot().caption).toBe("One more round.");
+    // The confirmation is said first, not cut off by the setup lines (and isn't the "one more" command itself).
+    expect(c.getSnapshot().caption).toMatch(/^One more round\. Drill two: /);
+    expect(c.report().log.filter((e) => e.kind === "say").at(-1)?.detail).toBe("Once more.");
 
     await stand(c, x, () => false, 3000);
     x.onHeard("next drill");
@@ -261,8 +268,9 @@ describe("GuidedSessionController", () => {
     await stand(c, x, (s) => s.stage === "throwing");
     x.onHeard("stop");
     expect(c.getSnapshot().paused).toBe("user");
-    // The coach's own "Paused. Say carry on…" heard back through the speaker must not resume it.
-    x.onHeard("say carry on or tap resume");
+    // The coach only says "Paused." (the how-to-resume is on screen); heard back, it changes nothing.
+    expect(c.getSnapshot().caption).toMatch(/^Paused\. Say carry on/);
+    x.onHeard("paused");
     expect(c.getSnapshot().paused).toBe("user");
     x.onHeard("okay carry on");
     expect(c.getSnapshot().paused).toBeNull();
@@ -283,8 +291,9 @@ describe("GuidedSessionController", () => {
     x.beginThrowSetup();
     await stand(c, x, (s) => s.stage === "throwing");
     await stand(c, x, () => false, 3000);
-    // "You're set." + "Make 3 throws… whenever you're ready." joined, as recognition may do.
-    x.onHeard("you're set make 6 throws at your normal speed");
+    // The last two lines said (e.g. "Turn side-on to me." + "Throw one.") joined, as recognition may do.
+    const spoken = c.report().log.filter((e) => e.kind === "say").map((e) => e.detail);
+    x.onHeard(spoken.slice(-2).join(" "));
     expect(c.getSnapshot().control.heard).toBeNull();
     c.dispose();
   }, 30000);
@@ -322,9 +331,12 @@ describe("GuidedSessionController", () => {
       expect(c.getSnapshot().caption).toMatch(/side-on to it, or with your back to it/);
       await stand(c, x, (s) => s.stage === "throwing", 60000, fromBehind);
       expect(c.getSnapshot()).toMatchObject({ stage: "throwing", view: "rear", viewSource: "auto", orientation: "rear" });
-      // Said with "You're set", before the first throw is asked for.
+      // Said with the first throw ("From behind. Throw one."), shown in full.
       await stand(c, x, (s) => /throw one/.test(s.caption), 10000, fromBehind);
-      expect(said(c, /I can see you from behind\./)).toBe(1);
+      expect(c.getSnapshot().caption).toMatch(/I can see you from behind\./);
+      expect(said(c, /^From behind\.$/)).toBe(1);
+      await stand(c, x, () => said(c, /^Throw one\.$/) > 0, 5000, fromBehind);
+      expect(said(c, /^Throw one\.$/)).toBe(1);
 
       // The (faked) clip is a side-on throw: one isn't enough to overturn what the stance showed…
       await throwOnce(c, x);
@@ -343,7 +355,9 @@ describe("GuidedSessionController", () => {
       expect(s.legs.before).toEqual(["side", "rear"]);
       expect(s.guess).toMatchObject({ handedness: "right", style: "backhand", confidence: "high" });
       await stand(c, x, (st) => /throw three/.test(st.caption), 20000);
-      expect(said(c, /Those throws look side-on/)).toBe(1);
+      // Shown, not said: the voice only asks for the next throw.
+      expect(c.getSnapshot().caption).toMatch(/Those throws look side-on/);
+      expect(said(c, /Those throws/)).toBe(0);
       c.dispose();
     }, 60000);
 
@@ -356,8 +370,10 @@ describe("GuidedSessionController", () => {
       await stand(c, x, (s) => s.stage === "throwing", 30000, sideOn);
       expect(c.getSnapshot()).toMatchObject({ stage: "throwing", view: "side", viewSource: "auto" });
       await stand(c, x, (s) => /throw one/.test(s.caption), 10000, sideOn);
-      expect(said(c, /facing the phone/)).toBe(1);
-      expect(said(c, /I can see you from the side\./)).toBe(1);
+      // Said: "Turn side-on to me." once, then "Side on. Throw one."
+      expect(said(c, /^Turn side-on to me\.$/)).toBe(1);
+      expect(said(c, /facing the phone/)).toBe(0);
+      expect(said(c, /^Side on\.$/)).toBe(1);
       c.dispose();
     }, 60000);
 
@@ -366,7 +382,7 @@ describe("GuidedSessionController", () => {
       x.beginThrowSetup();
       await stand(c, x, (s) => s.stage === "throwing", 60000);
       expect(c.getSnapshot()).toMatchObject({ stage: "throwing", view: "side" });
-      expect(said(c, /facing the phone/)).toBe(1);
+      expect(said(c, /^Turn side-on to me\.$/)).toBe(1);
       c.dispose();
     }, 60000);
 
@@ -378,8 +394,8 @@ describe("GuidedSessionController", () => {
       expect(c.getSnapshot().caption).toMatch(/with your back to it/);
       await stand(c, x, (s) => s.stage === "throwing", 60000, sideOn);
       expect(c.getSnapshot().view).toBe("rear");
-      expect(said(c, /^Turn your back to the phone\./)).toBe(1);
-      expect(said(c, /I can see you/)).toBe(0);
+      expect(said(c, /^Turn your back to me\.$/)).toBe(1);
+      expect(said(c, /^(Side on|From behind)\.$/)).toBe(0);
       c.dispose();
     }, 60000);
 
@@ -404,7 +420,9 @@ describe("GuidedSessionController", () => {
       await stand(c, x, (s) => s.stage === "throwing", 60000, sideOn);
       expect(c.getSnapshot()).toMatchObject({ view: "side", leg: 0, legs: { before: ["side", "rear"] } });
       await stand(c, x, (s) => /throw one/.test(s.caption), 10000, sideOn);
-      expect(c.getSnapshot().caption).toMatch(/^Make 6 throws at your normal speed: 3 from the side, then 3 from behind\..*Side view, throw one, whenever you're ready\.$/);
+      // Said "Side on. Throw one."; the set is explained on screen.
+      expect(c.getSnapshot().caption).toMatch(/^You're set\. I can see you from the side\. Make 6 throws at your normal speed: 3 from the side, then 3 from behind\..*Side view, throw one, whenever you're ready\.$/);
+      expect(said(c, /^Side on\.$/)).toBe(1);
       for (let i = 0; i < TEST_THROWS; i++) {
         // Let the coach finish asking for the throw first.
         await stand(c, x, (s) => s.stage === "throwing" && /ready\.$/.test(s.caption), 20000, sideOn);
@@ -413,10 +431,12 @@ describe("GuidedSessionController", () => {
       // The turn: the phone stays put, the person turns their back to it.
       await stand(c, x, (s) => s.stage === "setup", 20000, sideOn);
       expect(c.getSnapshot()).toMatchObject({ view: "rear", leg: 1 });
-      await stand(c, x, (s) => /^Turn your back to the phone/.test(s.caption), 20000, sideOn);
-      expect(said(c, /^Side view, throw two, when you're ready\.$/)).toBe(1);
-      expect(said(c, /^Side view, throw three, when you're ready\.$/)).toBe(1);
-      expect(said(c, /^That's the side view done\. Now 3 from behind\.$/)).toBe(1);
+      await stand(c, x, (s) => /^That's the side view done\. Now 3 from behind\. Turn your back to the phone/.test(s.caption), 20000, sideOn);
+      expect(said(c, /^Throw two\.$/)).toBe(1);
+      expect(said(c, /^Throw three\.$/)).toBe(1);
+      // Only the turn is said; "That's the side view done…" is shown.
+      expect(said(c, /view done/)).toBe(0);
+      expect(said(c, /^Turn your back to me\.$/)).toBe(1);
       await stand(c, x, (s) => s.stage === "throwing", 30000, fromBehind);
       await stand(c, x, (s) => /Back view, throw one, whenever you're ready/.test(s.caption), 10000, fromBehind);
       clip = rearSynthetic;
@@ -430,7 +450,8 @@ describe("GuidedSessionController", () => {
       expect(s.before.map((t) => t.measured.setup.view)).toEqual(["side", "side", "side", "rear", "rear", "rear"]);
       expect(s.before.map((t) => t.attempt)).toEqual([0, 1, 2, 3, 4, 5]);
       await stand(c, x, (st) => st.plan !== null, 30000, fromBehind);
-      expect(said(c, /^Your score is \d+ out of 100: \d+ from the side, \d+ from behind\.$/)).toBe(1);
+      expect(c.getSnapshot().caption).toMatch(/^Your score is \d+ out of 100: \d+ from the side, \d+ from behind\. /);
+      expect(said(c, /^Test done\.$/)).toBe(1);
       await stand(c, x, (st) => /more throws/.test(st.caption), 30000, fromBehind);
       expect(c.getSnapshot().caption).toMatch(/Then 6 more throws to see what changed\./);
       // Drills start in the view the person ended in when they can (no extra turn).
@@ -460,12 +481,13 @@ describe("GuidedSessionController", () => {
       // Still side-on after being asked twice (the setup line, then once more).
       await stand(c, x, (s) => /skip the throws from behind/.test(s.caption), 60000, sideOn);
       expect(c.getSnapshot().caption).toBe("You still look side-on to the phone, so let's skip the throws from behind.");
-      expect(said(c, /^Turn your back to the phone/)).toBe(2);
+      expect(said(c, /^Turn your back to me\.$/)).toBe(2);
+      expect(said(c, /^Skipping the back view\.$/)).toBe(1);
       expect(c.getSnapshot()).toMatchObject({ legs: { before: ["side"] }, view: "side" });
       await stand(c, x, (s) => s.plan !== null, 30000, sideOn);
       const s = c.getSnapshot();
       expect(s.before.map((t) => t.view)).toEqual(["side", "side", "side"]);
-      expect(said(c, /^Your score is \d+ out of 100\.$/)).toBe(1);
+      expect(s.caption).toMatch(/^Your score is \d+ out of 100\.( |$)/);
       // The retest repeats only the side-on throws, so before and after stay like-for-like.
       await stand(c, x, (st) => /more throws/.test(st.caption), 30000, sideOn);
       expect(c.getSnapshot().caption).toMatch(/Then 3 more throws to see what changed\./);

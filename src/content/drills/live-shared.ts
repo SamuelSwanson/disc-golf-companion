@@ -94,8 +94,8 @@ export function rearPlantSequence(): NonNullable<LiveScript["sequence"]> {
     restMs: 2000,
     defaultTempo: "slow",
     steps: [
-      { id: "plant", cue: "Step in. Land first.", reCue: "Plant the foot across the line.", detect: PLANT_DOWN_REAR, timeoutMs: 5000 },
-      { id: "hips", cue: "Plant, then fire the hips", reCue: "Turn the hips to the target.", detect: HIPS_OPEN_REAR, timeoutMs: 4000 },
+      { id: "plant", cue: "Step in. Land first.", reCue: "Foot across the line.", detect: PLANT_DOWN_REAR, timeoutMs: 5000 },
+      { id: "hips", cue: "Plant, then fire the hips", reCue: "Hips to the target.", detect: HIPS_OPEN_REAR, timeoutMs: 4000 },
       { id: "finish", cue: "Hold your finish", reCue: "Hold still in your finish.", detect: HOLD_STILL, timeoutMs: 4000 },
     ],
   };
@@ -150,11 +150,11 @@ export function hipsAfterPlantCheck(limit: "full" | "lower"): LiveCheck {
     ...(full ? ideal("plant-to-hips-fire") : idealLowerLimit("plant-to-hips-fire")),
     views: ["rear"],
     cues: {
-      belowMin: ["Hips opened before the plant. Land first.", "Land first, then fire the hips."],
-      ...(full ? { aboveMax: ["Plant, then fire the hips. Don't wait.", "Let the hips go right after the plant."] } : {}),
+      belowMin: ["Land first.", "Land, then fire the hips."],
+      ...(full ? { aboveMax: ["Plant, then fire the hips.", "Hips right after the plant."] } : {}),
       pass: ["Good. Plant, then hips.", full ? "Nice timing." : "Nice order."],
       fixed: full ? "Better timing." : "Better, plant first.",
-      cantSee: "I couldn't time the hips on that one.",
+      cantSee: "Couldn't time the hips.",
     },
     tryDrillId: "fire-hips-pull-through",
   };
@@ -173,11 +173,11 @@ export function hipsBeforeShouldersCheck(limit: "full" | "lower"): LiveCheck {
     ...(full ? ideal("hips-before-shoulders") : idealLowerLimit("hips-before-shoulders")),
     views: ["rear"],
     cues: {
-      belowMin: ["Hips and shoulders turned together. Hips first.", "Let the hips go first. Shoulders follow.", "The shoulders led. Start with the hips."],
-      ...(full ? { aboveMax: ["Let the shoulders follow the hips straight away.", "Hips first, then the shoulders right after."] } : {}),
+      belowMin: ["Hips first.", "Hips first. Shoulders follow.", "Start with the hips."],
+      ...(full ? { aboveMax: ["Shoulders follow straight away.", "Hips first, then shoulders."] } : {}),
       pass: ["Hips first. Nice.", "Good order: hips, then shoulders."],
       fixed: "Better, the hips led.",
-      cantSee: "I couldn't time your turn that time.",
+      cantSee: "Couldn't time the turn.",
     },
     tryDrillId: "hips-lead-rotations",
   };
@@ -194,11 +194,11 @@ export const PLANT_FOOT_CLOSED_CHECK: LiveCheck = {
   ...ideal("plant-foot-angle"),
   views: ["rear"],
   cues: {
-    belowMin: ["Turn the plant toe away from the target.", "Land with the toe across the line."],
-    aboveMax: ["Ease the toe back toward square.", "That's very closed. Square it up a little."],
+    belowMin: ["Toe away from the target.", "Toe across the line."],
+    aboveMax: ["Toe back toward square.", "Square it up a little."],
     pass: ["Good plant foot.", "Foot across the line, nice."],
-    fixed: "Better, the foot is across the line.",
-    cantSee: "I can't see your plant foot clearly from here.",
+    fixed: "Better, foot's across.",
+    cantSee: "Can't see your plant foot.",
   },
   tryDrillId: "closed-plant-step-throughs",
 };
@@ -213,7 +213,7 @@ export const ELBOW_AHEAD_REAR_CHECK: LiveCheck = {
   ...ideal("shoulder-arm-angle"),
   views: ["rear"],
   cues: {
-    belowMin: ["Keep the elbow ahead.", "Elbow first. Lead with it.", "Keep the elbow in front of your chest line."],
+    belowMin: ["Keep the elbow ahead.", "Elbow first. Lead with it.", "Elbow in front of your chest."],
     pass: ["Elbow ahead. Nice.", "Good pocket."],
     fixed: "That's it, elbow ahead.",
     cantSee: "I couldn't see your arm angle from behind that time.",
@@ -231,9 +231,9 @@ export const ELBOW_UP_AWAY_REAR_CHECK: LiveCheck = {
   ...ideal("arm-torso-angle"),
   views: ["rear"],
   cues: {
-    belowMin: ["Elbow up and away from your side.", "Make space under the elbow.", "Don't hug the ribs. Elbow up."],
+    belowMin: ["Elbow up, off your side.", "Make space under the elbow.", "Elbow up, off the ribs."],
     pass: ["Good space under the elbow.", "Elbow up, nice."],
-    fixed: "Better, elbow away from the body.",
+    fixed: "Better, elbow's out.",
     cantSee: "I couldn't see your elbow from behind that time.",
   },
   tryDrillId: "elbow-up-band-pulls",

@@ -4,6 +4,7 @@ import { ALL_CREATORS, getCreator } from "./creators";
 import { ALL_RESOURCES, getResource } from "./resources";
 import { COACHING_RULES } from "./rules";
 import { creatorSchema, DRILL_STAGES, drillGear, drillSchema, isWorkout, resourceSchema } from "./schema";
+import { MAX_CUE_WORDS } from "./liveSchema";
 import { MEASUREMENT_CATALOG } from "../core/measurements/catalog";
 import { THROW_EVENT_TYPES } from "../core/events/types";
 import { checkFitsView, validateLiveScript } from "../core/live/validate";
@@ -181,5 +182,24 @@ describe("live coach scripts", () => {
 
   it("sequence calls are short (speech has latency)", () => {
     for (const d of live) for (const st of d.live!.sequence?.steps ?? []) expect(st.cue.split(/\s+/).length, `${d.id}: ${st.cue}`).toBeLessThanOrEqual(5);
+  });
+
+  it("spoken cues are a few words (the quiet coach)", () => {
+    const words = (s: string) => s.trim().split(/\s+/).length;
+    for (const d of live) {
+      const s = d.live!;
+      const cues = [
+        ...s.checks.flatMap((c) => [...(c.cues.belowMin ?? []), ...(c.cues.aboveMax ?? []), ...c.cues.pass, c.cues.fixed, c.cues.cantSee]),
+        ...(s.sequence?.steps.flatMap((st) => [st.cue, st.reCue ?? st.cue]) ?? []),
+        ...(s.sequence?.readyCue ? [s.sequence.readyCue] : []),
+        ...Object.values(s.sequence?.readyCueByView ?? {}),
+      ];
+      for (const cue of cues) expect(words(cue), `${d.id}: ${cue}`).toBeLessThanOrEqual(MAX_CUE_WORDS);
+    }
+    // The schema rejects a long one.
+    const d = live[0]!;
+    const c = d.live!.checks[0]!;
+    const long = { ...d, live: { ...d.live!, checks: [{ ...c, cues: { ...c.cues, fixed: "That's better, the elbow stayed ahead of the chest." } }, ...d.live!.checks.slice(1)] } };
+    expect(drillSchema.safeParse(long).success).toBe(false);
   });
 });

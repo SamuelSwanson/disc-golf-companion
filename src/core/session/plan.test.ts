@@ -48,9 +48,9 @@ describe("turnLine", () => {
     expect(turnLine("side", "side")).toBeNull();
   });
   it("tells the person how to turn", () => {
-    expect(turnLine("side", "rear")).toMatch(/back to the phone/);
-    expect(turnLine("rear", "side")).toMatch(/side-on/);
-    expect(turnLine("side", "front")).toMatch(/face the phone/);
+    expect(turnLine("side", "rear")).toEqual({ say: "Turn your back to me.", show: expect.stringMatching(/back to the phone/) });
+    expect(turnLine("rear", "side")).toEqual({ say: "Turn side-on to me.", show: expect.stringMatching(/side-on/) });
+    expect(turnLine("side", "front")).toEqual({ say: "Face me. Dry reps only.", show: expect.stringMatching(/face the phone/) });
   });
 });
 
