@@ -162,7 +162,7 @@ function Session({ drill, onAgain }: { drill: Drill; onAgain: () => void }) {
                   </li>
                 ))}
               </ul>
-              {/* The coach only says "Go.": what to do stays on screen. */}
+              {/* Read out before the reps; kept on screen as a reminder. */}
               <p className="muted" style={{ marginBottom: 0 }}>
                 {view.instructions}
               </p>
@@ -176,7 +176,7 @@ function Session({ drill, onAgain }: { drill: Drill; onAgain: () => void }) {
             ) : (
               <Button onClick={() => controller.pause()}>Pause</Button>
             )}
-            <Button onClick={() => controller.skipView()}>{snap.viewIndex + 1 < live.views.length ? "Next view" : "Skip to summary"}</Button>
+            <Button onClick={() => controller.skipView()}>{snap.stage === "brief" ? "Start now" : snap.viewIndex + 1 < live.views.length ? "Next view" : "Skip to summary"}</Button>
             <Button onClick={() => controller.finishNow()}>Finish</Button>
             {snap.cameraCount !== 1 && <Button onClick={() => void controller.switchCamera()}>Switch camera</Button>}
             <Button onClick={() => controller.setVoicePrefs({ muted: !snap.prefs.voice.muted })}>{snap.prefs.voice.muted ? "Unmute" : "Mute"}</Button>
