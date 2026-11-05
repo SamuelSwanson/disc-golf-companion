@@ -18,7 +18,7 @@ beforeEach(resetDb);
 describe("DashboardPage", () => {
   it("first visit: explains the workflow and shows an empty state", async () => {
     renderDashboard();
-    expect(screen.getByRole("link", { name: "Start a Guided Session" })).toHaveAttribute("href", "/session");
+    expect(await screen.findByRole("link", { name: "Start a Guided Session" })).toHaveAttribute("href", "/session");
     expect(screen.getByRole("link", { name: "Analyse a throw" })).toHaveAttribute("href", "/analyze");
     expect(screen.getByRole("link", { name: "How to film your throw" })).toHaveAttribute("href", "#filming");
     const steps = screen.getByRole("list", { name: "How it works" });

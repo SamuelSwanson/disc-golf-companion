@@ -11,3 +11,7 @@ export async function listGuidedSessions(limit?: number): Promise<GuidedSessionR
   const q = db.guidedSessions.orderBy("endedAt").reverse();
   return limit === undefined ? q.toArray() : q.limit(limit).toArray();
 }
+
+export async function getGuidedSession(id: string): Promise<GuidedSessionRecord | null> {
+  return (await db.guidedSessions.get(id)) ?? null;
+}

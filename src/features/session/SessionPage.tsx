@@ -10,6 +10,8 @@ import live from "../live-coach/live.module.css";
 import { formatValue, REASON_TEXT, STATUS_WORD, TEMPO_LABEL, VIEW_LABEL } from "../live-coach/lib/wording";
 import { SessionHistory } from "./components/SessionHistory";
 import { downloadReport } from "./lib/report";
+import { sessionRecord } from "./lib/persistence";
+import { MakePlanButton } from "../plan/MakePlanButton";
 import { isNativeApp } from "../../platform/native";
 import { GuidedSessionController, TEST_THROWS, TEST_VIEWS, type SessionSnapshot, type TestThrow } from "./lib/controller";
 import { playerWords, SESSION_PLACEMENT, SESSION_PLACEMENT_AUTO, SESSION_VIEW_LABEL, SESSION_VIEW_NAME, VIEW_FROM, type SessionView } from "./lib/wording";
@@ -606,9 +608,8 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
       {snap.after.length > 0 && <ThrowTable title="Retest throws, one by one" throws={snap.after} />}
 
       <div className={live.actions}>
-        <Button variant="primary" onClick={onAgain}>
-          Go again
-        </Button>
+        <MakePlanButton getSession={() => sessionRecord(snap, new Date().toISOString(), controller.sessionId)} />
+        <Button onClick={onAgain}>Go again</Button>
         <Button onClick={() => downloadReport(controller.report())}>Download session report</Button>
       </div>
       <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>

@@ -1,0 +1,65 @@
+/*
+ * Today screen (2-week plan): one column, one main action. Brand blue → violet for done days and
+ * the Start button; every colour is a token, so light and dark both work.
+ */
+.today { display: flex; flex-direction: column; gap: var(--space-4); max-width: 560px; width: 100%; margin-inline: auto; }
+.center { align-items: center; text-align: center; }
+.eyebrow {
+  align-self: flex-start; margin: 0; padding: 3px 10px; border-radius: var(--radius-pill);
+  font-size: 0.75rem; font-weight: 700; letter-spacing: 0.04em; color: var(--accent-strong); background: var(--accent-soft);
+}
+.title { margin: 0; font-size: clamp(2rem, 1.5rem + 2.5vw, 2.75rem); font-weight: 850; letter-spacing: -0.035em; line-height: 1.05; }
+
+/* ---------- 14-day strip: 13 practice days and a wider "Test" cell ---------- */
+.strip { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)) minmax(0, 2.4fr); gap: 4px; }
+.cell {
+  display: grid; place-items: center; min-height: 34px; border-radius: 8px;
+  background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted);
+  font-size: 0.72rem; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.cellDone { background: var(--brand-gradient); border-color: transparent; color: var(--accent-contrast); }
+.cellToday { border: 2px solid var(--accent); background: var(--surface); color: var(--accent-strong); }
+.cellTest { border-style: dashed; border-color: var(--border-strong); color: var(--accent-strong); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.66rem; }
+.cellTest.cellToday { border-style: solid; border-color: var(--accent); }
+.cellTest.cellDone { border-style: solid; border-color: transparent; color: var(--accent-contrast); }
+
+/* ---------- Today's drills ---------- */
+.card { width: 100%; padding: var(--space-4) var(--space-5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); text-align: left; }
+.cardTitle { margin: 0 0 var(--space-2); font-size: 1rem; }
+.cardText { margin: 0; color: var(--text-muted); }
+.drills { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.drills li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-1) var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+.drills li:first-child { border-top: 0; }
+.drillName { font-weight: 650; color: var(--text); text-decoration: none; }
+.drillName:hover { text-decoration: underline; }
+.drillMeta { color: var(--text-muted); font-size: 0.88rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* ---------- Actions: one big Start, a quiet text button ---------- */
+.actions { width: 100%; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+.start {
+  display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 56px; padding: 0 var(--space-5);
+  border-radius: var(--radius-sm); background: var(--brand-gradient); color: var(--accent-contrast); box-shadow: var(--shadow-brand);
+  font-size: 1.1rem; font-weight: 700; text-decoration: none;
+}
+.start:hover { filter: brightness(1.08) saturate(1.05); text-decoration: none; }
+.actions > button { width: 100%; min-height: 56px; font-size: 1.1rem; }
+.actions > .quiet { width: auto; min-height: 0; font-size: 0.92rem; }
+.quiet {
+  padding: var(--space-1) var(--space-2); border: 0; background: none; cursor: pointer;
+  color: var(--accent-strong); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+}
+
+/* ---------- Day done / Plan done ---------- */
+.check { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--brand-gradient); color: var(--accent-contrast); box-shadow: var(--shadow-brand); }
+.bigNumber { margin: 0; font-size: 2.6rem; font-weight: 850; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--accent-strong); }
+.bigNumber small { font-size: 0.4em; font-weight: 600; letter-spacing: 0; color: var(--text-muted); }
+.beforeAfter { display: flex; align-items: center; justify-content: center; gap: var(--space-5); }
+.beforeAfter > span:not(.arrow) { display: flex; flex-direction: column; font-size: 3.2rem; font-weight: 850; line-height: 1; letter-spacing: -0.04em; color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.beforeAfter small { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); margin-bottom: var(--space-1); }
+.arrow { font-size: 2rem; color: var(--text-muted); }
+
+@media (max-width: 420px) {
+  .strip { gap: 3px; }
+  .cell { min-height: 28px; font-size: 0.64rem; border-radius: 6px; }
+  .cellTest { font-size: 0.58rem; letter-spacing: 0; }
+}
