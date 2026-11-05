@@ -1,5 +1,5 @@
 .iconButton {
-  display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none;
+  display: inline-grid; place-items: center; width: 44px; height: 44px; flex: none;
   border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--surface);
   color: var(--text); cursor: pointer;
 }
@@ -15,4 +15,6 @@
   font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer;
 }
 .option:hover { color: var(--text); }
+/* Touch screens (the Me page): finger-sized. */
+@media (pointer: coarse) { .option { min-height: 44px; } }
 .option[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }

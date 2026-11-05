@@ -187,6 +187,16 @@ textarea:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--focus) 35%, transparent); outline-offset: 0; border-color: var(--focus);
 }
 ::selection { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+/* "Show more" toggles: a finger-sized tap target (44 px), not just the line of text. */
+summary { cursor: pointer; padding-block: 11px; }
+summary:hover { color: var(--accent-strong); }
+/* Reduced motion: no slides, fades or animated bars anywhere (state still changes, just instantly). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+  }
+}
 hr { border: 0; border-top: 1px solid var(--border); }
 code, kbd { font-family: var(--font-mono); font-size: 0.9em; }
 code { background: var(--surface-2); border-radius: 6px; padding: 1px 5px; }

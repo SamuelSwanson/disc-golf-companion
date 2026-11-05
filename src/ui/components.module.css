@@ -16,6 +16,10 @@
 .danger { color: var(--q-low); border-color: color-mix(in srgb, var(--q-low) 40%, var(--border)); }
 .danger:hover:not(:disabled) { background: color-mix(in srgb, var(--q-low) 10%, var(--surface)); }
 .small { min-height: 34px; padding: 0 var(--space-3); font-size: 0.875rem; }
+/* Touch screens: every button is at least 44 px tall, small ones included. */
+@media (pointer: coarse) {
+  .button, .small { min-height: 44px; }
+}
 
 .card {
   background: var(--surface); border: 1px solid var(--border);
