@@ -16,8 +16,8 @@ measured from that camera position, a missing target side, and unknown events, s
 ```ts
 live: {
   repType: "slow-rep",          // hold | slow-rep | full-speed-rep | workout-rep | sequence
-  intro: "…",                   // shown before the reps (the coach only says "Go.")
-  safety: "…",                  // shown once, with the first drill
+  intro: "…",                   // shown before the first view's reps in Live Coach (not spoken)
+  safety: "…",                  // one short line, read out once before the first view's reps
   limits: "…",                  // honest: what the camera can and can't judge here
   views: [ /* in the order to do them; the first is the most useful */ ],
   checks: [ /* in priority order: when several fail, the first one is cued */ ],
@@ -52,7 +52,7 @@ fault on two reps in a row is said once, then the coach stays quiet for a rep. E
   requiredLandmarks: ["throw-elbow"],  // optional: setup won't finish until these are clearly seen
   repTarget: 8,
   placement: "Put the phone …", // shown; include distance and height
-  instructions: "…",            // shown before and during the reps (not spoken)
+  instructions: "…",            // read out in full before the reps (the person can't read the screen), then "Go."; also shown
   rep: { … },                   // how a rep is detected (not for sequence drills)
   needsTarget: true,            // side view checks that need to know which way the target is
 }

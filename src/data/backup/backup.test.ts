@@ -403,6 +403,15 @@ describe("2-week plans in backups", () => {
   it("are exported and re-imported with their ticked-off days; ones already here are left alone", async () => {
     const running = makePlan();
     running.days[0]!.completedAt = "2026-11-02T18:00:00.000Z";
+    // Day 1 was run hands-free (issue #57): its summary comes along.
+    running.days[0]!.summary = {
+      startedAt: "2026-11-02T17:50:00.000Z",
+      endedAt: "2026-11-02T18:00:00.000Z",
+      drills: [
+        { drillId: "reach-back-line-check", reps: 8, target: 8, status: "done" },
+        { drillId: "spring-back-rhythm", reps: 0, target: 8, status: "skipped" },
+      ],
+    };
     const done = makePlan({ endedAt: "2026-11-20T10:00:00.000Z", retest: { sessionId: "guided-9", score: 66 } });
     await db.plans.bulkPut([running, done]);
     const backup = parsedOrThrow(await exportText());

@@ -5,7 +5,7 @@
  * The quiet coach (issue #53): the voice only says what to do now, in a few words ("Throw two.",
  * "Turn your back to me."). Scores, reasons and detail are `show` text for the screen.
  */
-import type { SetupIssue } from "../../../core/live";
+import type { SetupIssue, Tempo } from "../../../core/live";
 import type { Spoken } from "../../../core/session";
 import { setupText, type Facing } from "../../live-coach/lib/wording";
 
@@ -163,7 +163,55 @@ export function playerWords(style: "backhand" | "forehand", handedness: "right" 
   return `${handedness}-hand ${style}`;
 }
 
-const ORDINAL = ["one", "two", "three", "four", "five"];
+// ---------- drill brief (said in full: the person can't read the screen from their spot) ----------
+/**
+ * Before a drill's reps: its how-to instructions, then its safety line (when given), read out in
+ * full. The short start line ("Slow. Go.") follows.
+ */
+export function briefLines(instructions: string, safety: string | null): Spoken[] {
+  return [instructions, ...(safety ? [safety] : [])].map((t) => ({ say: t, show: t, long: true }));
+}
+
+/** The tempo as said in a start line. */
+const TEMPO_SAY: Record<Tempo, string> = { slow: "Slow", medium: "Medium", game: "Game speed" };
+
+/** Starts the reps: "Slow. Go." (coached-sequence drills, which have a tempo) or "Go.". */
+export function goLine(tempo: Tempo | null): Spoken {
+  return line(tempo ? `${TEMPO_SAY[tempo]}. Go.` : "Go.", "Go when you're ready.");
+}
+
+// ---------- plan day (issue #57) ----------
+/** Said at the start of a plan day, while the person is still at the phone. */
+export const DAY_START: Spoken = line(
+  "Phone up. Step back.",
+  "Prop the phone up at about hip height, 5 to 8 metres away, then step back into the picture. The phone stays put: I'll tell you when to turn.",
+);
+
+const NAME_FILLER = new Set(["to", "the", "a", "and", "of", "with", "in", "for"]);
+
+/** A drill's name, short enough to say: no "(Live)" or "(Tennis Style)", at most three words. */
+export function spokenDrillName(name: string): string {
+  const words = name.replace(/\s*\([^)]*\)/g, "").trim().split(/\s+/).slice(0, 3);
+  while (words.length > 1 && NAME_FILLER.has(words.at(-1)!.toLowerCase())) words.pop();
+  return words.join(" ");
+}
+
+/** Names the drill coming up: "First: Pocket-Pause Throws." / "Next: Hips Lead." */
+export function dayDrillLine(index: number, count: number, name: string): Spoken {
+  return line(`${index === 0 ? "First" : "Next"}: ${spokenDrillName(name)}.`, `Drill ${index + 1} of ${count}: ${name}.`);
+}
+
+/** Said near the end of a drill (when that rep got no cue of its own). */
+export const LAST_TWO = "Last two.";
+
+/** The end of a plan day: "Day four done." (ticked off), or "Done." when no reps were made. */
+export function dayDoneLine(day: number, ticked: boolean, reps: number): Spoken {
+  return ticked
+    ? line(`Day ${throwWord(day - 1)} done.`, `Day ${day} done: ${reps} reps.`)
+    : line("Done.", "No reps today, so the day isn't ticked off yet.");
+}
+
+const ORDINAL = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen"];
 export function throwWord(i: number): string {
   return ORDINAL[i] ?? String(i + 1);
 }

@@ -7,6 +7,10 @@
  *   for each drill: turn if needed → setup → brief → reps, slow → medium → game speed →
  *   3 + 3 retest throws the same way ("after") → before/after results.
  *
+ * A 2-week plan's practice day (issue #57, setPlanDay) uses only the drill part: the day's drills in
+ * order (setup → brief → reps at the day's tempo and the plan's rep count), then the day is ticked
+ * off (finishDay). Every drill's how-to is read out before its reps; "next" skips it.
+ *
  * Each set of test throws has a "leg" per camera view (side, rear). The first leg is the view the
  * person already stands in; if they never turn for the second, it's skipped and the session
  * carries on with what was scored. The retest repeats the views the first set scored.
@@ -36,6 +40,7 @@ import {
   type LiveContext,
   type LiveView,
   type SetupState,
+  type Tempo,
 } from "../../../core/live";
 import { facing as facingOf } from "../../../core/live/setup";
 import { getThrowSides } from "../../../core/pose/sides";
@@ -94,7 +99,15 @@ import { saveSession } from "./persistence";
 import { buildReport, type SessionLogEntry, type SessionLogKind, type SessionReport } from "./report";
 import type { SaveState } from "../../live-coach/lib/persistence";
 import { newId } from "../../../data/backup/backup";
+import { finishPlanDay } from "../../../data/repositories/plans";
+import type { PlanDaySummary } from "../../../data/types";
 import {
+  briefLines,
+  DAY_START,
+  dayDoneLine,
+  dayDrillLine,
+  goLine,
+  LAST_TWO,
   drillChoiceLine,
   facingPhoneLine,
   legDoneLine,
@@ -196,8 +209,24 @@ export interface SessionResults {
   items: ItemChange[];
 }
 
+/** A 2-week plan's practice day to run hands-free (issue #57). */
+export interface PlanDayInput {
+  planId: string;
+  /** 1–13. */
+  day: number;
+  /** The day's tempo, kept for every drill (no slow → game ladder inside a day). */
+  tempo: Tempo;
+  /** In order, with the plan's rep count for each. */
+  drills: readonly { drillId: string; reps: number }[];
+}
+
 export interface SessionSnapshot {
   stage: SessionStage;
+  /**
+   * A plan day (issue #57): no test throws, plan or retest; the day's drills in order at its tempo
+   * and rep counts, then the day is ticked off (`saved`). Null in a full Guided Session.
+   */
+  day: PlanDayInput | null;
   /** Which throws the test-throw stages are collecting. */
   set: ThrowSet;
   error: { code: CameraErrorCode | "model"; message: string } | null;
@@ -240,7 +269,7 @@ export interface SessionSnapshot {
   speechSupported: boolean;
   cameraCount: number;
   startedAt: string;
-  /** Whether the finished session was saved to the history. */
+  /** Whether the finished session was saved to the history (a plan day: ticked off; empty = no reps, so not ticked off). */
   saved: SaveState;
   /** After the plan: waiting a few seconds for the person to pick which drill to start with. */
   choosingDrill: boolean;
@@ -303,8 +332,11 @@ export class GuidedSessionController {
   private wakeLock: { release(): Promise<void> } | null = null;
   private disposed = false;
   private token = 0;
-  /** The spoken step in progress, restarted after a pause (cancelling speech drops its "done"). `caption`: the whole step's on-screen text. */
-  private chain: { lines: Spoken[]; k: number; then?: () => void; caption: string } | null = null;
+  /**
+   * The spoken step in progress, restarted after a pause (cancelling speech drops its "done").
+   * `caption`: the whole step's on-screen text. `brief`: a drill's how-to before its reps ("next" skips it).
+   */
+  private chain: { lines: Spoken[]; k: number; then?: () => void; caption: string; brief: boolean } | null = null;
   /** The last line the voice said (for "repeat"). */
   private lastSaid = "";
   private listener = createCommandListener((text) => this.onHeard(text), isNativeApp());
@@ -338,7 +370,8 @@ export class GuidedSessionController {
   private diagnostics = false;
   /** The drill run most recently (for "one more" after it ended). */
   private lastDrillIndex = -1;
-  private drillsBriefed = 0;
+  /** Drills whose safety line was said this session (once each). */
+  private safetySaid = new Set<string>();
   private sourceFile: File | null = null;
   private fileUrl: string | null = null;
   private liveModel: string | null = null;
@@ -353,6 +386,7 @@ export class GuidedSessionController {
     const prefs = loadPrefs();
     this.snap = {
       stage: "intro",
+      day: null,
       set: "before",
       error: null,
       paused: null,
@@ -447,6 +481,11 @@ export class GuidedSessionController {
   }
 
   // ---------- configuration ----------
+  /** Run a 2-week plan's practice day instead of a full session (set before start). */
+  setPlanDay(day: PlanDayInput | null): void {
+    if (this.snap.stage === "intro") this.set({ day });
+  }
+
   /**
    * The starting hand and style, before the session. `fromUser`: picked on the intro screen;
    * otherwise from Settings, which is ignored once the person has picked.
@@ -598,6 +637,7 @@ export class GuidedSessionController {
     this.legStart = 0;
     this.viewAnnounced = false;
     this.viewFromStance = false;
+    this.safetySaid.clear();
     try {
       if (this.sourceFile) await this.openFile(this.sourceFile);
       else await this.openStream(this.snap.prefs.facing);
@@ -612,14 +652,17 @@ export class GuidedSessionController {
     this.liveModel = liveModel;
     try {
       const live = new LivePoseDetector(liveModel);
+      // A plan day has no test throws to analyse: the live model is all it needs.
       const [, analyser] = await Promise.all([
         live.init(),
-        initFirstAvailable([() => new WorkerPoseDetector({ model: "full" }), () => new MainThreadPoseDetector({ model: "full" })], undefined, (e) =>
-          console.warn("[session] analysis worker unavailable, falling back to main thread:", e),
-        ),
+        this.snap.day
+          ? null
+          : initFirstAvailable([() => new WorkerPoseDetector({ model: "full" }), () => new MainThreadPoseDetector({ model: "full" })], undefined, (e) =>
+              console.warn("[session] analysis worker unavailable, falling back to main thread:", e),
+            ),
       ]);
       this.live = live;
-      this.analyser = analyser.detector;
+      this.analyser = analyser?.detector ?? null;
     } catch (e) {
       this.releaseDevices();
       this.set({ stage: "error", error: { code: "model", message: e instanceof Error ? e.message : String(e) } });
@@ -630,7 +673,8 @@ export class GuidedSessionController {
     this.set({ cameraCount: await countCameras() });
     this.gesture.setAspect(this.snap.videoAspect);
     this.syncListener();
-    this.beginThrowSetup();
+    if (this.snap.day) this.beginDay();
+    else this.beginThrowSetup();
     this.loop();
   }
 
@@ -699,6 +743,10 @@ export class GuidedSessionController {
     if (s.stage === "intro" || s.stage === "results" || s.stage === "error" || s.stage === "starting") return;
     // Leave any pause, or the next spoken step would wait for Resume.
     if (s.paused === "user") this.set({ paused: null });
+    if (s.day) {
+      this.closeCurrentDrill();
+      return this.finishDay();
+    }
     if (s.set === "before" && s.plan === null) return this.complete();
     if (s.set === "before") {
       this.cancelChoice();
@@ -783,7 +831,7 @@ export class GuidedSessionController {
     this.set({ paused: null });
     this.trigger?.reset();
     const c = this.chain;
-    if (c) this.sayAll(c.lines.slice(c.k), c.then, c.caption);
+    if (c) this.sayAll(c.lines.slice(c.k), c.then, c.caption, c.brief);
     else if (this.choiceOnResume) {
       this.choiceOnResume = false;
       this.sayAll([drillChoiceLine(this.snap.plan?.drills.length ?? 0)], () => this.awaitDrillChoice());
@@ -821,20 +869,15 @@ export class GuidedSessionController {
     switch (cmd.kind) {
       case "next": {
         if (this.choiceTimer) return this.goToDrill(0);
+        // A drill's how-to: skip the rest of it and start the reps (people who know the drill aren't stuck listening).
+        if (this.chain?.brief) return this.skipSpeech();
         if (this.snap.plan?.drills[this.snap.drillIndex]?.status === "now") return this.nextDrill();
-        // Skip the rest of what the coach is saying.
-        const c = this.chain;
-        if (c && this.snap.stage === "talking") {
-          this.chain = null;
-          this.token++;
-          this.voice.cancel();
-          c.then?.();
-        }
+        if (this.snap.stage === "talking") this.skipSpeech();
         return;
       }
       case "repeat": {
         const c = this.chain;
-        if (c) return this.sayAll(c.lines.slice(c.k), c.then, c.caption);
+        if (c) return this.sayAll(c.lines.slice(c.k), c.then, c.caption, c.brief);
         if (this.lastSaid) this.speak(this.lastSaid);
         return;
       }
@@ -878,10 +921,10 @@ export class GuidedSessionController {
     this.speak(say, then);
   }
 
-  /** The voice only; nothing to say runs `then` straight away. */
-  private speak(text: string, then?: () => void): void {
+  /** The voice only; nothing to say runs `then` straight away. `long`: a drill's how-to (logged as "brief"). */
+  private speak(text: string, then?: () => void, long = false): void {
     if (!text) return then?.();
-    this.log("say", text);
+    this.log(long ? "brief" : "say", text);
     this.remember(text);
     this.lastSaid = text;
     this.voice.speak(text, this.snap.prefs.voice, () => {
@@ -900,11 +943,11 @@ export class GuidedSessionController {
   /**
    * Shows the step's lines together (`caption`, by default all their `show` text) and says their
    * short words in order, then runs `then`. A newer flow step (token) or a pause stops it; resume
-   * restarts it.
+   * restarts it. `brief`: a drill's how-to, which "next" skips.
    */
-  private sayAll(lines: Spoken[], then?: () => void, caption = lines.map((l) => l.show).filter(Boolean).join(" ")): void {
+  private sayAll(lines: Spoken[], then?: () => void, caption = lines.map((l) => l.show).filter(Boolean).join(" "), brief = false): void {
     const token = this.token;
-    const chain = { lines, k: 0, then, caption };
+    const chain = { lines, k: 0, then, caption, brief };
     this.chain = chain;
     this.set({ caption });
     const next = () => {
@@ -913,12 +956,27 @@ export class GuidedSessionController {
         this.chain = null;
         return then?.();
       }
-      this.speak(lines[chain.k]!.say, () => {
-        chain.k++;
-        next();
-      });
+      const l = lines[chain.k]!;
+      this.speak(
+        l.say,
+        () => {
+          chain.k++;
+          next();
+        },
+        l.long,
+      );
     };
     next();
+  }
+
+  /** Skip the rest of what the coach is saying and go straight on. */
+  private skipSpeech(): void {
+    const c = this.chain;
+    if (!c) return;
+    this.chain = null;
+    this.token++;
+    this.voice.cancel();
+    c.then?.();
   }
 
   private sayCue(cue: CueRequest, throttler: CueThrottler): void {
@@ -1308,7 +1366,7 @@ export class GuidedSessionController {
   /** `lead`: said first, as part of the same spoken step (so the setup lines don't cut it off). */
   private beginDrill(i: number, lead?: Spoken): void {
     const p = this.snap.plan?.drills[i];
-    if (!p) return this.beginRetest();
+    if (!p) return this.afterDrills();
     this.cancelChoice();
     this.lastDrillIndex = i;
     this.set({ drillIndex: i });
@@ -1317,7 +1375,9 @@ export class GuidedSessionController {
     const v = d.drill.live!.views[d.planned.viewIndex]!;
     const turn = turnLine(this.snap.orientation, v.view);
     const framing = FRAMING_TEXT[viewFraming(v)].say;
-    this.beginSetup({ kind: "drill", index: i }, [...(lead ? [lead] : []), line(`Drill ${throwWord(i)}: ${d.planned.name}.`), ...(turn ? [turn] : []), shown(framing)]);
+    // A plan day: "First: Pocket-Pause Throws." / "Next: Hips Lead."; a full session: "Drill one: …".
+    const name = this.snap.day ? dayDrillLine(i, this.snap.plan!.drills.length, d.planned.name) : line(`Drill ${throwWord(i)}: ${d.planned.name}.`);
+    this.beginSetup({ kind: "drill", index: i }, [...(lead ? [lead] : []), name, ...(turn ? [turn] : []), shown(framing)]);
   }
 
   private beginDrillReps(st: SetupState): void {
@@ -1325,31 +1385,39 @@ export class GuidedSessionController {
     this.throttler.clearQueue();
     this.token++;
     const d = this.currentDrill();
-    if (!d) return this.beginRetest();
+    if (!d) return this.afterDrills();
     const script = d.drill.live!;
     const v = script.views[d.planned.viewIndex]!;
-    this.ladder = tempoLadder(script.repType, v.repTarget);
+    const target = d.planned.repTarget;
+    const day = this.snap.day;
+    // A plan day keeps the day's tempo (coached-sequence drills); a full session goes slow → game speed.
+    this.ladder = day ? [{ tempo: script.repType === "sequence" ? day.tempo : null, untilRep: target, say: null }] : tempoLadder(script.repType, target);
     this.ladderIndex = 0;
-    // Said: "Slow. Go." The drill's intro, safety line and instructions are on the screen.
-    const lines = [shown("That's set up."), shown(script.intro)];
-    if (this.drillsBriefed++ === 0) lines.push(shown(script.safety));
-    lines.push(shown(v.instructions));
-    const ladder = this.ladder.length > 1;
-    if (ladder) lines.push(shown("We'll start slow, then speed up."));
-    lines.push(line(ladder ? "Slow. Go." : "Go.", "Go when you're ready."));
+    const first = this.ladder[0]!;
+    // Said in full, every time the drill starts (the person stands away from the phone and can't
+    // read the screen): the how-to, the safety line (once per drill), then "Slow. Go.". "Next" skips it.
+    const safety = this.safetySaid.has(d.planned.id) ? null : script.safety;
+    this.safetySaid.add(d.planned.id);
+    const lines = [...briefLines(v.instructions, safety), goLine(first.tempo)];
     const ctx = this.setupContext(st);
     this.set({ stage: "talking", setup: null });
-    this.sayAll(lines, () => {
-      const th = new CueThrottler();
-      th.rate = this.snap.prefs.voice.rate;
-      const first = this.ladder[0]!;
-      this.engine = new LiveViewEngine(script, d.planned.viewIndex, ctx, th, {
-        tempo: first.tempo ?? script.sequence?.defaultTempo,
-        speechLatencyMs: this.voice.latency.latencyMs,
-      });
-      this.completingSince = null;
-      this.set({ stage: "drill" });
-    });
+    this.sayAll(
+      lines,
+      () => {
+        const th = new CueThrottler();
+        th.rate = this.snap.prefs.voice.rate;
+        this.engine = new LiveViewEngine(script, d.planned.viewIndex, ctx, th, {
+          tempo: first.tempo ?? script.sequence?.defaultTempo,
+          speechLatencyMs: this.voice.latency.latencyMs,
+          repTarget: target,
+        });
+        this.completingSince = null;
+        // The brief's text gives way to the cues (the instructions stay on the drill card).
+        this.set({ stage: "drill", caption: goLine(first.tempo).show });
+      },
+      undefined,
+      true,
+    );
   }
 
   private endDrill(skipped: boolean): void {
@@ -1360,9 +1428,68 @@ export class GuidedSessionController {
     // Drills can be picked in any order: carry on with the first one not done yet.
     const next = this.snap.plan?.drills.findIndex((d) => d.status === "todo") ?? -1;
     this.set({ stage: "talking", drillHud: null });
-    const lines = [skipped && count === 0 ? shown("Okay, moving on.") : line("Drill done.", "Nice work. That's the drill done.")];
-    if (this.snap.control.voiceCommands) lines.push(shown("Say one more to go again."));
-    this.sayAll(lines, () => (next >= 0 ? this.beginDrill(next) : this.beginRetest()));
+    const day = this.snap.day;
+    // A plan day says nothing here: the next drill's name ("Next: Hips Lead.") or "Day four done." follows.
+    const lines = [skipped && count === 0 ? shown("Okay, moving on.") : day ? shown(`Drill done: ${count} reps.`) : line("Drill done.", "Nice work. That's the drill done.")];
+    if (this.snap.control.voiceCommands && !day) lines.push(shown("Say one more to go again."));
+    this.sayAll(lines, () => (next >= 0 ? this.beginDrill(next) : this.afterDrills()));
+  }
+
+  /** Every drill is done (or skipped): the retest, or on a plan day the end of the day. */
+  private afterDrills(): void {
+    if (this.snap.day) this.finishDay();
+    else this.beginRetest();
+  }
+
+  // ---------- flow: a plan day (issue #57) ----------
+  /**
+   * The day's drills in order, with the plan's reps. The first runs in its first (most useful)
+   * view; each later one in the view the person is already in when it can (no turn).
+   */
+  private beginDay(): void {
+    const day = this.snap.day!;
+    let view: LiveView | null = null;
+    const drills: PlannedDrill[] = day.drills.flatMap((x) => {
+      const d = getDrill(x.drillId);
+      if (!d?.live) return [];
+      const viewIndex = view === null ? 0 : pickDrillView(d.live, view);
+      const v = d.live.views[viewIndex]!;
+      view = v.view;
+      return [{ id: d.id, name: d.name.replace(/\s*\(Live\)$/, ""), viewIndex, view: v.view, repTarget: x.reps, reps: 0, status: "todo" as const }];
+    });
+    // They've just propped the phone up and walked back, so they face it: the first drill's
+    // setup says how to stand ("Turn side-on to me.").
+    this.set({ plan: { focus: [], drills }, orientation: drills[0]?.view === "front" ? "side" : "front" });
+    if (drills.length === 0) return this.finishDay();
+    this.beginDrill(0, DAY_START);
+  }
+
+  /** The day is over: ticked off with its summary when any reps were made, and said ("Day four done."). */
+  private finishDay(): void {
+    const day = this.snap.day!;
+    this.token++;
+    this.chain = null;
+    this.engine = null;
+    cancelAnimationFrame(this.raf);
+    const drills = this.snap.plan?.drills ?? [];
+    const reps = drills.reduce((n, d) => n + d.reps, 0);
+    this.set({ stage: "results", setup: null, drillHud: null, drillIndex: -1 });
+    this.releaseDevices();
+    this.sayAll([dayDoneLine(day.day, reps > 0, reps)]);
+    if (reps === 0) return this.set({ saved: "empty" });
+    const endedAt = new Date().toISOString();
+    const summary: PlanDaySummary = {
+      startedAt: this.snap.startedAt || endedAt,
+      endedAt,
+      drills: drills.map((d) => ({ drillId: d.id, reps: d.reps, target: d.repTarget, status: d.status === "now" ? (d.reps > 0 ? "done" : "skipped") : d.status })),
+    };
+    finishPlanDay(day.planId, day.day, summary).then(
+      (plan) => this.set({ saved: plan ? "saved" : "failed" }),
+      (e: unknown) => {
+        console.warn("[session] couldn't tick the day off", e);
+        this.set({ saved: "failed" });
+      },
+    );
   }
 
   private beginRetest(): void {
@@ -1526,6 +1653,10 @@ export class GuidedSessionController {
         const next = this.ladder[this.ladderIndex]!;
         if (next.tempo) e.setTempo(next.tempo);
         if (next.say) e.throttler.offer({ key: `ladder-${this.ladderIndex}`, text: next.say, kind: "info", priority: 95, maxDelayMs: 6000 }, t);
+      }
+      // A plan day: "Last two." when that rep got no cue of its own (one cue per rep).
+      if (this.snap.day && out.rep && out.target - out.count === 2 && !out.cue && !e.throttler.hasWaiting) {
+        e.throttler.offer({ key: "last-two", text: LAST_TWO, kind: "count", priority: 20, maxDelayMs: 2500 }, t);
       }
       // The ladder line goes through the engine's throttler, so it never talks over a step call.
       if (out.cue) this.sayCue(out.cue, e.throttler);

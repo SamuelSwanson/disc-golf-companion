@@ -369,7 +369,7 @@ export class LiveSessionController {
    */
   private continueSpokenStep(): boolean {
     if (this.snap.stage === "brief" && this.lastSetup) {
-      this.beginBrief(this.lastSetup);
+      this.beginBrief();
       return true;
     }
     if (this.snap.stage === "moving") {
@@ -379,9 +379,10 @@ export class LiveSessionController {
     return false;
   }
 
-  /** Skip the rest of this view (go to the next view or the summary). */
+  /** Skip the rest of this view (go to the next view or the summary). During the brief: skip the brief and start the reps. */
   skipView(): void {
-    if (this.snap.stage === "setup" || this.snap.stage === "brief" || this.snap.stage === "reps" || this.snap.stage === "moving") this.advance();
+    if (this.snap.stage === "brief") return this.startReps();
+    if (this.snap.stage === "setup" || this.snap.stage === "reps" || this.snap.stage === "moving") this.advance();
   }
 
   finishNow(): void {
@@ -485,30 +486,40 @@ export class LiveSessionController {
     this.setupThrottler.offer({ key: `placement-${viewIndex}-${Date.now()}`, text, show, kind: "info", priority: 90, maxDelayMs: 10000 }, performance.now());
   }
 
-  private beginBrief(calib: SetupState): void {
+  /**
+   * Reads the view's how-to out in full (the person stands away from the phone and can't read the
+   * screen), the safety line at the drill's first view, then "Go." (or "Free reps. Go."). "Next
+   * view" during the brief skips the rest of it and starts the reps.
+   */
+  private beginBrief(): void {
     const token = ++this.briefToken;
-    const i = this.snap.viewIndex;
-    const v = this.script.views[i]!;
+    const v = this.script.views[this.snap.viewIndex]!;
     this.set({ stage: "brief", setup: null });
-    // Said: "Go." (or "Free reps. Go."). The intro, safety line and instructions are shown.
-    const lines: string[] = ["That's set up."];
-    if (this.engines.length === 0) lines.push(this.script.intro, this.script.safety);
-    lines.push(v.instructions);
     const free = !!this.script.sequence && this.snap.freeReps;
-    if (free) lines.push("Free reps: I won't call the steps. Do whole reps at your own pace, and I'll give you one tip after each.");
-    lines.push("Go when you're ready.");
-    const ctx = this.context(i, calib);
-    this.say(
-      free ? "Free reps. Go." : "Go.",
-      () => {
-        if (token !== this.briefToken || this.disposed) return;
-        const th = new CueThrottler();
-        th.rate = this.snap.prefs.voice.rate;
-        this.engine = new LiveViewEngine(this.script, i, ctx, th, { tempo: this.snap.tempo, freeReps: this.snap.freeReps, speechLatencyMs: this.voice.latency.latencyMs });
-        this.set({ stage: "reps" });
-      },
-      lines.join(" "),
-    );
+    const first = this.engines.length === 0;
+    const said = [v.instructions, ...(first ? [this.script.safety] : []), free ? "Free reps. Go." : "Go."];
+    // The intro is only shown (no filler is said).
+    const shown = [...(first ? [this.script.intro] : []), ...said.slice(0, -1), ...(free ? ["Free reps: I won't call the steps. Do whole reps at your own pace, and I'll give you one tip after each."] : []), "Go when you're ready."];
+    this.set({ caption: shown.join(" ") });
+    const next = (k: number) => {
+      if (token !== this.briefToken || this.disposed || this.snap.paused) return;
+      if (k >= said.length) return this.startReps();
+      this.voice.speak(said[k]!, this.snap.prefs.voice, () => next(k + 1));
+    };
+    next(0);
+  }
+
+  /** The brief is over (or skipped): coach the reps. */
+  private startReps(): void {
+    const calib = this.lastSetup;
+    if (this.snap.stage !== "brief" || !calib) return;
+    this.briefToken++;
+    this.voice.cancel();
+    const i = this.snap.viewIndex;
+    const th = new CueThrottler();
+    th.rate = this.snap.prefs.voice.rate;
+    this.engine = new LiveViewEngine(this.script, i, this.context(i, calib), th, { tempo: this.snap.tempo, freeReps: this.snap.freeReps, speechLatencyMs: this.voice.latency.latencyMs });
+    this.set({ stage: "reps" });
   }
 
   private advance(): void {
@@ -599,7 +610,7 @@ export class LiveSessionController {
       }
       if (st.ready) {
         this.voice.cancel();
-        this.beginBrief(st);
+        this.beginBrief();
       }
     } else if (stage === "reps" && this.engine) {
       if (this.voice.latency.measured) this.engine.setSpeechLatency(this.voice.latency.latencyMs);

@@ -43,6 +43,12 @@ export function pickDrillView(script: LiveScript, current: LiveView): number {
 export interface Spoken {
   say: string;
   show: string;
+  /**
+   * A drill's how-to (its instructions or safety line), read out in full before the reps: the
+   * person stands away from the phone and can't read the screen. The one place longer speech is
+   * allowed; every other line stays a few words.
+   */
+  long?: boolean;
 }
 
 /** When the person has to turn for the next part. Null when no turn is needed. */

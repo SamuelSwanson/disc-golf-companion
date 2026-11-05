@@ -135,6 +135,16 @@ export interface PlanDayRecord {
   drills: { drillId: string; ruleId: string | null; tempo: Tempo; reps: number; minutes: number }[];
   /** ISO time the day was ticked off (its session finished, or marked done by hand); null = not yet. */
   completedAt: string | null;
+  /** The day run hands-free (issue #57): reps per drill. No video, no pose frames. Absent when ticked off by hand. */
+  summary?: PlanDaySummary;
+}
+
+/** What a hands-free plan day did, drill by drill. */
+export interface PlanDaySummary {
+  startedAt: string;
+  endedAt: string;
+  /** In the order they ran. `target`: the plan's reps; skipped = no reps; todo = not reached. */
+  drills: { drillId: string; reps: number; target: number; status: "done" | "skipped" | "todo" }[];
 }
 
 /**

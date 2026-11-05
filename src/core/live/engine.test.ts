@@ -158,6 +158,12 @@ describe("LiveViewEngine — live cues (slow reps)", () => {
     const { outs } = run(e, frames);
     expect(outs.at(-1)!.viewComplete).toBe(true);
   });
+
+  it("takes another rep target (a plan day's reps)", () => {
+    const e = new LiveViewEngine(script("workout-rep"), 0, ctx({ targetDir: null, bodyHeight: 0.68 }), undefined, { repTarget: 2 });
+    const { outs } = run(e, [1, 2].flatMap(() => squatRep(90)));
+    expect(outs.at(-1)).toMatchObject({ count: 2, target: 2, viewComplete: true });
+  });
 });
 
 describe("buildSummary", () => {

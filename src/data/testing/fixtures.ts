@@ -157,7 +157,8 @@ export function makePlan(overrides: Partial<PlanRecord> = {}): PlanRecord {
   );
   return {
     id: `plan-${planCounter}`,
-    createdAt: new Date(Date.UTC(2026, 10, planCounter, 10)).toISOString(),
+    // Well in the past (a plan made "now" in a test must be the newest), one day apart.
+    createdAt: new Date(Date.UTC(2026, 0, planCounter, 10)).toISOString(),
     sessionId: "guided-1",
     style: "backhand",
     fixes: [{ ruleId: "short-reach-back", title: "Reach-back looked short" }],

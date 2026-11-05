@@ -37,6 +37,25 @@ function loadNativeTts(): Promise<NativeTts | null> {
   return nativeTts;
 }
 
+/**
+ * Call from a tap/click: lets speech play later in the page (some browsers only allow it after a
+ * gesture). Also for a tap that leads to a voice page which starts by itself (Today's Start).
+ */
+export function primeSpeech(): void {
+  if (isNativeApp()) {
+    void loadNativeTts();
+    return;
+  }
+  if (!speechAvailable()) return;
+  try {
+    const u = new SpeechSynthesisUtterance(" ");
+    u.volume = 0;
+    window.speechSynthesis.speak(u);
+  } catch {
+    /* ignore */
+  }
+}
+
 export class Voice {
   /** Phone app: the phone's text-to-speech engine instead of the WebView's (missing on Android). */
   private readonly native = isNativeApp();
@@ -51,16 +70,7 @@ export class Voice {
 
   /** Call from a tap/click: browsers only allow sound after a user gesture. */
   unlock(): void {
-    if (this.native) void loadNativeTts();
-    else if (this.supported) {
-      try {
-        const u = new SpeechSynthesisUtterance(" ");
-        u.volume = 0;
-        window.speechSynthesis.speak(u);
-      } catch {
-        /* ignore */
-      }
-    }
+    primeSpeech();
     try {
       const Ctor = (window.AudioContext ?? (window as unknown as { webkitAudioContext?: AudioCtor }).webkitAudioContext) as AudioCtor | undefined;
       if (Ctor && !this.audio) this.audio = new Ctor();

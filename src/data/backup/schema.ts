@@ -285,6 +285,13 @@ export const planRecordSchema = z.looseObject({
       minutes: finite,
       drills: z.array(z.looseObject({ drillId: z.string().min(1), ruleId: z.string().nullable(), tempo, reps: count, minutes: finite })),
       completedAt: isoDate.nullable(),
+      summary: z
+        .looseObject({
+          startedAt: isoDate,
+          endedAt: isoDate,
+          drills: z.array(z.looseObject({ drillId: z.string().min(1), reps: count, target: count, status: z.enum(["done", "skipped", "todo"]) })),
+        })
+        .optional(),
     }),
   ),
   retest: z.looseObject({ sessionId: z.string().max(200).nullable(), score: score100.nullable() }).nullable(),
