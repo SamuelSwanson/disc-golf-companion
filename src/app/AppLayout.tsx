@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useState } from "react";
 import { Link, matchPath, NavLink, Outlet, useLocation } from "react-router";
 import { BrandMark, Icon, type IconName } from "../ui/icons";
 import { ThemeSwitch, ThemeToggle } from "../ui/ThemeToggle";
@@ -11,21 +11,16 @@ interface NavItem {
   end?: boolean;
 }
 
-/** Always visible: the sidebar on wide screens, the bottom tab bar on phones. Keep it to five. */
-const PRIMARY: NavItem[] = [
-  { to: "/", label: "Home", icon: "home", end: true },
-  { to: "/session", label: "Session", icon: "session" },
+/** Under "Tools" in the sidebar. On phones they live on the Me page instead. */
+const TOOLS: NavItem[] = [
+  { to: "/session", label: "Guided Session", icon: "session" },
   { to: "/drills", label: "Drills", icon: "drills" },
-  { to: "/throws", label: "Throws", icon: "throws" },
-  { to: "/settings", label: "Settings", icon: "settings" },
-];
-
-/** Under "More": in the sidebar, and in the More menu on phones. */
-const MORE: NavItem[] = [
   { to: "/live", label: "Live Coach", icon: "live" },
   { to: "/analyze", label: "Video Analysis", icon: "analyze" },
   { to: "/compare", label: "Compare", icon: "compare" },
+  { to: "/throws", label: "Throws", icon: "throws" },
   { to: "/resources", label: "Resources", icon: "resources" },
+  { to: "/settings", label: "Settings", icon: "settings" },
 ];
 
 /** The owner's tools for improving the app. Folded away under "Lab" unless one is open. */
@@ -34,19 +29,34 @@ const LAB: NavItem[] = [
   { to: "/accuracy", label: "Labels & Accuracy", icon: "accuracy" },
 ];
 
+/**
+ * Always visible: the top of the sidebar on wide screens, the bottom tab bar on phones. Kept to
+ * three for the beta (one main action per screen): Today, Progress, and Me for everything else.
+ */
+const PRIMARY: (NavItem & { also?: NavItem[] })[] = [
+  { to: "/", label: "Today", icon: "today", end: true },
+  { to: "/progress", label: "Progress", icon: "progress" },
+  // On phones, Me also lights up on the pages it leads to.
+  { to: "/me", label: "Me", icon: "me", also: [...TOOLS, ...LAB] },
+];
+
 const PRIVACY = "Runs on your device. Videos are never uploaded.";
 
-function NavList({ items, className, onNavigate }: { items: NavItem[]; className?: string; onNavigate?: () => void }) {
+function NavList({ items, className }: { items: (NavItem & { also?: NavItem[] })[]; className?: string }) {
+  const { pathname } = useLocation();
   return (
     <ul className={className}>
-      {items.map((n) => (
-        <li key={n.to}>
-          <NavLink to={n.to} end={n.end} className={({ isActive }) => (isActive ? s.active : undefined)} onClick={onNavigate}>
-            <Icon name={n.icon} />
-            <span>{n.label}</span>
-          </NavLink>
-        </li>
-      ))}
+      {items.map((n) => {
+        const under = !!n.also?.some((a) => matchPath({ path: a.to, end: false }, pathname));
+        return (
+          <li key={n.to}>
+            <NavLink to={n.to} end={n.end} className={({ isActive }) => (isActive ? s.active : under ? s.activeOnPhone : undefined)}>
+              <Icon name={n.icon} />
+              <span>{n.label}</span>
+            </NavLink>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -64,7 +74,7 @@ export function AppLayout() {
         Skip to content
       </a>
 
-      {/* Phone top bar: brand, theme, and the "More" menu (the tab bar only has room for five). */}
+      {/* Phone top bar: brand and theme. Everything else is under Me in the tab bar. */}
       <header className={s.topbar}>
         <Link to="/" className={s.brand}>
           <BrandMark size={30} />
@@ -72,7 +82,6 @@ export function AppLayout() {
         </Link>
         <div className={s.topActions}>
           <ThemeToggle />
-          <MoreMenu />
         </div>
       </header>
 
@@ -84,8 +93,8 @@ export function AppLayout() {
         <nav className={s.nav} aria-label="Main">
           <NavList items={PRIMARY} className={s.primary} />
           <div className={s.secondary}>
-            <p className={s.groupLabel}>More</p>
-            <NavList items={MORE} className={s.list} />
+            <p className={s.groupLabel}>Tools</p>
+            <NavList items={TOOLS} className={s.list} />
             <button type="button" className={s.groupToggle} aria-expanded={showLab} aria-controls={labId} onClick={() => setLabOpen(!showLab)}>
               <span>Lab</span>
               <Icon name="chevron" size={16} className={s.chevron} />
@@ -105,59 +114,5 @@ export function AppLayout() {
         <Outlet />
       </main>
     </div>
-  );
-}
-
-/** Phones: a button in the top bar that drops down the pages that don't fit in the tab bar. */
-function MoreMenu() {
-  const [open, setOpen] = useState(false);
-  const panelId = useId();
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const { pathname } = useLocation();
-  const current = [...MORE, ...LAB].some((n) => matchPath({ path: n.to, end: false }, pathname));
-
-  // Move focus into the menu when it opens so keyboard and screen-reader users land on it.
-  useEffect(() => {
-    if (open) panelRef.current?.querySelector("a")?.focus();
-  }, [open]);
-
-  const close = (refocus: boolean) => {
-    setOpen(false);
-    if (refocus) buttonRef.current?.focus();
-  };
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      close(true);
-    }
-  };
-
-  return (
-    <>
-      <button
-        ref={buttonRef}
-        type="button"
-        className={[s.moreButton, current && s.moreCurrent].filter(Boolean).join(" ")}
-        aria-expanded={open}
-        aria-controls={panelId}
-        onClick={() => setOpen(!open)}
-      >
-        <Icon name={open ? "close" : "more"} size={20} />
-        <span>More</span>
-      </button>
-      {open && <div className={s.backdrop} onClick={() => close(false)} aria-hidden />}
-      <div id={panelId} ref={panelRef} className={s.sheet} hidden={!open} onKeyDown={onKeyDown}>
-        {open && (
-          <nav aria-label="More pages">
-            <p className={s.groupLabel}>More</p>
-            <NavList items={MORE} className={s.list} onNavigate={() => close(false)} />
-            <p className={s.groupLabel}>Lab</p>
-            <NavList items={LAB} className={s.list} onNavigate={() => close(false)} />
-            <p className={s.privacy}>{PRIVACY}</p>
-          </nav>
-        )}
-      </div>
-    </>
   );
 }

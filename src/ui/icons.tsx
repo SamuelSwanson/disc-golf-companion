@@ -11,6 +11,25 @@ const PATHS = {
       <path d="M5.5 9v10.5a1 1 0 0 0 1 1H10v-6h4v6h3.5a1 1 0 0 0 1-1V9" />
     </>
   ),
+  today: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15.5" rx="2.5" />
+      <path d="M3.5 10h17M8 3v4M16 3v4" />
+      <path d="m9 15 2 2 4-4" />
+    </>
+  ),
+  progress: (
+    <>
+      <path d="M4 20h16" />
+      <path d="M6.5 16v-4M11 16V8M15.5 16v-6M20 16V5" />
+    </>
+  ),
+  me: (
+    <>
+      <circle cx="12" cy="8.5" r="4" />
+      <path d="M4.5 20.5c1.2-3.6 4.1-5.5 7.5-5.5s6.3 1.9 7.5 5.5" />
+    </>
+  ),
   session: (
     <>
       <circle cx="12" cy="12" r="8.5" />

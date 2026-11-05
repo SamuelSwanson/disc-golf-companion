@@ -14,19 +14,17 @@ function renderShell(path = "/") {
 afterEach(() => setThemePref("system"));
 
 describe("AppLayout", () => {
-  it("shows the five main pages, then More, with Lab folded away", () => {
+  it("shows Today, Progress and Me first, then the tools, with Lab folded away", () => {
     renderShell("/");
     const main = screen.getByRole("navigation", { name: "Main" });
     const links = within(main).getAllByRole("link");
-    expect(links.slice(0, 5).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
-      ["Home", "/"],
-      ["Session", "/session"],
-      ["Drills", "/drills"],
-      ["Throws", "/throws"],
-      ["Settings", "/settings"],
+    expect(links.slice(0, 3).map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Today", "/"],
+      ["Progress", "/progress"],
+      ["Me", "/me"],
     ]);
-    expect(within(main).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
-    for (const name of ["Live Coach", "Video Analysis", "Compare", "Resources"]) {
+    expect(within(main).getByRole("link", { name: "Today" })).toHaveAttribute("aria-current", "page");
+    for (const name of ["Guided Session", "Drills", "Live Coach", "Video Analysis", "Compare", "Throws", "Resources", "Settings"]) {
       expect(within(main).getByRole("link", { name })).toBeInTheDocument();
     }
     expect(within(main).queryByRole("link", { name: "Training" })).toBeNull();
@@ -42,17 +40,12 @@ describe("AppLayout", () => {
     expect(within(main).getByRole("link", { name: "Labels & Accuracy" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("the More menu lists the other pages and closes with Escape", () => {
-    renderShell("/");
-    const more = screen.getByRole("button", { name: "More" });
-    expect(more).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(more);
-    const menu = screen.getByRole("navigation", { name: "More pages" });
-    expect(within(menu).getByRole("link", { name: "Live Coach" })).toHaveAttribute("href", "/live");
-    expect(within(menu).getByRole("link", { name: "Training" })).toHaveAttribute("href", "/training");
-    fireEvent.keyDown(menu, { key: "Escape" });
-    expect(screen.queryByRole("navigation", { name: "More pages" })).toBeNull();
-    expect(more).toHaveAttribute("aria-expanded", "false");
+  it("the Me tab stands for the pages it leads to", () => {
+    renderShell("/settings");
+    const main = screen.getByRole("navigation", { name: "Main" });
+    const me = within(main).getByRole("link", { name: "Me" });
+    expect(me.className).toMatch(/activeOnPhone/);
+    expect(within(main).getByRole("link", { name: "Today" }).className).not.toMatch(/active/);
   });
 
   it("the theme button cycles System → Light → Dark and sets <html data-theme>", () => {
