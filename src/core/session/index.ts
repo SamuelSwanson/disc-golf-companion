@@ -9,3 +9,4 @@ export * from "./throwerGuess";
 export * from "./plan";
 export * from "./commands";
 export * from "./viewGuess";
+export * from "./keyPositions";

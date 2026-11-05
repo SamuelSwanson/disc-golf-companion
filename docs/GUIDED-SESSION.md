@@ -16,6 +16,8 @@ Testers said filming and uploading is a chore, and most people have no tripod. T
 4. **Drills.** Each runs in a view that needs no turn when it can (you're still in the second test view); otherwise the voice says how to turn. If you still clearly stand the old way a few seconds after that, it says the turn once more and waits up to 8 s (the retest does the same). Coached-sequence drills go slow → medium → game speed.
 5. **Retest: the same views again** (3 + 3, starting with the view you're in after the drills; only the views the test throws scored), then **before/after**: the combined score, whether the change is bigger than your throw-to-throw wobble, a Side / Back breakdown, and what changed per target range. The summary is saved to the history (no video, no pose frames), with each view's own scores.
 
+**Your angles** (on the summary, under the score): the test throws at five key positions: reach-back, plant, power pocket, release, finish. Chips across the top (a dot for the worst status there), one stick figure of your pose at that moment (from the view that sees it best, the throw with the middle value) with angle arcs, and up to three rows: Leg (front-knee bend at plant), Hips (upper-body lean over the hips at plant and release) and Arm (upper arm vs torso in the power pocket, arm straight through at release). Each row is the middle value of that view's throws, judged against the ideal range (On target / Close / Fix); Close and Fix link to a drill from the coaching rule on that range. Reach-back and finish have no angle ranges yet, so they show only the figure. Nothing extra is saved to the history.
+
 Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Spoken commands are an opt-in, because Chrome and Edge send speech-recognition audio to their makers.
 
 ## Where the code is
@@ -26,6 +28,7 @@ Hands-free control: raise a hand above your head and hold it (≈1 s) = next. Sp
 | Hand / style / target guess | `src/core/session/throwerGuess.ts` |
 | Camera view guess (side / rear / front) from the stance and from each throw's run-up | `src/core/session/viewGuess.ts` |
 | What to work on across throws | `src/core/session/findings.ts` |
+| Your angles: key positions, angle rows, stick figure, drill per range | `src/core/session/keyPositions.ts`, `src/features/session/components/KeyPositionsCard.tsx` |
 | Drill plan, view choice, turn lines, tempo ladder, per-range change | `src/core/session/plan.ts` |
 | Spoken-command parser, raise-hand gesture | `src/core/session/commands.ts` |
 | Rolling camera-frame buffer | `src/video/frameRing.ts` |

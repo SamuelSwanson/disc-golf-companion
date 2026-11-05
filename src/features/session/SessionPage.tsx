@@ -8,6 +8,7 @@ import { Button, Card, Notice } from "../../ui/components";
 import { VoiceSettings } from "../live-coach/components/VoiceSettings";
 import live from "../live-coach/live.module.css";
 import { formatValue, REASON_TEXT, STATUS_WORD, TEMPO_LABEL, VIEW_LABEL } from "../live-coach/lib/wording";
+import { KeyPositionsCard } from "./components/KeyPositionsCard";
 import { SessionHistory } from "./components/SessionHistory";
 import { downloadReport } from "./lib/report";
 import { isNativeApp } from "../../platform/native";
@@ -516,6 +517,8 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
           your own throws, not against other players.
         </p>
       </Card>
+
+      <KeyPositionsCard throws={snap.before} aspect={snap.videoAspect} drillIds={snap.plan?.drills.map((d) => d.id)} />
 
       {r.items.length > 0 && (
         <Card>
