@@ -3,7 +3,8 @@
 Written October 2026 as a research note. **Applied 2026-10-25** (owner: "use your recommendations"):
 proposals 1–6 and 8 in section 5 are now in `idealRanges.ts`, with `plant-to-hips-fire` moved in
 full (fault edge −80 ms). Not done yet: proposal 9 (a new power-pocket elbow measurement) and the
-smaller wording items. This note checks the provisional
+smaller wording items. **Added 2026-11-05:** section 10, angles at every key position (issue #61),
+proposed and not yet approved. This note checks the provisional
 numbers in `src/core/measurements/idealRanges.ts` (plain version: `docs/MEASUREMENTS.md` §6)
 against published work on disc golf, baseball pitching and batting, the tennis backhand and boxing.
 
@@ -344,6 +345,57 @@ of them comes from a study that tested the drill; they are applications of the f
 
 ---
 
+## 10. Angles at every key position (2026-11-05, issue #61) — PROPOSED
+
+The owner asked for foot, hip and arm angles at the key moments. Everything below is in
+`idealRanges.ts` with `proposed: true`: **shown on the Your angles card, not counted in the score,
+not used by any rule**, until the owner approves (delete the flag). Turn convention (the app's
+`body-turn-v1`): **0° = side-on** (the hip or shoulder line along the target line), **90° = square**
+to the target, **negative = coiled past side-on**. Separation = hip turn − shoulder turn (+ = hips
+more open).
+
+**Converting the tennis numbers.** Reid & Elliott (2002), as tabled in [C5], measure the shoulder
+and hip lines against the **baseline** (0° = parallel to it, 90° = perpendicular, i.e. side-on).
+So 117–121° = 27–31° past side-on (our −27 to −31°), 88–90° = side-on (our 0 to +2°).
+**Converting the pitching numbers.** [B6] measures the pelvis from facing home plate (0° = square,
+90° = side-on), so 53–72° = our 18–37° open.
+
+### 10.1 What was found
+
+| Question | Disc golf | Analogues (flagged) |
+|---|---|---|
+| Throwing-arm elbow at reach-back | Coaching only: a long, straight-line reach-back pulled away from the body [E4, E5]; one source warns against a deliberate reach and wants a relaxed, whip-like arm [E2]. No measurement found. | Pitching (forehand analogue): elbow bent about 90° at front-foot contact [B4, B8]. No tennis backswing elbow angle found [C5]. |
+| Shoulder and hip turn at reach-back | Coaching: turn the head and shoulders so the arm can pull straight back [E4]; hips closed until the plant [E2]. Owner: hips fire ≈ full reach-back. No measurement. | **Tennis 1BH** end of backswing: shoulders 117–121°, hips 88–90° to the baseline (Reid & Elliott 2002, 18 college players) [C5]; topspin 1BH shoulders 123–129°, backspin ≈ 130° [C5, C6]. 2BH: shoulders 80–87°, hips 58–69°. **Pitching** at front-foot contact: pelvis 53–72° from square (our 18–37° open) [B6]. **Golf** (commercial source): about 90° shoulder vs 50° pelvis turn, tour X-factor ≈ 42° at transition [F1]. |
+| Plant-foot angle (rear view) | Coaching: an open (toe-to-target) plant blocks the hips [E1, E2]; owner: perpendicular to slightly closed. | Pitching: lead foot slightly closed of the target, 17° ± 9° [B8] (forehand analogue). Nothing new found since 2026-10-25 — the approved `plant-foot-angle` (80–115°) and `plant-foot-angle-forehand` (0–35°) stay as they are; #61 only shows them on the card. |
+| Hip vs shoulder turn at plant | Nothing measured. | Batting 25° ± 11° at foot contact [C3]; pitching 31° ± 7° [B10], 48° ± 11° [B3], 50° ± 12° [B2]; 1BH tennis ≈ 27–31° at the end of the backswing (from [C5]) and still 9° ± 7° at contact [C1]; golf ≈ 40° [F1]. |
+| Front leg / balance at finish | A harder front-leg brake and faster knee extension (incl. follow-through) went with a faster disc (n = 10) [A1]; coaching: finish balanced, rotating on the plant foot [E6]. | Pitching lead-knee bend: 47–49° at foot contact, 30–40° at release, 20–32° at maximal internal rotation just after release (= 140–160° on our scale) [B6]; 38–47° at foot contact across studies [B13]; fast pitchers straighten more [B5]. No finish-balance angle found in any sport. |
+
+### 10.2 Proposed ranges
+
+| Range (style) | Position, view | Target | Watch | Sources | Confidence |
+|---|---|---|---|---|---|
+| `elbow-at-reach-back` (BH) | reach-back, side (rear/front rough) | ≥ 140° | 120–140° | [E4, E5]; [E2] dissents | **low** — coaching only, bar set below straight because of [E2] |
+| `elbow-at-reach-back-forehand` | reach-back, side | 70–130° | 50–150° | [B4, B8] (pitching, analogue), [E3] | **low** |
+| `shoulder-turn-at-reach-back` (BH) | reach-back, rear | −45 to 0° | −60 to +15° | [C5, C6] (tennis 1BH, analogue), [E4] | **low–moderate** — the 1BH numbers are consistent across three studies, the transfer is untested |
+| `shoulder-turn-at-reach-back-forehand` | reach-back, rear | −30 to +15° | −45 to +30° | [B6] − [B2, B3, B10] (pitching, analogue; trunk inferred from pelvis − separation) | **low** |
+| `hip-turn-at-reach-back` (BH) | reach-back, rear | −20 to +30° | −35 to +45° | [C5] (tennis, analogue), owner's hips-fire model | **low–moderate** |
+| `hip-turn-at-reach-back-forehand` | reach-back, rear | +10 to +45° | −10 to +60° | [B6] (pitching, analogue) | **low** |
+| `hip-shoulder-separation-at-plant` (BH) | plant, rear | 15–45° | 5–60° | [C3] batting, [C5] tennis, [F1] golf (all analogues) | **low–moderate** |
+| `hip-shoulder-separation-at-plant-forehand` | plant, rear | 25–55° | 10–65° | [B2, B3, B10] (pitching, analogue) | **moderate** for the direction, low for the 2D/depth number |
+| `plant-knee-at-finish` | finish, side | ≥ 145° | 130–145° | [B5, B6] (pitching, analogue), [A1] (disc golf, weak) | **low–moderate** |
+| `hips-over-plant-foot-at-finish` | finish, side | −10 to +20° | −20 to +30° | [E6] coaching; degrees hand-picked | **low** |
+| `plant-foot-angle` / `-forehand` (already approved) | plant, rear | 80–115° / 0–35° | unchanged | [E1, E2] / [B4, B8] | unchanged |
+
+**Caveats.** The research angles are 3D marker data; ours are a flat picture plus MediaPipe's depth
+guess (`body-turn-v1`), so the bands are wider than the studies' SDs, and the turn values are capped
+at *moderate* quality. Full reach-back isn't estimated from behind, so the rear-view turns are read at
+the **most-coiled moment** near plant unless it is marked. The finish is read 0.25 s after release
+(or after the arm's fastest moment) unless the follow-through is marked. A deliberate step-through
+finish will read as off-balance.
+
+**What would raise confidence:** labelled pro clips through `npm run benchmark` (the turn values at
+reach-back and plant, and the finish knee), and any disc golf motion-capture study (A6, still unread).
+
 ## 9. Sources
 
 **Disc golf / flying disc**
@@ -369,6 +421,7 @@ of them comes from a study that tested the drill; they are applications of the f
 - [B9] Mustard (coaching site, not peer-reviewed). Timing & Stride Length. https://teammstrd.com/timing-stride-length-pitching-delivery/
 - [B10] Wada N. et al. (2025). The association among ball speed and the rotation of pivot leg, pelvis, and trunk separation in collegiate baseball pitchers. *Heliyon* 11(3):e42314. https://pmc.ncbi.nlm.nih.gov/articles/PMC11835564/
 - [B11] Ramsey D. K., Crotin R. L. (2025). Influence of Stride Length on Pelvic–Trunk Separation and Proximal Plyometrics in Baseball Pitching. *Life* 15(9):1440. https://pmc.ncbi.nlm.nih.gov/articles/PMC12471593/
+- [B13] Chalmers P. N., Wimmer M. A., Verma N. N., Cole B. J., Romeo A. A., Cvetanovich G. L., Pearl M. L. (2017). The Relationship Between Pitching Mechanics and Injury: A Review of Current Concepts. *Sports Health* 9(3):216–221. https://pmc.ncbi.nlm.nih.gov/articles/PMC5435152/ (Table 1: lead-knee flexion at foot contact 38° ± 9° and 47° ± 15°)
 - [B12] (2026) Propensity matched professional baseball pitchers with early trunk rotation… *J Shoulder Elbow Surg*. https://pubmed.ncbi.nlm.nih.gov/42276517/ (only seen in a search summary; authors not read)
 
 **Batting and tennis**
@@ -376,6 +429,11 @@ of them comes from a study that tested the drill; they are applications of the f
 - [C2] Akutagawa S., Kojima T. (2005). Trunk rotation torques through the hip joints during the one- and two-handed backhand tennis strokes. *J Sports Sci* 23(8):781–793. https://pubmed.ncbi.nlm.nih.gov/16195030/
 - [C3] Orishimo K. F., Kremenic I. J., Modica E., Fukunaga T., McHugh M. P., Bharam S. (2024). Lower extremity kinematic and kinetic factors associated with bat speed at ball contact during the baseball swing. *Sports Biomechanics* 23(12):3406–3417. https://doi.org/10.1080/14763141.2023.2269418
 - [C4] Welch C. M., Banks S. A., Cook F. F., Draovitch P. (1995). Hitting a baseball: a biomechanical description. *JOSPT* 22(5):193–201. https://doi.org/10.2519/jospt.1995.22.5.193 (abstract)
+- [C5] Genevois C., Reid M., Rogowski I., Crespo M. (2015). Performance Factors Related to the Different Tennis Backhand Groundstrokes: A Review. *J Sports Sci Med* 14:194–202. https://www.jssm.org/jssm-14-194.xml-Fulltext ; Table 1: https://jssm.org/tablejssm-14-194.xml/table001.xml (tabulates Reid & Elliott 2002, *Sports Biomechanics* 1(1):47–68, Elliott et al. 1989 and Elliott & Christmass 1995; angle definition: shoulder/hip line vs the baseline, 90° = perpendicular)
+- [C6] Elliott B., Christmass M. The backspin backhand drive in tennis to balls of varying height. ISBS proceedings. https://ojs.ub.uni-konstanz.de/cpa/article/view/1737 (trunk rotation ≈ 130°, "greater than the 90° often advocated by coaches"; read via [C5] and a search summary)
+
+**Golf (commercial source)**
+- [F1] Titleist Performance Institute. The Difference Between X-Factor and X-Factor Stretch. https://www.mytpi.com/articles/biomechanics/the-difference-between-x-factor-and-x-factor-stretch (worked example 90° shoulders / 50° pelvis; tour X-factor ≈ 42° at transition; cites Cheetham et al. 2001 — not peer-reviewed as presented)
 
 **Boxing**
 - [D1] Stanley E., Thomson E., Smith G., Lamb K. L. (2018). An analysis of the three-dimensional kinetics and kinematics of maximal effort punches among amateur boxers. *Int J Perf Anal Sport* 18(5):835–854. https://ideas.repec.org/a/taf/rpanxx/v18y2018i5p835-854.html (abstract)
@@ -384,4 +442,7 @@ of them comes from a study that tested the drill; they are applications of the f
 **Disc golf coaching**
 - [E1] O'Neill R. (2026). How to Throw Backhands… Really Far. Innova. https://www.innovadiscs.com/?p=23148
 - [E2] UDisc. How To Throw Backhand In Disc Golf: 5 Great Videos (Overthrow Disc Golf). https://udisc.com/blog/post/5-great-videos-how-to-throw-backhand-in-disc-golf
+- [E4] Ultiworld Disc Golf (2017). Tuesday Tips: Breaking Down The Backhand. https://discgolf.ultiworld.com/2017/03/28/tuesday-tips-breaking-backhand/ (pull the reach-back away from the body; turn the head and shoulders so the arm pulls straight back)
+- [E5] Discount Disc Golf. How to throw backhand. https://discountdiscgolf.com/how-to-throw-backhand-disc-golf/ (a straight-line reach-back; don't reach across the chest) — retailer blog
+- [E6] Disc Golf Wiki. Backhand. https://discgolfwiki.org/wiki/Backhand (a balanced, controlled follow-through) — community wiki
 - [E3] O'Neill R. (2026). Level Up Your Forehand. Innova. https://www.innovadiscs.com/tips/how-to-throw-forehands-accurately-far-and-without-injury/ ; UDisc forehand video list (Stokely "Elbow First", towel-snap image): https://udisc.com/blog/post/5-great-videos-how-to-forehandsidearm-in-disc-golf

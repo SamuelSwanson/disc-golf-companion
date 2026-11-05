@@ -20,9 +20,11 @@
 .head { fill: none; stroke: var(--text); stroke-width: 2.2; }
 .arc { fill: currentColor; fill-opacity: 0.22; stroke: currentColor; stroke-width: 1.6; }
 .joint { fill: currentColor; }
+.turnLine { stroke: currentColor; stroke-width: 6; stroke-linecap: round; stroke-opacity: 0.45; }
+.proposed { font-style: italic; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .row {
-  display: grid; grid-template-columns: 3.25rem minmax(0, 1fr) auto; grid-template-areas: "part value pill" "part aim pill" ". drill drill";
+  display: grid; grid-template-columns: 4.75rem minmax(0, 1fr) auto; grid-template-areas: "part value pill" "part aim pill" ". drill drill";
   column-gap: var(--space-3); align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--border);
 }
 .row:last-child { border-bottom: 0; }

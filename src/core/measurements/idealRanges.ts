@@ -18,6 +18,11 @@
  *    (Labels & Accuracy page, `npm run benchmark`). Most numbers are provisional.
  * No number here comes from a published study of disc golfers; none should be read as a pro statistic.
  * All values are 2D (flat picture) readings, so they depend on the camera view — see `views`.
+ *
+ * PROPOSED ranges (`proposed: true`, issue #61): researched starting values the owner has NOT yet
+ * approved (docs/RESEARCH-THROWING-BIOMECHANICS.md §10). They are shown on the "Your angles" card,
+ * marked as proposed, but the session score skips them (score.ts scoreThrow) and no coaching rule
+ * uses them (a test checks both). Approving one = deleting its `proposed` flag.
  */
 import type { CameraView, ThrowStyle } from "../pose/types";
 import type { MeasurementId } from "./catalog";
@@ -73,6 +78,11 @@ export interface IdealRange {
   views: Partial<Record<CameraView, ViewNote>>;
   /** Typical size of a meaningful difference (used by rules to rank how far past a limit a value is). */
   scale: number;
+  /**
+   * A researched proposal the owner hasn't approved yet: shown (marked "proposed") on the Your angles
+   * card, but never counted in a score and never used by a coaching rule. See the header.
+   */
+  proposed?: true;
 }
 
 const SIDE_ARM =
@@ -81,6 +91,12 @@ const REAR_ARM = "Best view: the chest line and upper arm are both in the pictur
 const FRONT_ARM = "Usable, but the body turns toward the camera during the pull, which changes the picture angle.";
 const SIDE_SQUARE = "Needs the camera at right angles to the throwing line, about hip height.";
 const TIMING = "Timing comes from event marks; precision is set by the frame rate (120 fps or more recommended).";
+const TURN_VIEWS = {
+  rear: { visibility: "best", caveat: "Read from the hip/shoulder line's width and the pose model's depth guess; a camera straight behind on the target line works best." },
+  "front-oblique": { visibility: "usable", caveat: "Works if the camera is close to the target line; off the line every angle shifts by the same amount." },
+  side: { visibility: "rough", caveat: "From the side the turn comes mostly from the pose model's depth guess and the far hip/shoulder is partly hidden — a rough hint." },
+} as const satisfies Partial<Record<CameraView, ViewNote>>;
+const PROPOSED_61 = "Proposed 2026-11-05 (issue #61), not yet approved by the owner. See docs/RESEARCH-THROWING-BIOMECHANICS.md §10.";
 
 const range = (r: IdealRange) => r;
 
@@ -231,6 +247,48 @@ export const IDEAL_RANGES = {
     howMeasured: "knee-angle-2d-v1 (release − plant) and plant-knee-window-v1 (lowest in the 150 ms after plant − at plant).",
     views: { side: { visibility: "best", caveat: SIDE_SQUARE } },
     scale: 10,
+  }),
+  "hip-shoulder-separation-at-plant": range({
+    key: "hip-shoulder-separation-at-plant",
+    phase: "plant",
+    label: "Hips turned ahead of the shoulders at plant (separation)",
+    measurementIds: ["hip-shoulder-separation-at-plant"],
+    unit: "deg",
+    styles: ["backhand"],
+    target: { min: 15, max: 45 },
+    watch: { min: 5, max: 60 },
+    meaning: "As the plant foot lands the hips have started to open while the shoulders stay coiled: the hips about 15–45° more open than the shoulders.",
+    faultMeaning: "Hips and shoulders turned together (under ~5°: no stretch to unwind), or the shoulders already ahead of the hips (negative). Over ~60° is more likely a tracking error than a real body.",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `Batters have about 25° ± 11° of hip–shoulder separation at front-foot contact, one-handed tennis backhands about 27–31° at the end of the backswing, golfers about 40° at the top. Analogues only; no disc golf measurement. ${PROPOSED_61}`,
+    },
+    howMeasured: "body-turn-at-moment-v1: hip turn − shoulder turn (body-turn-v1 curves), median of plant ±1 frame.",
+    views: TURN_VIEWS,
+    scale: 10,
+    proposed: true,
+  }),
+  "hip-shoulder-separation-at-plant-forehand": range({
+    key: "hip-shoulder-separation-at-plant-forehand",
+    phase: "plant",
+    label: "Hips turned ahead of the shoulders at plant (forehand)",
+    measurementIds: ["hip-shoulder-separation-at-plant"],
+    unit: "deg",
+    styles: ["forehand"],
+    target: { min: 25, max: 55 },
+    watch: { min: 10, max: 65 },
+    meaning: "As the plant foot lands the hips are already opening toward the target and the shoulders stay back: the hips about 25–55° more open, as in a pitch.",
+    faultMeaning: "Little separation (under ~10°: the shoulders open with the hips), or the shoulders ahead of the hips (negative). Over ~65° is more likely a tracking error.",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `Pitchers have 31° ± 7° to 50° ± 12° of hip–shoulder separation at front-foot contact (three studies). Borrowed from pitching; not measured on disc golfers. ${PROPOSED_61}`,
+    },
+    howMeasured: "body-turn-at-moment-v1: hip turn − shoulder turn (body-turn-v1 curves), median of plant ±1 frame.",
+    views: TURN_VIEWS,
+    scale: 10,
+    proposed: true,
   }),
   "plant-to-brace": range({
     key: "plant-to-brace",
@@ -403,6 +461,141 @@ export const IDEAL_RANGES = {
     howMeasured: "reach-back-hold-v1: frames within 95% of the full reach-back distance (anchored on the local peak).",
     views: { side: { visibility: "best", caveat: "Needs 120 fps or more to time reliably." } },
     scale: 40,
+  }),
+
+  "elbow-at-reach-back": range({
+    key: "elbow-at-reach-back",
+    phase: "reach-back",
+    label: "Arm long at full reach-back (backhand)",
+    measurementIds: ["elbow-angle-at-reach-back"],
+    unit: "deg",
+    styles: ["backhand"],
+    target: { min: 140 },
+    watch: { min: 120 },
+    meaning: "At full reach-back the throwing arm is long and nearly straight (about 140° or more as the camera sees it), reaching straight back away from the body.",
+    faultMeaning: "A clearly bent arm at the back (under ~120°) — the disc is pulled in close or reached across the body, which shortens the pull.",
+    source: {
+      target: "provisional",
+      edges: "provisional",
+      note: `Disc golf coaching asks for a long, straight-line reach-back away from the body; some coaches prefer a relaxed arm, so the bar is set below straight. No measured value found in any sport. ${PROPOSED_61}`,
+    },
+    howMeasured: "elbow-angle-2d-v1: shoulder–elbow–wrist at full reach-back (or the most-coiled moment near plant), median of ±1 frame.",
+    views: {
+      side: { visibility: "best", caveat: SIDE_SQUARE + " The wrist can hide behind the body." },
+      rear: { visibility: "rough", caveat: "From behind the arm reaches back toward the camera, so it looks shorter and more bent than it is." },
+      "front-oblique": { visibility: "rough", caveat: "From the front the arm reaches away from the camera, so the angle is distorted." },
+    },
+    scale: 15,
+    proposed: true,
+  }),
+  "elbow-at-reach-back-forehand": range({
+    key: "elbow-at-reach-back-forehand",
+    phase: "reach-back",
+    label: "Elbow bend at full reach-back (forehand)",
+    measurementIds: ["elbow-angle-at-reach-back"],
+    unit: "deg",
+    styles: ["forehand"],
+    target: { min: 70, max: 130 },
+    watch: { min: 50, max: 150 },
+    meaning: "At full reach-back the forehand arm is bent, about 70–130°, with the elbow ready to lead — like a pitcher's arm (about 90°) as the front foot lands.",
+    faultMeaning: "A straight, stiff arm at the back (over ~150°: the arm swings round as one lever) or a tightly folded one (under ~50°).",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `Pitchers have about 90° of elbow bend at front-foot contact; forehand coaching says to lead with the elbow. Borrowed from pitching; the band is widened for the flat picture. ${PROPOSED_61}`,
+    },
+    howMeasured: "elbow-angle-2d-v1: shoulder–elbow–wrist at full reach-back (or the most-coiled moment near plant), median of ±1 frame.",
+    views: {
+      side: { visibility: "best", caveat: SIDE_SQUARE },
+      rear: { visibility: "rough", caveat: "Forearm pointing at/away from the camera distorts it." },
+      "front-oblique": { visibility: "rough", caveat: "Forearm pointing at/away from the camera distorts it." },
+    },
+    scale: 15,
+    proposed: true,
+  }),
+  "shoulder-turn-at-reach-back": range({
+    key: "shoulder-turn-at-reach-back",
+    phase: "reach-back",
+    label: "Shoulders coiled at full reach-back (backhand)",
+    measurementIds: ["shoulder-turn-at-reach-back"],
+    unit: "deg",
+    styles: ["backhand"],
+    target: { min: -45, max: 0 },
+    watch: { min: -60, max: 15 },
+    meaning: "At full reach-back the shoulders are at least side-on to the target and usually turned a little further (up to about 45° past side-on, back partly to the target).",
+    faultMeaning: "Shoulders already opening toward the target at the back (over ~15° open: an arm-only reach), or turned very far past side-on (over ~60°, more likely a tracking error).",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `One-handed tennis backhands turn the shoulders about 27–40° past side-on at the end of the backswing; coaching asks to turn the shoulders and look back. Analogue only. ${PROPOSED_61}`,
+    },
+    howMeasured: "body-turn-at-moment-v1: shoulder-line turn (body-turn-v1) at full reach-back, or the most-coiled moment near plant; 0° = side-on, − = past side-on.",
+    views: TURN_VIEWS,
+    scale: 15,
+    proposed: true,
+  }),
+  "shoulder-turn-at-reach-back-forehand": range({
+    key: "shoulder-turn-at-reach-back-forehand",
+    phase: "reach-back",
+    label: "Shoulders closed at full reach-back (forehand)",
+    measurementIds: ["shoulder-turn-at-reach-back"],
+    unit: "deg",
+    styles: ["forehand"],
+    target: { min: -30, max: 15 },
+    watch: { min: -45, max: 30 },
+    meaning: "At full reach-back the shoulders are still about side-on (from 30° past side-on to 15° open), like a pitcher's trunk as the front foot lands.",
+    faultMeaning: "Shoulders already well open toward the target at the back (over ~30°), so the arm has to do the work; or coiled very far back (over ~45° past side-on).",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `Pitchers' trunks are still about side-on at front-foot contact (pelvis about 18–37° open with 31–50° of separation). Borrowed from pitching. ${PROPOSED_61}`,
+    },
+    howMeasured: "body-turn-at-moment-v1: shoulder-line turn (body-turn-v1) at full reach-back, or the most-coiled moment near plant; 0° = side-on, − = past side-on.",
+    views: TURN_VIEWS,
+    scale: 15,
+    proposed: true,
+  }),
+  "hip-turn-at-reach-back": range({
+    key: "hip-turn-at-reach-back",
+    phase: "reach-back",
+    label: "Hips about side-on at full reach-back (backhand)",
+    measurementIds: ["hip-turn-at-reach-back"],
+    unit: "deg",
+    styles: ["backhand"],
+    target: { min: -20, max: 30 },
+    watch: { min: -35, max: 45 },
+    meaning: "At full reach-back the hips are about side-on to the target (from 20° past side-on to 30° open) — they are just about to fire.",
+    faultMeaning: "Hips already well open (over ~45°: opened early, little left to unwind), or turned far away from the target (over ~35° past side-on).",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `One-handed tennis backhands keep the hips about side-on (88–90° to the baseline) at the end of the backswing; two-handed ones about 20–30° open. Owner: hips fire at about the same moment as full reach-back. ${PROPOSED_61}`,
+    },
+    howMeasured: "body-turn-at-moment-v1: hip-line turn (body-turn-v1) at full reach-back, or the most-coiled moment near plant; 0° = side-on, − = past side-on.",
+    views: TURN_VIEWS,
+    scale: 15,
+    proposed: true,
+  }),
+  "hip-turn-at-reach-back-forehand": range({
+    key: "hip-turn-at-reach-back-forehand",
+    phase: "reach-back",
+    label: "Hips starting to open at full reach-back (forehand)",
+    measurementIds: ["hip-turn-at-reach-back"],
+    unit: "deg",
+    styles: ["forehand"],
+    target: { min: 10, max: 45 },
+    watch: { min: -10, max: 60 },
+    meaning: "At full reach-back the hips have started to open toward the target (about 10–45° open), ahead of the shoulders, as a pitcher's pelvis does when the front foot lands.",
+    faultMeaning: "Hips still closed (over ~10° past side-on) or already nearly square (over ~60° open) at the back.",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `Professional pitchers' pelvis is about 18–37° open at front-foot contact (53–72° from facing home plate); the more open group threw slightly faster. Borrowed from pitching. ${PROPOSED_61}`,
+    },
+    howMeasured: "body-turn-at-moment-v1: hip-line turn (body-turn-v1) at full reach-back, or the most-coiled moment near plant; 0° = side-on, − = past side-on.",
+    views: TURN_VIEWS,
+    scale: 15,
+    proposed: true,
   }),
 
   // ---------------------------------------------------------------- POWER POCKET
@@ -601,6 +794,48 @@ export const IDEAL_RANGES = {
     howMeasured: "follow-through-window-v1: range of the 3-frame-median nose position over the hold after release.",
     views: { side: { visibility: "best", caveat: "Stepping through on purpose will read as sway." }, rear: { visibility: "usable", caveat: "Measures sideways sway." } },
     scale: 0.05,
+  }),
+  "plant-knee-at-finish": range({
+    key: "plant-knee-at-finish",
+    phase: "follow-through",
+    label: "Front leg posted at the finish",
+    measurementIds: ["plant-knee-angle-at-finish"],
+    unit: "deg",
+    styles: ["backhand", "forehand"],
+    target: { min: 145 },
+    watch: { min: 130 },
+    meaning: "At the finish the plant leg has straightened and posted (about 145° or more, 180° = straight) — the body turned over a firm front leg.",
+    faultMeaning: "The front knee is still deeply bent at the finish (under ~130°): the brace gave way.",
+    source: {
+      target: "biomechanics",
+      edges: "provisional",
+      note: `Pitchers' lead knee straightens to about 140–160° by just after release (faster pitchers straighten it more); in a small disc golf study a faster front-knee extension went with a faster disc. Analogue plus a weak direct link. ${PROPOSED_61}`,
+    },
+    howMeasured: "knee-angle-2d-v1: plant hip–knee–ankle at the finish (marked follow-through, else 0.25 s after release, else 0.25 s after the arm's fastest moment), median of ±1 frame.",
+    views: { side: { visibility: "best", caveat: SIDE_SQUARE + " Loose trousers hide the knee." } },
+    scale: 10,
+    proposed: true,
+  }),
+  "hips-over-plant-foot-at-finish": range({
+    key: "hips-over-plant-foot-at-finish",
+    phase: "follow-through",
+    label: "Hips over the front foot at the finish",
+    measurementIds: ["hips-over-plant-foot-at-finish"],
+    unit: "deg",
+    styles: ["backhand", "forehand"],
+    target: { min: -10, max: 20 },
+    watch: { min: -20, max: 30 },
+    meaning: "At the finish the hips sit over the plant foot (the line from the plant ankle to the hips is within about 10° back to 20° forward of vertical): balanced on the front leg.",
+    faultMeaning: "The hips are still well behind the front foot (over ~20° back: hanging back) or have fallen well past it (over ~30° forward: falling through).",
+    source: {
+      target: "provisional",
+      edges: "provisional",
+      note: `Coaching: finish balanced, rotating on the plant foot. The degrees are hand-picked; no study measured a finish position. ${PROPOSED_61}`,
+    },
+    howMeasured: "hips-over-foot-2d-v1: plant ankle → hip midpoint from vertical at the finish, + = toward the target, median of ±1 frame.",
+    views: { side: { visibility: "best", caveat: SIDE_SQUARE + " A tilted camera adds error." } },
+    scale: 10,
+    proposed: true,
   }),
 
   // ---------------------------------------------------------------- CLIP QUALITY

@@ -90,6 +90,85 @@ describe("wording", () => {
     expect(formatAngle("torso-lean-at-plant", -12.4)).toBe("12° back");
     expect(formatAngle("torso-lean-at-plant", 8)).toBe("8° forward");
     expect(formatAngle("plant-knee-at-plant", 151.6)).toBe("152°");
+    // Turns: 0° = side-on, − = coiled past it, + = open toward the target.
+    expect(formatAngle("shoulder-turn-at-reach-back", -21.6)).toBe("22° past side-on");
+    expect(formatAngle("hip-turn-at-reach-back", 12)).toBe("12° open");
+    expect(formatAngle("hip-turn-at-reach-back", 0.3)).toBe("side-on");
+    expect(aimText("shoulder-turn-at-reach-back")).toBe("aim 45° past side-on to side-on");
+    expect(aimText("hip-turn-at-reach-back")).toBe("aim 20° past side-on to 30° open");
+    expect(aimText("hip-turn-at-reach-back-forehand")).toBe("aim 10–45° open");
+    expect(aimText("hips-over-plant-foot-at-finish")).toBe("aim 10° back to 20° forward");
+    expect(aimText("hip-shoulder-separation-at-plant")).toBe("aim 15–45°");
+  });
+});
+
+/** A measurement as the pipeline makes it (only what proposedItems reads). */
+function meas(id: string, value: number, view: CameraView, frame = 3): Measurement {
+  return { id, label: id, value, unit: "deg", kind: "estimate", quality: "moderate", qualityReasons: [], methodId: "test", view, frameRange: [frame, frame] };
+}
+
+describe("proposed ranges (issue #61)", () => {
+  // Rear: turns at reach-back and plant, the plant foot (an approved range, from the score); side: arm and finish.
+  const rear = (): KeyPositionThrow => ({
+    ...throwOf("rear", { "plant-foot-angle": 95 }),
+    measurements: [meas("hip-turn-at-reach-back", 10, "rear"), meas("shoulder-turn-at-reach-back", -20, "rear"), meas("hip-shoulder-separation-at-plant", 2, "rear")],
+  });
+  const side = (): KeyPositionThrow => ({
+    ...throwOf("side", { "plant-knee-at-plant": 150, "torso-lean-at-plant": -5, "elbow-at-release": 160 }),
+    measurements: [meas("elbow-angle-at-reach-back", 150, "side"), meas("plant-knee-angle-at-finish", 160, "side"), meas("hips-over-plant-foot-at-finish", 5, "side"), meas("hip-turn-at-reach-back", 80, "side")],
+  });
+
+  it("shows a foot, hips, shoulders and arm row where the views see them, marked proposed", () => {
+    const res = keyPositions([side(), rear()], 1);
+    const rb = at(res, "reach-back");
+    expect(rb.rows.map((r) => [r.part, r.key, r.view, r.proposed])).toEqual([
+      ["hips", "hip-turn-at-reach-back", "rear", true], // rear sees the turn best; the side's rough 80° doesn't count
+      ["shoulders", "shoulder-turn-at-reach-back", "rear", true],
+      ["arm", "elbow-at-reach-back", "side", true],
+    ]);
+    expect(rb.rows.map((r) => r.verdict)).toEqual(["target", "target", "target"]);
+    const plant = at(res, "plant");
+    expect(plant.rows.map((r) => [r.part, r.key, r.proposed])).toEqual([
+      ["foot", "plant-foot-angle", false],
+      ["leg", "plant-knee-at-plant", false],
+      ["hips", "hip-shoulder-separation-at-plant", true],
+      ["shoulders", "torso-lean-at-plant", false],
+    ]);
+    expect(plant.rows.find((r) => r.part === "hips")).toMatchObject({ verdict: "fault", aim: "aim 15–45°" });
+    expect(at(res, "finish").rows.map((r) => [r.part, r.key])).toEqual([["leg", "plant-knee-at-finish"], ["hips", "hips-over-plant-foot-at-finish"]]);
+    for (const p of res) expect(p.rows.length).toBeLessThanOrEqual(4);
+  });
+
+  it("never makes a proposed row the main fix, and leaves the score alone", () => {
+    const res = keyPositions([side(), rear()], 1);
+    // The separation (2°) is a Fix, but only proposed: the approved rows are all on target.
+    expect(at(res, "plant").worst).toBe("fault");
+    expect(mainFix(res)).toBeNull();
+    const t = rear();
+    expect(t.score.items.map((i) => i.key)).toEqual(["plant-foot-angle"]);
+  });
+
+  it("picks the forehand's own proposed ranges", () => {
+    const fh = (t: KeyPositionThrow): KeyPositionThrow => ({ ...t, setup: { ...t.setup, style: "forehand" } });
+    const res = keyPositions([fh(rear())], 1);
+    expect(at(res, "reach-back").rows.map((r) => r.key)).toEqual(["hip-turn-at-reach-back-forehand", "shoulder-turn-at-reach-back-forehand"]);
+    expect(at(res, "reach-back").rows[0]).toMatchObject({ verdict: "target", aim: "aim 10–45° open" });
+  });
+
+  it("draws the turns as highlighted hip / shoulder lines, the foot against the target direction, the finish lean from the ankle", () => {
+    const res = keyPositions([side(), rear()], 1);
+    const plantFig = at(res, "plant").figure!;
+    expect(plantFig.view).toBe("rear");
+    const sep = plantFig.figure.arcs.find((a) => a.part === "hips")!;
+    expect(sep).toMatchObject({ shape: "lines", degrees: null, verdict: "fault" });
+    expect(sep.segments).toHaveLength(2);
+    // Rear view: the target is "up" in the picture; the test pose's right toe points out to the side and down.
+    const foot = plantFig.figure.arcs.find((a) => a.part === "foot")!;
+    expect(foot.shape).toBe("arc");
+    expect(foot.degrees!).toBeGreaterThan(90);
+    const finish = at(res, "finish").figure!.figure.arcs.find((a) => a.part === "hips")!;
+    // The standing test pose: the hips sit almost straight above the right ankle.
+    expect(finish.degrees!).toBeLessThan(6);
   });
 });
 
@@ -99,8 +178,8 @@ describe("keyPositions", () => {
     expect(res.map((r) => r.position)).toEqual(["reach-back", "plant", "power-pocket", "release", "finish"]);
     expect(at(res, "reach-back").rows).toEqual([]);
     expect(at(res, "reach-back").worst).toBeNull();
-    expect(at(res, "plant").rows.map((r) => r.part)).toEqual(["leg", "hips"]);
-    expect(at(res, "release").rows.map((r) => r.part)).toEqual(["hips", "arm"]);
+    expect(at(res, "plant").rows.map((r) => r.part)).toEqual(["leg", "shoulders"]);
+    expect(at(res, "release").rows.map((r) => r.part)).toEqual(["shoulders", "arm"]);
     expect(at(res, "power-pocket").rows).toEqual([]);
     // Positions without rows still get a figure (from the side).
     expect(at(res, "finish").figure?.frameIndex).toBe(15);
@@ -156,9 +235,10 @@ describe("keyPositions", () => {
     const leg = fig.arcs.find((a) => a.part === "leg")!;
     expect(leg.verdict).toBe("fault");
     expect(leg.degrees).toBeLessThan(170);
-    const hips = fig.arcs.find((a) => a.part === "hips")!;
-    expect(hips.verdict).toBe("target");
-    expect(hips.degrees).toBeCloseTo(0, 0);
+    // The upper-body lean is drawn at the hips, as the "Shoulders" row.
+    const lean = fig.arcs.find((a) => a.part === "shoulders")!;
+    expect(lean.verdict).toBe("target");
+    expect(lean.degrees).toBeCloseTo(0, 0);
   });
 
   it("leaves out the figure when the moment has no pose", () => {
@@ -180,7 +260,7 @@ describe("keyPositions", () => {
     expect(plant.figure?.frameIndex).toBe(events.find((e) => e.type === "plant-foot-contact")!.frame);
     const leg = plant.figure!.figure.arcs.find((a) => a.part === "leg")!;
     // The arc is drawn on the pose the knee angle was read from (the value is smoothed over nearby frames).
-    expect(Math.abs(leg.degrees - plant.rows.find((r) => r.part === "leg")!.value)).toBeLessThan(5);
+    expect(Math.abs(leg.degrees! - plant.rows.find((r) => r.part === "leg")!.value)).toBeLessThan(5);
     expect(at(res, "release").rows.map((r) => r.key)).toContain("elbow-at-release");
     expect(at(res, "release").figure?.frameIndex).toBe(clip.truth.releaseFrame);
   });
