@@ -36,28 +36,22 @@ import {
   FRAMING_TEXT,
   type CheckStatus,
   type CueRequest,
-  type LiveCheckState,
   type LiveContext,
   type LiveView,
   type SetupState,
-  type Tempo,
 } from "../../../core/live";
 import { facing as facingOf } from "../../../core/live/setup";
 import { getThrowSides } from "../../../core/pose/sides";
 import type { Handedness, Landmark, ThrowSetup, ThrowStyle } from "../../../core/pose/types";
 import {
-  combineFindings,
   combineGuesses,
   NOT_TECHNIQUE_RULES,
   HandRaiseGesture,
   parseCommand,
   type SessionCommand,
-  compareItems,
-  compareSets,
   guessThrower,
   pickDrillView,
   planDrills,
-  setScore,
   tempoLadder,
   ThrowTrigger,
   THROW_TRIGGER_PARAMS,
@@ -68,36 +62,29 @@ import {
   combineViewGuesses,
   guessViewFromThrow,
   ViewTracker,
-  type ViewGuess,
-  type ItemChange,
   type LadderStage,
-  type ScoreChange,
-  type SessionFocus,
-  type SessionScore,
-  type SetScore,
   type ThrowDetection,
-  type ThrowerGuess,
 } from "../../../core/session";
 import { getDrill } from "../../../content/drills";
 import type { Drill } from "../../../content/schema";
 import { initFirstAvailable, type PoseDetector } from "../../../video/detector";
 import { FrameRing } from "../../../video/frameRing";
-import { cameraErrorFrom, countCameras, LivePoseDetector, openCamera, stopStream, streamFacing, type CameraErrorCode, type CameraFacing } from "../../../video/liveCamera";
+import { cameraErrorFrom, countCameras, LivePoseDetector, openCamera, stopStream, streamFacing, type CameraFacing } from "../../../video/liveCamera";
 import { MainThreadPoseDetector } from "../../../video/mainThreadDetector";
 import { WorkerPoseDetector } from "../../../video/workerDetector";
 import { sideFromDir, targetDirFromSide, type TargetSide } from "../../live-coach/lib/controller";
 import { drawOverlay } from "../../live-coach/lib/drawOverlay";
 import { arcLandmarks } from "../../live-coach/lib/overlayMath";
-import { loadPrefs, savePrefs, type LivePrefs, type ModelPref } from "../../live-coach/lib/prefs";
+import { loadPrefs, savePrefs, type ModelPref } from "../../live-coach/lib/prefs";
 import { Voice, type VoicePrefs } from "../../live-coach/lib/voice";
 import { formatValue } from "../../live-coach/lib/wording";
-import { measureThrow, poseThrow, type MeasuredThrow, type PosedThrow } from "./analyseThrow";
+import { measureThrow, poseThrow } from "./analyseThrow";
+import { buildResults, completionLines, retestLegs, setPart } from "./results";
 import { createCommandListener } from "./listener";
 import { isNativeApp, keepScreenOn } from "../../../platform/native";
 import { loadSessionPrefs, saveSessionPrefs, type SessionPrefs } from "./prefs";
 import { saveSession } from "./persistence";
 import { buildReport, type SessionLogEntry, type SessionLogKind, type SessionReport } from "./report";
-import type { SaveState } from "../../live-coach/lib/persistence";
 import { newId } from "../../../data/backup/backup";
 import { finishPlanDay } from "../../../data/repositories/plans";
 import type { PlanDaySummary } from "../../../data/types";
@@ -120,7 +107,6 @@ import {
   skipViewLine,
   throwCall,
   throwPrompt,
-  VIEW_FROM,
   SESSION_PLACEMENT,
   SESSION_PLACEMENT_AUTO,
   SESSION_PLACEMENT_SAY,
@@ -154,137 +140,8 @@ export const VIEW_SETTLE_MS = 4000;
 /** Said on resume when nothing was interrupted (not "carry on": that's a command). */
 const BACK_TO_IT = "Back to it.";
 
-export type SessionStage = "intro" | "starting" | "setup" | "throwing" | "analysing" | "talking" | "drill" | "results" | "error";
-export type ThrowSet = "before" | "after";
-
-export interface TestThrow {
-  /** 0-based attempt number within its set. */
-  attempt: number;
-  /** The camera view it was filmed from (it's measured and scored for this view). */
-  view: SessionView;
-  posed: PosedThrow;
-  measured: MeasuredThrow;
-  guess: ThrowerGuess | null;
-  /** Where the phone seemed to be, from the start of the clip (run-up and set-up). */
-  viewGuess: ViewGuess | null;
-  /** Scored by the "score the last seconds" button rather than the trigger. */
-  manual: boolean;
-}
-
-export interface PlannedDrill {
-  id: string;
-  name: string;
-  viewIndex: number;
-  view: LiveView;
-  repTarget: number;
-  /** Reps done (when finished or skipped). */
-  reps: number;
-  status: "todo" | "now" | "done" | "skipped";
-}
-
-export interface DrillHud {
-  count: number;
-  target: number;
-  tempo: LadderStage["tempo"];
-  checks: LiveCheckState[];
-  personVisible: boolean;
-  stepCue: string | null;
-}
-
-export interface SetPart {
-  /** The combined score of both views (core/session/score.ts). */
-  score: SessionScore;
-  /** Each view's own score (the median of its throws); views without a scored throw are missing. */
-  views: Partial<Record<SessionView, SessionScore>>;
-  focus: SessionFocus[];
-}
-
-export interface SessionResults {
-  before: SetPart;
-  after: SetPart | null;
-  /** Combined score, before → after. */
-  change: ScoreChange | null;
-  /** Each view's score, before → after (views both sets scored). */
-  viewChanges: Partial<Record<SessionView, ScoreChange>>;
-  items: ItemChange[];
-}
-
-/** A 2-week plan's practice day to run hands-free (issue #57). */
-export interface PlanDayInput {
-  planId: string;
-  /** 1–13. */
-  day: number;
-  /** The day's tempo, kept for every drill (no slow → game ladder inside a day). */
-  tempo: Tempo;
-  /** In order, with the plan's rep count for each. */
-  drills: readonly { drillId: string; reps: number }[];
-}
-
-export interface SessionSnapshot {
-  stage: SessionStage;
-  /**
-   * A plan day (issue #57): no test throws, plan or retest; the day's drills in order at its tempo
-   * and rep counts, then the day is ticked off (`saved`). Null in a full Guided Session.
-   */
-  day: PlanDayInput | null;
-  /** Which throws the test-throw stages are collecting. */
-  set: ThrowSet;
-  error: { code: CameraErrorCode | "model"; message: string } | null;
-  /** While starting: opening the camera, then loading the pose models (shown as progress). */
-  startStep: "camera" | "models" | null;
-  /**
-   * The camera stopped mid-session (unplugged, taken by another app, turned off). Everything waits
-   * (paused) until `restartCamera()` opens it again.
-   */
-  cameraLost: boolean;
-  /** hidden: the tab is in the background; user: "pause" was asked for. */
-  paused: "hidden" | "user" | null;
-  /** Hands-free control settings, and what the command listener last heard. */
-  control: SessionPrefs & { speechSupported: boolean; micBlocked: boolean; heard: string | null };
-  /** The view the test throws are being filmed from now (the current leg's). */
-  view: SessionView;
-  /** auto: the first test-throw view follows the stance in setup and the throws; user: as picked. */
-  viewSource: "auto" | "user";
-  /** Each set's views in the order they're filmed (a view the person never turned for is dropped). */
-  legs: Record<ThrowSet, SessionView[]>;
-  /** Which of the current set's legs is in progress. */
-  leg: number;
-  /** Which way the person is standing relative to the phone right now. */
-  orientation: LiveView;
-  style: ThrowStyle;
-  handedness: Handedness;
-  /** auto: hand and style follow the guess from the throws; user: as picked. */
-  playerSource: "auto" | "user";
-  /** The latest combined guess (shown so a wrong one can be corrected). */
-  guess: ThrowerGuess | null;
-  targetSide: TargetSide;
-  targetSideSource: "default" | "auto" | "user";
-  setup: { text: string; progress: number; framing: string } | null;
-  before: TestThrow[];
-  after: TestThrow[];
-  plan: { focus: SessionFocus[]; drills: PlannedDrill[] } | null;
-  drillIndex: number;
-  drillHud: DrillHud | null;
-  results: SessionResults | null;
-  caption: string;
-  edge: CheckStatus;
-  liveFps: number | null;
-  cameraFps: number | null;
-  mirrored: boolean;
-  videoAspect: number;
-  prefs: LivePrefs;
-  speechSupported: boolean;
-  cameraCount: number;
-  startedAt: string;
-  /** Whether the finished session was saved to the history (a plan day: ticked off; empty = no reps, so not ticked off). */
-  saved: SaveState;
-  /** After the plan: waiting a few seconds for the person to pick which drill to start with. */
-  choosingDrill: boolean;
-  /** Testing aid: the recorded clip played instead of the camera, or null. */
-  sourceName: string | null;
-  /** While collecting test throws: the faster wrist's speed now and its peak over the last 3 s (body heights / s). */
-  diag: { speed: number | null; peak: number | null; threshold: number } | null;
-}
+import type { PlanDayInput, PlannedDrill, SessionSnapshot, TestThrow, ThrowSet } from "./types";
+export type { DrillHud, PlanDayInput, PlannedDrill, SessionResults, SessionSnapshot, SessionStage, SetPart, TestThrow, ThrowSet } from "./types";
 
 /** What the setup stage is preparing for. */
 type SetupFor = { kind: "throws" } | { kind: "drill"; index: number };
@@ -296,11 +153,6 @@ function isMobile(): boolean {
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-
-/** Each throw's score with the view it was filmed from, for the set scores. */
-function viewThrows(ts: readonly TestThrow[]) {
-  return ts.map((t) => ({ view: t.view, score: t.measured.score }));
-}
 
 /** The one thing worth saying about a throw: its top technique observation, if any. */
 function topNote(t: TestThrow): string | null {
@@ -1208,7 +1060,7 @@ export class GuidedSessionController {
     const scored = scoredThrows.length;
     if (result?.measured.score.score != null) {
       // Retest: compared with the first set's score from the same view.
-      const before = set === "after" ? (this.part(this.snap.before).views[result.view]?.score ?? null) : null;
+      const before = set === "after" ? (setPart(this.snap.before).views[result.view]?.score ?? null) : null;
       lines.unshift(
         shown(throwFeedback({ index: scored - 1, score: result.measured.score.score, note: topNote(result), previousNote: scored >= 2 ? topNote(scoredThrows[scored - 2]!) : null, beforeScore: before })),
       );
@@ -1278,7 +1130,7 @@ export class GuidedSessionController {
     });
     this.set({ before: redo(this.snap.before), after: redo(this.snap.after) });
     if (this.snap.results) {
-      this.set({ results: this.buildResults() });
+      this.set({ results: buildResults(this.snap.before, this.snap.after) });
       this.save();
     }
   }
@@ -1289,32 +1141,10 @@ export class GuidedSessionController {
   }
 
   // ---------- flow: plan and drills ----------
-  /** A set's scores (combined and per view) and what to work on, from the throws of both views. */
-  private part(throws: TestThrow[], score: SetScore = setScore(viewThrows(throws))): SetPart {
-    const scoredThrows = throws.filter((t) => t.measured.score.score !== null);
-    return {
-      score: score.overall,
-      views: score.views,
-      focus: combineFindings(
-        scoredThrows.map((t) => t.measured.coaching),
-        2,
-        scoredThrows.map((t) => t.view),
-      ),
-    };
-  }
-
-  /** The retest repeats the views the first set scored (like-for-like), starting with the one the person stands in. */
-  private retestLegs(): SessionView[] {
-    const scored = this.snap.legs.before.filter((v) => this.snap.before.some((t) => t.view === v && t.measured.score.score !== null));
-    const views = scored.length ? scored : this.snap.legs.before;
-    const now = this.snap.orientation;
-    return [...views].sort((a, b) => Number(b === now) - Number(a === now));
-  }
-
   private beginPlan(): void {
     this.ring.stop();
     this.ring.clear();
-    const before = this.part(this.snap.before);
+    const before = setPart(this.snap.before);
     const ids = planDrills(before.focus, this.snap.style, getDrill);
     const drills: PlannedDrill[] = ids.map((id) => {
       const d = getDrill(id)!;
@@ -1328,7 +1158,7 @@ export class GuidedSessionController {
     if (before.score.score === null) lines.push(line("Test done.", "I couldn't score those throws, so let's go straight to some drills."));
     else lines.push(line("Test done.", `Your score is ${scoreWithViews(before.score.score, before.views)}.`));
     if (before.focus[0]) lines.push(shown(`The main thing to work on: ${before.focus[0].title}.`));
-    lines.push(shown(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS * this.retestLegs().length} more throws to see what changed.`));
+    lines.push(shown(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS * retestLegs(this.snap.legs.before, this.snap.before, this.snap.orientation).length} more throws to see what changed.`));
     const ways = [this.snap.control.gesture && "raise a hand above your head and hold it", this.snap.control.voiceCommands && "say next"].filter(Boolean);
     if (ways.length) lines.push(shown(`To move on early, ${ways.join(", or ")}.`));
     if (!this.snap.control.voiceCommands || drills.length < 2) return this.sayAll(lines, () => this.beginDrill(0));
@@ -1532,7 +1362,7 @@ export class GuidedSessionController {
 
   private beginRetest(): void {
     this.engine = null;
-    const legs = this.retestLegs();
+    const legs = retestLegs(this.snap.legs.before, this.snap.before, this.snap.orientation);
     this.setAttempts = 0;
     this.legStart = 0;
     const turn = turnLine(this.snap.orientation, legs[0]!);
@@ -1541,58 +1371,19 @@ export class GuidedSessionController {
   }
 
   // ---------- flow: results ----------
-  /** Combined and per-view scores, before → after (like-for-like: see compareSets). */
-  private buildResults(): SessionResults {
-    const { before, after } = this.snap;
-    if (!after.length) return { before: this.part(before), after: null, change: null, viewChanges: {}, items: [] };
-    const cmp = compareSets(viewThrows(before), viewThrows(after));
-    const scoredItems = (ts: TestThrow[]) => ts.filter((t) => t.measured.score.score !== null).map((t) => t.measured.score.items);
-    return {
-      before: this.part(before, cmp.before),
-      after: this.part(after, cmp.after),
-      change: cmp.overall,
-      viewChanges: cmp.views,
-      items: compareItems(scoredItems(before), scoredItems(after)),
-    };
-  }
-
   private complete(): void {
     this.token++;
     this.chain = null;
     this.engine = null;
     cancelAnimationFrame(this.raf);
-    const results = this.buildResults();
+    const results = buildResults(this.snap.before, this.snap.after);
     this.set({ stage: "results", results, setup: null, drillHud: null });
     this.releaseDevices();
     this.save();
     // Said: "Up 9. Check your phone." (a clear change) or "Done. Check your phone."; the scores and
     // the rest of this summary are shown.
-    const lines: string[] = [];
-    const after = results.after;
-    const b = results.before.score.score, a = after?.score.score ?? null;
-    const c = after && a !== null && b !== null ? results.change : null;
-    const said = `${c?.clear ? `${c.delta > 0 ? "Up" : "Down"} ${Math.abs(c.delta)}.` : "Done."} Check your phone.`;
-    if (after && a !== null && b !== null) {
-      lines.push(`Complete. Before, ${b}. After, ${a}.`);
-      if (!c) lines.push("Those were filmed from different sides, so I can't compare them.");
-      else if (c.clear) lines.push(c.delta > 0 ? `That's up ${c.delta} points. Nice work.` : `That's down ${-c.delta} points. New movements often get worse before they get better.`);
-      else lines.push("That's within the normal throw-to-throw wobble, so keep at it.");
-      // Each view, when both were compared: "From the side, 55 to 60. From behind, 61 to 68."
-      const per = (["side", "rear"] as const).flatMap((v) => {
-        const vb = results.before.views[v]?.score, va = after.views[v]?.score;
-        return results.viewChanges[v] && vb != null && va != null ? [`${VIEW_FROM[v].charAt(0).toUpperCase()}${VIEW_FROM[v].slice(1)}, ${vb} to ${va}.`] : [];
-      });
-      if (per.length > 1) lines.push(per.join(" "));
-      const best = results.items.find((x) => x.delta >= 0.25);
-      if (best) lines.push(`Biggest improvement: ${best.label}.`);
-    } else if (b !== null) {
-      lines.push(`Your score is ${scoreWithViews(b, results.before.views)}.`);
-      if (results.before.focus[0]) lines.push(`The main thing to work on: ${results.before.focus[0].title}.`);
-    } else {
-      lines.push("I couldn't score any throws this time. Check the setup tips on the screen and try again.");
-    }
-    lines.push("The details are on the screen.");
-    this.sayAll([line(said, lines.join(" "))]);
+    const { said, shown: text } = completionLines(results);
+    this.sayAll([line(said, text)]);
   }
 
   // ---------- frame loop ----------
