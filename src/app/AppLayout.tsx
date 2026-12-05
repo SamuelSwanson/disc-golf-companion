@@ -14,6 +14,7 @@ interface NavItem {
 /** Under "Tools" in the sidebar. On phones they live on the Me page instead. */
 const TOOLS: NavItem[] = [
   { to: "/session", label: "Guided Session", icon: "session" },
+  { to: "/net", label: "Net accuracy", icon: "target" },
   { to: "/drills", label: "Drills", icon: "drills" },
   { to: "/live", label: "Live Coach", icon: "live" },
   { to: "/analyze", label: "Video Analysis", icon: "analyze" },

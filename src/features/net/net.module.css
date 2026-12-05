@@ -1,0 +1,24 @@
+/* Net accuracy page: the camera picture with the target drawn on it; every colour is a token. */
+.page { display: flex; flex-direction: column; gap: var(--space-4); max-width: 720px; width: 100%; margin-inline: auto; }
+.lead { margin: 0; color: var(--text-muted); }
+.modes { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+
+.stage { position: relative; width: 100%; background: var(--video-bg); border-radius: var(--radius); overflow: hidden; }
+.video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.cover { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--video-bg) 70%, transparent); }
+.tapLayer { position: absolute; inset: 0; cursor: crosshair; touch-action: none; }
+
+.zone { position: absolute; border: 2px solid var(--accent); border-radius: 4px; pointer-events: none; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.6); }
+.cell { position: absolute; border: 1px dashed rgb(255 255 255 / 0.55); pointer-events: none; }
+.cellOn { position: absolute; border: 2px solid var(--accent-contrast); background: rgb(99 102 241 / 0.35); pointer-events: none; }
+.corner { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; background: var(--accent); border: 2px solid var(--accent-contrast); pointer-events: none; }
+.dotHit, .dotMiss { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; border: 2px solid #fff; pointer-events: none; }
+.dotHit { background: var(--band-target); }
+.dotMiss { background: var(--band-fault); border-radius: 3px; }
+
+.panel { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+.big { margin: 0; font-size: 1.2rem; font-weight: 650; }
+.stats { margin: 0; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.drift { margin: 0; color: var(--band-watch); font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+.note { margin: 0; color: var(--text-muted); font-size: 0.85rem; }

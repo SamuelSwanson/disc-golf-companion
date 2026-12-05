@@ -16,6 +16,7 @@ export const ME_GROUPS: { title: string; items: Item[] }[] = [
     title: "Practice",
     items: [
       { to: "/session", label: "Guided Session", icon: "session", hint: "The throw test, drills and a retest, hands-free" },
+      { to: "/net", label: "Net accuracy", icon: "target", hint: "Aim at a square on a practice net, or play the game" },
       { to: "/drills", label: "Drills", icon: "drills", hint: "Every drill, with how to do it" },
       { to: "/live", label: "Live Coach", icon: "live", hint: "One drill, coached live by voice" },
     ],
