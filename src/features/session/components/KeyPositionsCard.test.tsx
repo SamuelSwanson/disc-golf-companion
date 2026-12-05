@@ -28,6 +28,7 @@ function testThrow(attempt: number, values: Partial<Record<IdealKey, number>>): 
       measurements: [],
       coaching: null,
       score: { score: 60, items: (Object.entries(values) as [IdealKey, number][]).map(([k, v]) => item(k, v)) },
+      whip: { version: "whip-v1", links: [], order: null, speedUp: null, brake: null, score: null, cue: null, notes: [] },
       errors: [],
     },
     guess: null,

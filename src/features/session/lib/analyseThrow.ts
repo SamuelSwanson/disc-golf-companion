@@ -9,6 +9,7 @@ import type { DetectedEvent } from "../../../core/events/types";
 import type { Measurement } from "../../../core/measurements/types";
 import type { PoseFrame, ThrowSetup } from "../../../core/pose/types";
 import { scoreThrow, type ThrowScore } from "../../../core/session";
+import { whipScore, type WhipResult } from "../../../core/whip";
 import { deriveResults, safeDetect } from "../../video-analysis/lib/analysisState";
 import type { PoseDetector } from "../../../video/detector";
 import { estimateFpsFromMediaTimes, median } from "../../../video/fps";
@@ -28,6 +29,8 @@ export interface MeasuredThrow {
   measurements: Measurement[];
   coaching: CoachingResult | null;
   score: ThrowScore;
+  /** How whip-like the throw was: an estimate from one camera (issue #65). */
+  whip: WhipResult;
   errors: string[];
 }
 
@@ -84,6 +87,7 @@ export function measureThrow(posed: PosedThrow, setup: ThrowSetup, aspect: numbe
     measurements: d.measurements,
     coaching: d.coaching,
     score: scoreThrow(d.measurements, setup),
+    whip: whipScore(posed.frames, setup, posed.fps, aspect),
     errors: [...(det.error ? [det.error] : []), ...d.errors],
   };
 }

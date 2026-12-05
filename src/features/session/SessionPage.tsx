@@ -9,6 +9,7 @@ import { VoiceSettings } from "../live-coach/components/VoiceSettings";
 import live from "../live-coach/live.module.css";
 import { formatValue, REASON_TEXT, STATUS_WORD, TEMPO_LABEL, VIEW_LABEL } from "../live-coach/lib/wording";
 import { KeyPositionsCard } from "./components/KeyPositionsCard";
+import { WhipCard } from "./components/WhipCard";
 import { BusyBar, CameraLost, PermissionNote, StartProblem, Starting } from "./components/StartStatus";
 import { downloadReport } from "./lib/report";
 import { sessionRecord } from "./lib/persistence";
@@ -529,6 +530,8 @@ function Results({ snap, controller, onAgain }: { snap: SessionSnapshot; control
       </Card>
 
       <KeyPositionsCard throws={snap.before} aspect={snap.videoAspect} drillIds={snap.plan?.drills.map((d) => d.id)} />
+
+      <WhipCard throws={snap.before} />
 
       {/* The one main action here; going again is the quiet alternative. */}
       <div className={s.resultActions}>

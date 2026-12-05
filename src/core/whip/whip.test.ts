@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeSyntheticThrow } from "../events/testing/syntheticThrow";
-import { brakeScore, orderScore, speedUpScore, whipCue, whipScore, WHIP_PARAMS } from "./whip";
+import { brakeScore, orderScore, speedUpScore, summariseWhip, whipCue, whipScore, WHIP_PARAMS } from "./whip";
 
 const clip = (o: Parameters<typeof makeSyntheticThrow>[0] = {}) => makeSyntheticThrow({ view: "rear", fps: 120, ...o });
 const score = (o: Parameters<typeof makeSyntheticThrow>[0] = {}) => {
@@ -99,5 +99,21 @@ describe("whipScore on synthetic throws", () => {
     const c = clip();
     const blank = c.frames.map((f) => ({ ...f, landmarks: null }));
     expect(whipScore(blank, c.setup, 120, 16 / 9).score).toBeNull();
+  });
+});
+
+describe("summariseWhip", () => {
+  const r = (score: number | null, order: number | null = score, speedUp: number | null = score, brake: number | null = score) =>
+    ({ version: "whip-v1", links: [], order, speedUp, brake, score, cue: null, notes: [] }) as never;
+  it("takes the middle throw, so one odd throw doesn't decide", () => {
+    expect(summariseWhip([r(80), r(82), r(10)])?.score).toBe(80);
+  });
+  it("skips unscored throws and returns null when none scored", () => {
+    expect(summariseWhip([r(null), r(70)])?.throws).toBe(1);
+    expect(summariseWhip([r(null)])).toBeNull();
+    expect(summariseWhip([])).toBeNull();
+  });
+  it("gives the cue for the weakest part of the middle values", () => {
+    expect(summariseWhip([r(60, 30, 80, 80), r(60, 35, 80, 80), r(60, 90, 80, 80)])?.cue).toBe("Hips first, then arm.");
   });
 });

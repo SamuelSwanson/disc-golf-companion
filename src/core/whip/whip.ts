@@ -182,3 +182,32 @@ export function whipScore(frames: PoseFrame[], setup: ThrowSetup, fps: number, a
   const score = parts.length ? Math.round(parts.reduce((s, v) => s + v, 0) / parts.length) : null;
   return { version: WHIP_VERSION, links, order, speedUp, brake, score, cue: whipCue({ order, speedUp, brake }), notes };
 }
+
+export interface WhipSummary {
+  /** Middle score of the throws that had one (0–100). */
+  score: number;
+  /** How many throws it comes from. */
+  throws: number;
+  /** The weakest part's line, taken from the middle of the throws (null when it's fine). */
+  cue: string | null;
+  /** Each part's middle value, null when no throw had it. */
+  order: number | null;
+  speedUp: number | null;
+  brake: number | null;
+}
+
+const middle = (v: number[]): number | null => {
+  if (!v.length) return null;
+  const s = [...v].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? (s[m] as number) : ((s[m - 1] as number) + (s[m] as number)) / 2;
+};
+
+/** The whip result of a set of throws: the middle of each part, so one odd throw doesn't decide. Null when none was scored. */
+export function summariseWhip(results: readonly WhipResult[]): WhipSummary | null {
+  const scored = results.filter((r) => r.score !== null);
+  if (!scored.length) return null;
+  const pick = (k: "order" | "speedUp" | "brake") => middle(scored.map((r) => r[k]).filter((v): v is number => v !== null));
+  const order = pick("order"), speedUp = pick("speedUp"), brake = pick("brake");
+  return { score: Math.round(middle(scored.map((r) => r.score as number)) as number), throws: scored.length, cue: whipCue({ order, speedUp, brake }), order, speedUp, brake };
+}
