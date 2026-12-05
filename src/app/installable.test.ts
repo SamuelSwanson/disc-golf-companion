@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (p: string) => readFileSync(`${process.cwd()}/${p}`, "utf8");
@@ -21,7 +21,13 @@ describe("installable web app (#41)", () => {
     expect(read("index.html")).toContain('rel="manifest" href="%BASE_URL%manifest.webmanifest"');
   });
 
-  it("the icon file exists", () => {
-    expect(read(`public/${manifest.icons[0]!.src}`)).toContain("<svg");
+  it("every icon file exists, with PNGs for phones", () => {
+    for (const i of manifest.icons) expect(existsSync(`${process.cwd()}/public/${i.src}`)).toBe(true);
+    expect(manifest.icons.some((i) => i.src.endsWith(".png"))).toBe(true);
+  });
+
+  it("offers an iOS home-screen icon", () => {
+    expect(read("index.html")).toContain('rel="apple-touch-icon"');
+    expect(existsSync(`${process.cwd()}/public/apple-touch-icon.png`)).toBe(true);
   });
 });
