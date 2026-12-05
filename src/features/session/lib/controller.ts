@@ -55,7 +55,6 @@ import {
   ThrowTrigger,
   THROW_TRIGGER_PARAMS,
   THROW_CLIP_PARAMS,
-  MAX_THROW_CLIP_MS,
   clipWindow,
   turnLine,
   combineViewGuesses,
@@ -82,6 +81,7 @@ import { buildResults, completionLines, retestLegs, setPart } from "./results";
 import { createCommandListener } from "./listener";
 import { isNativeApp, keepScreenOn } from "../../../platform/native";
 import { SpeechMemory } from "./speechMemory";
+import { setupMayEnd, stanceMismatch } from "./stance";
 import { loadSessionPrefs, saveSessionPrefs, type SessionPrefs } from "./prefs";
 import { saveSession } from "./persistence";
 import { buildReport, type SessionLogEntry, type SessionLogKind, type SessionReport } from "./report";
@@ -119,22 +119,9 @@ import {
   type Spoken,
 } from "./wording";
 
-/** Scored test throws per camera view: a test set is this many side-on, then as many from behind (or the other way round). */
-export const TEST_THROWS = 3;
-/** The views every test set is filmed from. The phone never moves: the person turns between them. */
-export const TEST_VIEWS: readonly SessionView[] = ["side", "rear"];
-/** Give up on a view after this many tries (unscorable throws don't count toward the 3). */
-export const MAX_ATTEMPTS = 6;
-/** How much camera history is kept while test throws are collected: the longest clip (clipWindow) plus a margin. */
-export const RING_KEEP_MS = MAX_THROW_CLIP_MS + 500;
-/** After the plan (spoken commands on): how long to wait for "drill two" before starting drill one. */
-export const DRILL_CHOICE_MS = 6000;
-/** Setup waits this long for a turn the coach asked for, then carries on anyway (the guess may be wrong). */
-export const TURN_WAIT_MS = 8000;
-/** After the setup's own instructions, how long the person gets to turn before a stance that doesn't match is pointed out. */
-export const TURN_GRACE_MS = 3000;
-/** Auto view: once setup is otherwise done, it waits this long for the stance to show the view (else the throws decide). */
-export const VIEW_SETTLE_MS = 4000;
+import { DRILL_CHOICE_MS, MAX_ATTEMPTS, RING_KEEP_MS, TEST_THROWS, TEST_VIEWS, TURN_GRACE_MS, TURN_WAIT_MS } from "./timing";
+export { DRILL_CHOICE_MS, MAX_ATTEMPTS, RING_KEEP_MS, TEST_THROWS, TEST_VIEWS, TURN_GRACE_MS, TURN_WAIT_MS, VIEW_SETTLE_MS } from "./timing";
+
 /** Said on resume when nothing was interrupted (not "carry on": that's a command). */
 const BACK_TO_IT = "Back to it.";
 
@@ -1553,9 +1540,7 @@ export class GuidedSessionController {
 
   /** The person clearly stands another way than this part needs (auto view: only facing the phone counts). */
   private stanceMismatch(): boolean {
-    const s = this.stance;
-    if (s === null || s === this.setupContext().view) return false;
-    return !(this.autoViewNow() && s !== "front");
+    return stanceMismatch(this.stance, this.setupContext().view, this.autoViewNow());
   }
 
   /**
@@ -1565,9 +1550,16 @@ export class GuidedSessionController {
    */
   private setupMayEnd(t: number): boolean {
     this.readyAt ??= t;
-    if (t < this.holdUntil || this.throttler.isBusy(t)) return false;
-    if (this.stanceMismatch() && !this.turnAsked) return false;
-    return !this.autoViewNow() || this.viewSettled || t - this.readyAt >= VIEW_SETTLE_MS;
+    return setupMayEnd({
+      now: t,
+      readyAt: this.readyAt,
+      holdUntil: this.holdUntil,
+      coachBusy: this.throttler.isBusy(t),
+      mismatch: this.stanceMismatch(),
+      turnAsked: this.turnAsked,
+      autoView: this.autoViewNow(),
+      viewSettled: this.viewSettled,
+    });
   }
 
   /** Side view, target side not chosen by hand: follow the stance once it is consistent (shown as "detected", not said). */
