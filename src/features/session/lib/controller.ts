@@ -26,7 +26,6 @@
  */
 import {
   CueThrottler,
-  estimateSpeechMs,
   FpsMeter,
   initialLiveModel,
   isLiveCheck,
@@ -82,6 +81,7 @@ import { measureThrow, poseThrow } from "./analyseThrow";
 import { buildResults, completionLines, retestLegs, setPart } from "./results";
 import { createCommandListener } from "./listener";
 import { isNativeApp, keepScreenOn } from "../../../platform/native";
+import { SpeechMemory } from "./speechMemory";
 import { loadSessionPrefs, saveSessionPrefs, type SessionPrefs } from "./prefs";
 import { saveSession } from "./persistence";
 import { buildReport, type SessionLogEntry, type SessionLogKind, type SessionReport } from "./report";
@@ -127,8 +127,6 @@ export const TEST_VIEWS: readonly SessionView[] = ["side", "rear"];
 export const MAX_ATTEMPTS = 6;
 /** How much camera history is kept while test throws are collected: the longest clip (clipWindow) plus a margin. */
 export const RING_KEEP_MS = MAX_THROW_CLIP_MS + 500;
-/** Recognition results can arrive this long after the speech they heard. */
-export const ECHO_GRACE_MS = 1500;
 /** After the plan (spoken commands on): how long to wait for "drill two" before starting drill one. */
 export const DRILL_CHOICE_MS = 6000;
 /** Setup waits this long for a turn the coach asked for, then carries on anyway (the guess may be wrong). */
@@ -203,9 +201,8 @@ export class GuidedSessionController {
   /** Where the gesture is listening; a raise must be held within one stage. */
   private gestureStage: string | null = null;
   /** What the coach said lately, to ignore its own voice coming back through the microphone. */
-  private recentSpeech: string[] = [];
+  private speech = new SpeechMemory();
   /** When the coach's current speech ends (an estimate until it really ends). */
-  private speechEndsAt = 0;
   private playerPicked = false;
   /** Where the phone is, from the stance during setup. */
   private viewTracker = new ViewTracker(16 / 9);
@@ -730,19 +727,9 @@ export class GuidedSessionController {
 
   // ---------- hands-free commands ----------
   private onHeard(text: string): void {
-    const norm = (x: string) => x.toLowerCase().replace(/[^a-z ]+/g, " ").replace(/\s+/g, " ").trim();
-    const heard = norm(text);
-    if (!heard) return;
-    // Our own voice coming back through the microphone (no earbuds): text the coach just said
-    // (recognition can join several lines into one result). Longer phrases are always ignored;
-    // short ones only while the coach speaks or just after (recognition results arrive late).
-    // A person answering a prompt ("say carry on") is heard after that: by the time they've
-    // reacted, spoken and the result has arrived, it's usually about 2 s after the coach stopped.
-    const said = norm(this.recentSpeech.join(" "));
-    const words = heard.split(" ").length;
-    const echo = words >= 3 || performance.now() < this.speechEndsAt + ECHO_GRACE_MS;
-    // Whole words only: "pause" isn't an echo of the coach's "Paused".
-    if (` ${said} `.includes(` ${heard} `) && echo) {
+    if (!text.trim()) return;
+    // Our own voice coming back through the microphone (no earbuds) is not a command.
+    if (this.speech.isOwnVoice(text, performance.now())) {
       this.log("heard", `(ignored as the coach's own voice) ${text}`);
       return;
     }
@@ -818,16 +805,13 @@ export class GuidedSessionController {
     this.remember(text);
     this.lastSaid = text;
     this.voice.speak(text, this.snap.prefs.voice, () => {
-      this.speechEndsAt = performance.now();
+      this.speech.ended(performance.now());
       then?.();
     });
   }
 
   private remember(text: string): void {
-    this.recentSpeech.push(text);
-    if (this.recentSpeech.length > 4) this.recentSpeech.shift();
-    // Until it really ends (cancelled speech never reports it), assume the usual speaking time.
-    this.speechEndsAt = performance.now() + estimateSpeechMs(text, undefined, this.snap.prefs.voice.rate);
+    this.speech.said(text, this.snap.prefs.voice.rate, performance.now());
   }
 
   /**
@@ -875,7 +859,7 @@ export class GuidedSessionController {
     this.lastSaid = cue.text;
     this.set({ caption: cue.show ?? cue.text });
     this.voice.speak(cue.text, this.snap.prefs.voice, () => {
-      this.speechEndsAt = performance.now();
+      this.speech.ended(performance.now());
       throttler.done(performance.now());
     });
   }
