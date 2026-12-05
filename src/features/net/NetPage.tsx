@@ -2,6 +2,8 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { aimCell, initialNetState, netStep, summaryOf, type NetEvent, type NetMode, type NetState } from "./lib/netFlow";
 import { cellCenter, cellName, discInsights, driftWords, pairByTime } from "../../core/net";
 import { listThrows } from "../../data/repositories/throws";
+import type { ImpactSuggestion } from "../../core/net";
+import { startAutoHit, type AutoHit } from "./lib/autoHit";
 import { openCamera, stopStream, cameraErrorFrom, type CameraError } from "../../video/liveCamera";
 import { DEFAULT_VOICE, Voice } from "../live-coach/lib/voice";
 import { Button, Notice } from "../../ui/components";
@@ -85,6 +87,28 @@ export default function NetPage() {
     send({ kind: "tap", point: { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height }, aspect, atMs: Date.now() });
   }
 
+  // Experimental: suggest the hit from the camera picture; the person accepts it or taps the real spot.
+  const [auto, setAuto] = useState(false);
+  const [suggestion, setSuggestion] = useState<ImpactSuggestion | null>(null);
+  const autoRef = useRef<AutoHit | null>(null);
+  const haveZone = !!state.zone;
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!auto || camera !== "on" || !haveZone || !v) return;
+    const watcher = startAutoHit(v, aspect, setSuggestion);
+    autoRef.current = watcher;
+    return () => {
+      watcher.stop();
+      autoRef.current = null;
+    };
+  }, [auto, camera, haveZone, aspect]);
+  function useSuggestion() {
+    if (!suggestion) return;
+    send({ kind: "tap", point: { x: suggestion.x, y: suggestion.y }, aspect, atMs: Date.now() });
+    setSuggestion(null);
+    autoRef.current?.clear();
+  }
+
   const [discLines, setDiscLines] = useState<string[] | null>(null);
   async function matchDisc() {
     const discs = (await listThrows()).map((t) => ({ atMs: Date.parse(t.thrownAt), numbers: t.metrics }));
@@ -121,6 +145,7 @@ export default function NetPage() {
               <span key={i} className={s.corner} style={{ left: `${c.x * 100}%`, top: `${c.y * 100}%` }} />
             ))}
             {state.zone && <ZoneOverlay state={state} aspect={aspect} />}
+            {suggestion && <span className={s.suggest} style={{ left: `${suggestion.x * 100}%`, top: `${suggestion.y * 100}%` }} />}
             {state.throws.map((t, i) => (
               <span key={i} className={t.hit.hit ? s.dotHit : s.dotMiss} style={{ left: `${t.point.x * 100}%`, top: `${t.point.y * 100}%` }} />
             ))}
@@ -169,11 +194,22 @@ export default function NetPage() {
             </ul>
           )}
 
+          {suggestion && !over && (
+            <p className={s.drift}>
+              Hit spotted. <Button size="small" onClick={useSuggestion}>Use it</Button> <Button size="small" onClick={() => setSuggestion(null)}>Ignore</Button>
+            </p>
+          )}
+
           <div className={s.actions}>
             {state.zone && <Button onClick={() => send({ kind: "retarget" })}>Move the target</Button>}
             {state.zone && state.mode === "target" && state.throws.length > 0 && <Button onClick={() => send({ kind: "undo" })}>Undo last</Button>}
             {state.zone && (over || state.mode === "target") && state.throws.length > 0 && <Button onClick={() => send({ kind: "again" })}>{over ? "Play again" : "Clear throws"}</Button>}
             {summary.throws >= 1 && <Button onClick={() => void matchDisc()}>Match with TechDisc numbers</Button>}
+            {state.zone && (
+              <Button aria-pressed={auto} onClick={() => { setAuto(!auto); setSuggestion(null); }} title="Experimental: looks for the disc reaching the net">
+                Auto-detect (beta)
+              </Button>
+            )}
             <Button aria-pressed={muted} onClick={() => { mutedRef.current = !muted; setMuted(!muted); }}>
               {muted ? "Voice off" : "Voice on"}
             </Button>

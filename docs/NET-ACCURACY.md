@@ -12,7 +12,7 @@ The phone stands behind the thrower, facing a practice net (about 3–5 m). Noth
 
 How the distances work (`src/core/net/geometry.ts`): the two taps give the cell size on the picture; one cell is 1 ft, so a miss in the picture converts to inches. Perspective is ignored, so keep the phone level, behind the thrower and square to the net. The page says these are estimates.
 
-**Not built yet:** the camera finding the hit point by itself. It needs real net footage to tune, so for now the hit is a tap. A frame-difference detector (find where the moving disc stops) is the plan, with the tap as the fallback.
+**Auto-detect (beta, off by default):** with a target set, the "Auto-detect (beta)" button makes the page watch the picture for a small disc-sized patch moving steadily and stopping (`src/core/net/impact.ts`). It only *suggests* a spot (a dashed ring and "Hit spotted. Use it / Ignore"); you can always tap the real one. Tuned on synthetic frames only, so expect misses and false alarms until it has been tried on real net footage at 30–60 fps.
 
 ## The net game (#64)
 Pick **Game**. The coach calls a cell ("Top left."), you throw, tap the hit, and it scores: 1 point a hit, +1 once three in a row have hit. 10 throws. Short spoken lines only (the quiet coach). Logic: `src/core/net/game.ts`, flow: `src/features/net/lib/netFlow.ts`.
