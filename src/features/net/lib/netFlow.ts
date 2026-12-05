@@ -11,6 +11,8 @@ export interface Throw {
   cell: GameCell;
   hit: Hit;
   point: Point;
+  /** When the hit was marked (ms since 1970), to pair it with the disc's own numbers. */
+  atMs: number;
 }
 
 export interface NetState {
@@ -24,7 +26,7 @@ export interface NetState {
 
 export type NetEvent =
   | { kind: "mode"; mode: NetMode }
-  | { kind: "tap"; point: Point; aspect: number }
+  | { kind: "tap"; point: Point; aspect: number; atMs?: number }
   | { kind: "undo" }
   | { kind: "retarget" }
   | { kind: "again" };
@@ -91,7 +93,7 @@ export function netStep(s: NetState, e: NetEvent, random: () => number = Math.ra
       if (!cell || (s.game && isOver(s.game))) return { state: s, say: null };
       const hit = scoreHit(s.zone, cell.col, cell.row, e.point);
       const game = s.game ? playThrow(s.game, s.zone, hit, random) : null;
-      const next: NetState = { ...s, game, throws: [...s.throws, { cell, hit, point: e.point }] };
+      const next: NetState = { ...s, game, throws: [...s.throws, { cell, hit, point: e.point, atMs: e.atMs ?? 0 }] };
       if (game && isOver(game)) return { state: next, say: `Done. ${game.hits} of ${game.rounds}.` };
       const result = hit.hit ? "Hit." : `Miss. ${missWords(hit)}.`;
       return { state: next, say: game ? `${result} ${callLine(next) ?? ""}`.trim() : result };

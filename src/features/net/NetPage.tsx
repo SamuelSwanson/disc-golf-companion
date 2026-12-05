@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { aimCell, initialNetState, netStep, summaryOf, type NetEvent, type NetMode, type NetState } from "./lib/netFlow";
-import { cellCenter, cellName, driftWords } from "../../core/net";
+import { cellCenter, cellName, discInsights, driftWords, pairByTime } from "../../core/net";
+import { listThrows } from "../../data/repositories/throws";
 import { openCamera, stopStream, cameraErrorFrom, type CameraError } from "../../video/liveCamera";
 import { DEFAULT_VOICE, Voice } from "../live-coach/lib/voice";
 import { Button, Notice } from "../../ui/components";
@@ -81,7 +82,15 @@ export default function NetPage() {
 
   function onTap(ev: React.PointerEvent<HTMLDivElement>) {
     const r = ev.currentTarget.getBoundingClientRect();
-    send({ kind: "tap", point: { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height }, aspect });
+    send({ kind: "tap", point: { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height }, aspect, atMs: Date.now() });
+  }
+
+  const [discLines, setDiscLines] = useState<string[] | null>(null);
+  async function matchDisc() {
+    const discs = (await listThrows()).map((t) => ({ atMs: Date.parse(t.thrownAt), numbers: t.metrics }));
+    const pairs = pairByTime(state.throws.map((t) => ({ atMs: t.atMs, hit: t.hit })), discs);
+    const lines = discInsights(pairs).map((i) => i.text);
+    setDiscLines(lines.length ? lines : [pairs.length ? `Matched ${pairs.length} throws, not enough yet to see a pattern (about 5 or more).` : "No TechDisc throws from this session found. Import them on the Throws page first."]);
   }
 
   const summary = summaryOf(state);
@@ -152,10 +161,19 @@ export default function NetPage() {
           )}
           {drift && <p className={s.drift}>{drift}</p>}
 
+          {discLines && (
+            <ul className={s.insights}>
+              {discLines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          )}
+
           <div className={s.actions}>
             {state.zone && <Button onClick={() => send({ kind: "retarget" })}>Move the target</Button>}
             {state.zone && state.mode === "target" && state.throws.length > 0 && <Button onClick={() => send({ kind: "undo" })}>Undo last</Button>}
             {state.zone && (over || state.mode === "target") && state.throws.length > 0 && <Button onClick={() => send({ kind: "again" })}>{over ? "Play again" : "Clear throws"}</Button>}
+            {summary.throws >= 1 && <Button onClick={() => void matchDisc()}>Match with TechDisc numbers</Button>}
             <Button aria-pressed={muted} onClick={() => { mutedRef.current = !muted; setMuted(!muted); }}>
               {muted ? "Voice off" : "Voice on"}
             </Button>

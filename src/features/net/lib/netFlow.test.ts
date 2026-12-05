@@ -86,3 +86,11 @@ describe("mode", () => {
     expect(r.state.zone).toBeNull();
   });
 });
+
+describe("timing", () => {
+  it("keeps when each hit was marked, to pair it with the disc's own numbers", () => {
+    const set = run(initialNetState(), SET_TARGET);
+    const next = netStep(set.state, { kind: "tap", point: { x: 0.5, y: 0.5 }, aspect: 1, atMs: 1234 });
+    expect(next.state.throws[0]?.atMs).toBe(1234);
+  });
+});
