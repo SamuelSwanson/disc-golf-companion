@@ -50,7 +50,6 @@ import {
   type SessionCommand,
   guessThrower,
   pickDrillView,
-  planDrills,
   tempoLadder,
   ThrowTrigger,
   THROW_TRIGGER_PARAMS,
@@ -80,6 +79,7 @@ import { measureThrow, poseThrow } from "./analyseThrow";
 import { buildResults, completionLines, retestLegs, setPart } from "./results";
 import { createCommandListener } from "./listener";
 import { isNativeApp, keepScreenOn } from "../../../platform/native";
+import { planLines, plannedDrills } from "./planSession";
 import { SpeechMemory } from "./speechMemory";
 import { setupMayEnd, stanceMismatch } from "./stance";
 import { loadSessionPrefs, saveSessionPrefs, type SessionPrefs } from "./prefs";
@@ -102,7 +102,6 @@ import {
   line,
   otherView,
   playerWords,
-  scoreWithViews,
   shown,
   skipViewLine,
   throwCall,
@@ -1116,24 +1115,16 @@ export class GuidedSessionController {
     this.ring.stop();
     this.ring.clear();
     const before = setPart(this.snap.before);
-    const ids = planDrills(before.focus, this.snap.style, getDrill);
-    const drills: PlannedDrill[] = ids.map((id) => {
-      const d = getDrill(id)!;
-      const viewIndex = pickDrillView(d.live!, this.snap.view);
-      const v = d.live!.views[viewIndex]!;
-      return { id, name: d.name.replace(/\s*\(Live\)$/, ""), viewIndex, view: v.view, repTarget: v.repTarget, reps: 0, status: "todo" };
-    });
+    const drills = plannedDrills(before, this.snap.style, this.snap.view, getDrill);
     this.set({ stage: "talking", plan: { focus: before.focus, drills } });
-    // Said: "Test done." (and the drill pick). The score, the focus and the plan are on the screen.
-    const lines: Spoken[] = [];
-    if (before.score.score === null) lines.push(line("Test done.", "I couldn't score those throws, so let's go straight to some drills."));
-    else lines.push(line("Test done.", `Your score is ${scoreWithViews(before.score.score, before.views)}.`));
-    if (before.focus[0]) lines.push(shown(`The main thing to work on: ${before.focus[0].title}.`));
-    lines.push(shown(`Here's the plan: ${drills.map((d, i) => `drill ${throwWord(i)}, ${d.name}`).join(". ")}. Then ${TEST_THROWS * retestLegs(this.snap.legs.before, this.snap.before, this.snap.orientation).length} more throws to see what changed.`));
-    const ways = [this.snap.control.gesture && "raise a hand above your head and hold it", this.snap.control.voiceCommands && "say next"].filter(Boolean);
-    if (ways.length) lines.push(shown(`To move on early, ${ways.join(", or ")}.`));
+    const lines = planLines({
+      before,
+      drills,
+      retestViews: retestLegs(this.snap.legs.before, this.snap.before, this.snap.orientation).length,
+      gesture: this.snap.control.gesture,
+      voiceCommands: this.snap.control.voiceCommands,
+    });
     if (!this.snap.control.voiceCommands || drills.length < 2) return this.sayAll(lines, () => this.beginDrill(0));
-    lines.push(drillChoiceLine(drills.length));
     this.sayAll(lines, () => this.awaitDrillChoice());
   }
 
