@@ -4,7 +4,7 @@ A free, browser-based training companion for disc golf throwing form.
 
 You film one throw on your phone, open the video in the app, and the app tracks your body frame by frame. It then shows what a 2D video can honestly measure (with a confidence label on every number) and suggests drills to work on. **Everything runs in your web browser on your own device. Videos are never uploaded.** There is no server, no account and no cost to run it.
 
-The design decisions and long-term plan are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+The design decisions and long-term plan are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The guided session is in [docs/GUIDED-SESSION.md](docs/GUIDED-SESSION.md), and net accuracy, the net game and the whip score are in [docs/NET-ACCURACY.md](docs/NET-ACCURACY.md).
 
 ---
 

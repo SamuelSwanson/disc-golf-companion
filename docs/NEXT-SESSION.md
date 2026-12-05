@@ -1,5 +1,7 @@
 # Next session plan
 
+> **2026-12-05: MVP direction.** Camera-only, no accounts. New in this branch: net accuracy + game (`/net`), whip score, TechDisc-number pairing (see `docs/NET-ACCURACY.md`), and the first cuts of the session-controller cleanup (#67: `types.ts`, `results.ts`, `speechMemory.ts`). Still to do: hosting + merge (#68, needs the owner's Cloudflare), real-camera tuning (#58), automatic net hit detection, more controller splitting.
+
 > **2026-10-24: product pivot.** The hands-free **Guided Session** (test throws → drills → retest, before/after score) is now the main flow. See `docs/GUIDED-SESSION.md` and milestone "0. Guided Session (hands-free)" (#47–#51). It is built on branch `guided-session` (local, not pushed) but **untested on a real camera**.
 >
 > Start of next session:
