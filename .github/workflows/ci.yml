@@ -1,6 +1,5 @@
 # Checks every push and pull request: tests, lint and a production build.
-# Publishing is done by Cloudflare Pages, which builds the repo itself (see README §9);
-# GitHub Pages can't serve a private repository on the free plan.
+# Publishing to GitHub Pages is a separate workflow: pages.yml (the repository must be public on a free plan).
 name: CI
 
 on:
