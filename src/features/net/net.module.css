@@ -23,4 +23,5 @@
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .note { margin: 0; color: var(--text-muted); font-size: 0.85rem; }
 .insights { margin: 0; padding-left: 1.1rem; color: var(--text); }
-.suggest { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; border: 3px dashed #fff; box-shadow: 0 0 0 2px var(--accent); pointer-events: none; }
+
+.seen { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; border: 2px solid #3ddc84; pointer-events: none; }

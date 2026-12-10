@@ -18,8 +18,8 @@ export function VoiceSettings({
   return (
     <div className={s.prefs}>
       <label className={s.check}>
-        <input type="checkbox" checked={voice.muted} onChange={(e) => onVoice({ muted: e.target.checked })} />
-        Mute voice
+        <input type="checkbox" checked={!voice.muted} onChange={(e) => onVoice({ muted: !e.target.checked })} />
+        Coach voice on
       </label>
       <label className={s.field}>
         Volume

@@ -7,15 +7,18 @@ The phone stands behind the thrower, facing a practice net (about 3–5 m). Noth
 
 1. Tap **Start the camera**.
 2. Tap two opposite corners of the target. One target is a 1 ft square; the game uses a 3 ft square split into 9 cells.
-3. Throw, then **tap where the disc hit**. The app says "Hit." or "Miss. 8 in left." and keeps the throws on screen.
+   Then **hold your disc up in the picture and tap it once**: the camera learns its colour and says "Got it. Throw." (**Pick the disc again** redoes it.)
+3. Throw. **The camera finds where the disc landed on its own** (automatic by default). The app says "Hit." or "Miss. 8 in left.", plots a dot where it landed and keeps the throws on screen.
 4. After 4 or more throws it reports a drift ("Your throws drift right by about 4 in.") when the average miss is 2 in or more.
+
+If the camera misses a throw or sees one that was not there, press **Camera spots throws** to switch to **Tapping throws**, then tap where the disc hit (**Undo last** removes a wrong one in One target mode).
 
 How the distances work (`src/core/net/geometry.ts`): the two taps give the cell size on the picture; one cell is 1 ft, so a miss in the picture converts to inches. Perspective is ignored, so keep the phone level, behind the thrower and square to the net. The page says these are estimates.
 
-**Auto-detect (beta, off by default):** with a target set, the "Auto-detect (beta)" button makes the page watch the picture for a small disc-sized patch moving steadily and stopping (`src/core/net/impact.ts`). It only *suggests* a spot (a dashed ring and "Hit spotted. Use it / Ignore"); you can always tap the real one. Tuned on synthetic frames only, so expect misses and false alarms until it has been tried on real net footage at 30–60 fps.
+**Auto-detect (`src/core/net/discTrack.ts`, `src/features/net/lib/autoDisc.ts`):** the camera follows the one disc it learned by colour: a disc-sized patch of that colour that is also moving (a same-coloured poster that does not move is ignored; a green ring on the picture shows where it sees the disc). A flight is a run of fast steps; when the disc then stops, turns back (a bounce) or is gone for 0.15 s, that is the hit, at the spot it was last seen flying, and it must be within about 0.6 picture heights of the target. Still tuned on synthetic frames only: expect misses and false alarms until it has been tried on real net footage. Tapping is the fallback.
 
 ## The net game (#64)
-Pick **Game**. The coach calls a cell ("Top left."), you throw, tap the hit, and it scores: 1 point a hit, +1 once three in a row have hit. 10 throws. Short spoken lines only (the quiet coach). Logic: `src/core/net/game.ts`, flow: `src/features/net/lib/netFlow.ts`.
+Pick **Game**. The coach calls a cell ("Top left."), you throw, the camera spots the hit, and it scores: 1 point a hit, +1 once three in a row have hit. 10 throws. Short spoken lines only (the quiet coach). Logic: `src/core/net/game.ts`, flow: `src/features/net/lib/netFlow.ts`.
 
 ## Whip score (#65)
 "The plant leg and hip are the handle: when they stop, the hand whips through." From a test throw (`src/core/whip/whip.ts`), three parts, each 0–100:

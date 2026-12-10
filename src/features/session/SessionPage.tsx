@@ -101,6 +101,10 @@ function Intro({ snap, controller }: { snap: SessionSnapshot; controller: Guided
         <PermissionNote microphone={snap.control.voiceCommands} />
       )}
       {!snap.speechSupported && <Notice tone="warning">This browser can&apos;t speak, so you&apos;ll need to read the screen.</Notice>}
+      <label className={live.check}>
+        <input type="checkbox" checked={!snap.prefs.voice.muted} disabled={!snap.speechSupported} onChange={(e) => controller.setVoicePrefs({ muted: !e.target.checked })} />
+        Coach voice (turn off to just read the screen)
+      </label>
       <Button variant="primary" className={`${live.bigButton} ${s.fullWidth}`} onClick={() => void controller.start()}>
         Start
       </Button>
